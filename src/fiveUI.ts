@@ -1,11 +1,10 @@
+import { startingSaves } from "./packages/pc";
 import raw from "./packages/revised.txt?raw";
 import {
   abilities,
-  features,
   key,
   materialize,
   modifier,
-  proficiency,
   type Record5,
 } from "./packages/revised";
 import { Workspace } from "./storage";
@@ -15,7 +14,7 @@ import { roll } from "./dice";
 import "./five.css";
 
 let pending: Promise<Record5[]> | undefined;
-function library(): Promise<Record5[]> {
+export function library(): Promise<Record5[]> {
   return (pending ??= new Response(
     new Blob([Uint8Array.from(atob(raw), (c) => c.charCodeAt(0))])
       .stream()
@@ -307,6 +306,8 @@ export async function builder(w: Workspace, show: (p: Page) => void, p?: Page) {
       data.properties[key("max")] = data.properties[key("hp")] =
         Math.max(1, die + con) +
         (Number(fields.level.value) - 1) * Math.max(1, die / 2 + 1 + con);
+      data.properties[key("saves")] = startingSaves[fields.class.value] ?? "";
+      data.properties[key("speed")] = fields.race.value === "Goliath" ? 35 : 30;
       data.properties[key("ac")] = 10 + modifier(Number(fields.dex.value));
     }
     writeSheet(w, page, data);
@@ -316,60 +317,11 @@ export async function builder(w: Workspace, show: (p: Page) => void, p?: Page) {
   };
 }
 
-export async function checks(host: HTMLElement, data: Page, edit?: () => void) {
+export function checks(host: HTMLElement, data: Page) {
   const box = add(host, "div");
   box.className = "checks";
-  const value = (k: string) => data.properties[key(k)];
-  const pb = proficiency(Number(value("level") ?? 1));
-  if (edit) {
-    action(box, "Advance", edit);
-    add(box, "small", "Proficiency +" + pb);
-  }
-  const has = (field: string, k: string) =>
-    String(value(field))
-      .toLowerCase()
-      .split(/[,;]\s*/)
-      .includes(k);
   for (const k of abilities) {
-    const m = modifier(Number(value(k)));
+    const m = modifier(Number(data.properties[key(k)]));
     dice(box, "d20" + signed(m), k.toUpperCase() + " " + signed(m));
-    if (edit) {
-      const save = m + (has("saves", k) ? pb : 0);
-      dice(box, "d20" + signed(save), "Save " + signed(save));
-    }
-  }
-  if (!edit) return;
-  const skill = add(box, "details");
-  add(skill, "summary", "Skills & proficiency");
-  add(
-    skill,
-    "p",
-    "List trained skills and save abbreviations (str, dex…) in the fields below, separated by commas.",
-  );
-  for (const [k, names] of Object.entries({
-    str: "athletics",
-    dex: "acrobatics,sleight of hand,stealth",
-    int: "arcana,history,investigation,nature,religion",
-    wis: "animal handling,insight,medicine,perception,survival",
-    cha: "deception,intimidation,performance,persuasion",
-  })) {
-    for (const n of names.split(",")) {
-      const bonus = modifier(Number(value(k))) + (has("skills", n) ? pb : 0);
-      dice(skill, "d20" + signed(bonus), n + " " + signed(bonus));
-    }
-  }
-  const rows = await library();
-  for (const spell of String(value("spells") ?? "").split(", ")) {
-    const record = rows.find((r) => r.kind === "spell" && r.name === spell);
-    if (record) {
-      const entry = add(box, "details");
-      add(entry, "summary", record.name);
-      add(entry, "p", record.text);
-    }
-  }
-  for (const r of features(rows, data)) {
-    const item = add(box, "details");
-    add(item, "summary", r.name);
-    add(item, "p", r.text);
   }
 }

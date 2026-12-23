@@ -1,4 +1,5 @@
-import { checks, builder } from "./fiveUI";
+import { characterSheet } from "./character";
+import { checks } from "./fiveUI";
 import { creationTypes } from "./catalog";
 import {
   readSheet,
@@ -532,26 +533,21 @@ export function entities(
         btn(row, "+", () => adjust(1));
         update();
       }
-      if (
-        w.enabled("five.revised") &&
-        ["five.pc", "five.npc"].includes(p.typeId)
-      )
-        void checks(
+      const pc = w.enabled("five.revised") && p.typeId === "five.pc";
+      if (pc)
+        btn(
           body,
-          data,
-          p.typeId === "five.pc"
-            ? () =>
-                void builder(
-                  w,
-                  () => {
-                    changed(p);
-                    draw();
-                  },
-                  p,
-                )
-            : undefined,
+          "Open character sheet",
+          () =>
+            characterSheet(w, p, () => {
+              changed(p);
+              draw();
+            }),
+          "folioOpen",
         );
-      for (const f of spec.fields) {
+      if (w.enabled("five.revised") && p.typeId === "five.npc")
+        void checks(body, data);
+      for (const f of pc ? [] : spec.fields) {
         if (spec.health?.includes(f.id) || spec.inventory === f.id) continue;
         if (spec.document && !Object.hasOwn(data.properties, f.id)) continue;
         const label = el(
@@ -612,6 +608,10 @@ export function entities(
           };
         }
       }
+      const isItem = (id?: string) =>
+        /^(core\.item|five\.(equipment|weapon|loot|tool|consumable))$/.test(
+          id ?? "",
+        );
       const inv = spec.inventory;
       if (!spec.document) {
         for (const node of w.docs.get(p.id)?.content ?? []) {
@@ -633,10 +633,10 @@ export function entities(
         const selector = el(section, "select");
         selector.ariaLabel = "Add item";
         selector.add(new Option("Add or drop an item…", ""));
-        for (const q of pages().filter((q) => q.typeId === "core.item"))
+        for (const q of pages().filter((q) => isItem(q.typeId)))
           selector.add(new Option(q.title, q.id));
         function change(id: string, n: number) {
-          if (w.pages.get(id)?.typeId !== "core.item" && n > 0) return;
+          if (!isItem(w.pages.get(id)?.typeId) && n > 0) return;
           adjustItem(data, inv!, id, n);
           save();
           draw();

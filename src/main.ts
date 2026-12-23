@@ -1,4 +1,5 @@
-import { browse, builder, checks } from "./fiveUI";
+import { characterSheet } from "./character";
+import { browse, builder } from "./fiveUI";
 import { pkg } from "./packages/revised";
 import "./collections.css";
 import { collection, details, saveType } from "./collections";
@@ -12,7 +13,7 @@ import "./access.css";
 import "./play.css";
 import "./studio.css";
 import { landing, appearance, chooseTheme } from "./home";
-import { section, words, readSheet } from "./sections";
+import { section, words } from "./sections";
 
 import { companion } from "./companion";
 import { diceTray } from "./tray";
@@ -1065,21 +1066,11 @@ function render() {
     extra.prepend(tags);
   }
   if (p.typeId === "five.pc" && ws.enabled(pkg)) {
-    const panel = document.createElement("details");
-    const summary = document.createElement("summary");
-    summary.textContent = "Character • Checks & features";
-    panel.append(summary);
-    panel.ontoggle = () => {
-      if (panel.open) {
-        panel.replaceChildren(summary);
-        void checks(
-          panel,
-          readSheet(ws, p),
-          () => void builder(ws, () => render(), p),
-        );
-      }
-    };
-    extra.append(panel);
+    const trigger = document.createElement("button");
+    trigger.className = "folioOpen";
+    trigger.textContent = "Open character sheet";
+    trigger.onclick = () => characterSheet(ws, p, render);
+    extra.prepend(trigger);
   }
   details(host, ws, p, follow);
   try {
@@ -1186,7 +1177,8 @@ async function start() {
   window.addEventListener(
     "keydown",
     (e) => {
-      if (!$("home").hidden) return;
+      if (!$("home").hidden || document.querySelector("dialog.folio[open]"))
+        return;
       const quick =
         (e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "p";
       if (quick || e.key === "F1") {
@@ -1215,7 +1207,8 @@ async function start() {
   window.addEventListener("page-tree", chromeUI);
   window.addEventListener("refresh-page", render);
   matchMedia("(max-width:759px)").addEventListener("change", (e) => {
-    if (!$("home").hidden) return;
+    if (!$("home").hidden || document.querySelector("dialog.folio[open]"))
+      return;
     if (e.matches && !ws.layout.collapsed) toggleSidebar();
     else $("desk").inert = false;
   });

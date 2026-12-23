@@ -67,3 +67,44 @@ test("disabling the package removes its creation types", () => {
   w.layout.disabled = { "": [pkg] };
   assert(!creationTypes(w).some(([id]) => id.startsWith("five.")));
 });
+import {
+  bonus,
+  healthChange,
+  slots,
+  startingSaves,
+} from "../src/packages/pc.ts";
+test("sheet damage exhausts temporary HP before HP and healing from zero clears saves", () => {
+  const w = new Workspace(),
+    p = w.create("five.pc", "Ada", null),
+    d = readSheet(w, p);
+  d.properties["standard.temp"] = 4;
+  healthChange(d, -6);
+  assert.equal(d.properties["standard.hp"], 8);
+  healthChange(d, -20);
+  assert.equal(d.properties["standard.hp"], 0);
+  d.properties["five.failure"] = 2;
+  healthChange(d, 20);
+  assert.equal(d.properties["standard.hp"], 10);
+  assert.equal(d.properties["five.failure"], 0);
+});
+test("slot counters and training round trip through the character document", () => {
+  const w = new Workspace(),
+    p = w.create("five.pc", "Ada", null),
+    d = readSheet(w, p);
+  Object.assign(d.properties, {
+    "five.slots": "Arcane recovery",
+    "five.level": 5,
+    "five.saves": startingSaves.Fighter,
+    "five.skills": "Stealth, Athletics",
+  });
+  const pool = slots(d);
+  pool.counts[0] = [2, 4];
+  pool.store();
+  writeSheet(w, p, d);
+  const loaded = readSheet(w, p);
+  assert.deepEqual(slots(loaded).counts[0], [2, 4]);
+  assert.match(loaded.properties["five.slots"], /^Arcane recovery/);
+  assert.equal(bonus(loaded, "str", "save"), 3);
+  assert.equal(bonus(loaded, "dex", "save"), 0);
+  assert.equal(bonus(loaded, "str", "Athletics"), 3);
+});
