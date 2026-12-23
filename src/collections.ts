@@ -1,3 +1,4 @@
+import { captureSheet } from "./sections";
 import {
   quantity,
   backlinks,
@@ -453,7 +454,12 @@ export function saveType(w: Workspace, page: Page) {
         name.reportValidity();
         return;
       }
+      const base = definition(page).sheet;
       const t = {
+        sheet: base?.document
+          ? captureSheet(w.docs.get(page.id)!, base, name.value.trim())
+          : undefined,
+        notesId: w.notesFor(page)?.id,
         id: "custom." + uid(),
         name: name.value.trim(),
         doc: structuredClone(w.docs.get(page.id)!),
@@ -475,7 +481,7 @@ export function saveType(w: Workspace, page: Page) {
     root,
     "small",
     "",
-    "New pages get independent blocks and empty properties. Embedded pages, databases and boards stay linked.",
+    "New pages get independent blocks and empty properties. Character types use the current table headings and labels. Player Notes gets a fresh database. Other embeds stay linked.",
   );
   const apply = el(label(root, "Apply to this page"), "input");
   apply.type = "checkbox";

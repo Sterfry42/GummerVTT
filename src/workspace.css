@@ -661,3 +661,85 @@ output {
 .grip {
   user-select: none;
 }
+.typedDocument summary {
+  cursor: pointer;
+  color: var(--dim);
+  font-size: 13px;
+  margin: 4px 0 12px;
+}
+.typedDocument .pageTags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.pageTags span {
+  font-size: 12px;
+  color: var(--mint);
+  background: var(--tint);
+  border-radius: 6px;
+  padding: 3px 7px;
+}
+.typedDocument:not(:focus-within) .format {
+  display: none;
+}
+.typedDocument .prose h2 {
+  margin: 22px 0 7px;
+  font-size: 19px;
+}
+.typedDocument .prose td,
+.typedDocument .prose th {
+  padding: 4px 10px;
+  font-size: 14px;
+}
+.typedDocument .prose td p {
+  margin: 0;
+}
+.documentImage {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0;
+}
+.documentImage button,
+.inventoryDB button {
+  font-size: 13px;
+  padding: 4px 8px;
+  height: auto;
+  color: var(--dim);
+}
+.documentImage button:first-child {
+  flex-direction: column;
+  align-items: start;
+  border: 1px dashed var(--line);
+}
+.documentImage img {
+  max-height: 160px;
+  object-fit: contain;
+}
+.documentImage button:has(img) span {
+  display: none;
+}
+.documentImage button:has(img):hover span {
+  display: block;
+}
+.inventoryDB {
+  overflow: auto;
+}
+.inventoryDB :is(select, input) {
+  padding: 4px 6px;
+  font: inherit;
+  color: var(--ink);
+  background: var(--side);
+  border-color: var(--line);
+}
+.inventoryDB select {
+  font-size: 13px;
+}
+.inventoryDB input[type="number"] {
+  width: 68px;
+}
+.inventoryDB th {
+  text-align: left;
+  font-weight: 500;
+  color: var(--dim);
+}

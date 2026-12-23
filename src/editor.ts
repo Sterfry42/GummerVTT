@@ -1,3 +1,6 @@
+import { url } from "./view";
+import { campaign } from "./entities";
+import type { Entry } from "./sections";
 import { collection } from "./collections";
 import {
   Editor,
@@ -18,7 +21,7 @@ import {
 import Image from "@tiptap/extension-image";
 import Placeholder from "@tiptap/extension-placeholder";
 import UniqueID from "@tiptap/extension-unique-id";
-import { assetId, assets, type Workspace } from "./storage";
+import { assetId, type Workspace } from "./storage";
 import {
   block,
   packages,
@@ -48,6 +51,7 @@ const meta = Extension.create({
         types: known(),
         attributes: {
           title: { default: null, rendered: false },
+          tableId: { default: null, rendered: false },
           semanticKey: { default: null, rendered: false },
         },
       },
@@ -63,11 +67,45 @@ const callout = TipNode.create({
 });
 const picture = Image.extend({
   addNodeView() {
-    return ({ node }) => {
-      const dom = document.createElement("img");
-      dom.src = assets.get(node.attrs.src) ?? "";
-      dom.alt = node.attrs.alt ?? "Uploaded image";
-      return { dom };
+    return ({ node, editor, getPos }) => {
+      const dom = document.createElement("div");
+      dom.className = "documentImage";
+      dom.contentEditable = "false";
+      dom.dataset.id = node.attrs.id;
+      const alt = node.attrs.alt || "image";
+      const button = document.createElement("button");
+      button.type = "button";
+      if (node.attrs.src) {
+        const img = document.createElement("img");
+        img.src = url(node.attrs.src);
+        img.alt = alt;
+        button.append(img);
+      }
+      const text = document.createElement("span");
+      text.textContent = node.attrs.src ? "Replace image" : "＋ Add " + alt;
+      button.append(text);
+      const change = (src: string) => {
+        if (editor.isDestroyed || !dom.isConnected) return;
+        const pos = getPos();
+        if (pos != null)
+          editor.view.dispatch(
+            editor.state.tr.setNodeMarkup(pos, undefined, {
+              ...node.attrs,
+              src,
+            }),
+          );
+      };
+      button.onclick = () =>
+        pick(formats, async (file) => change(assetId(await readImage(file))));
+      dom.append(button);
+      if (node.attrs.src) {
+        const clear = document.createElement("button");
+        clear.type = "button";
+        clear.textContent = "Clear";
+        clear.onclick = () => change("");
+        dom.append(clear);
+      }
+      return { dom, stopEvent: () => true, ignoreMutation: () => true };
     };
   },
 });
@@ -131,6 +169,98 @@ export function editDocument(
   const menu = floating("slash"),
     bar = floating("bubble"),
     handle = floating("grip");
+  const inventory = TipNode.create({
+    name: "inventory",
+    group: "block",
+    atom: true,
+    addAttributes: () => ({ rows: { default: [], rendered: false } }),
+    renderHTML: () => ["div", { "data-inventory": "" }, "Inventory"],
+    addNodeView:
+      () =>
+      ({ node, editor, getPos }) => {
+        const dom = document.createElement("div");
+        dom.contentEditable = "false";
+        dom.className = "inventoryDB";
+        dom.dataset.id = node.attrs.id;
+        const rows: Entry[] = structuredClone(node.attrs.rows);
+        const commit = () => {
+          const pos = getPos();
+          if (pos != null)
+            editor.view.dispatch(
+              editor.state.tr.setNodeMarkup(pos, undefined, {
+                ...node.attrs,
+                rows,
+              }),
+            );
+        };
+        const grid = document.createElement("table");
+        dom.append(grid);
+        const header = grid.createTHead().insertRow();
+        for (const text of ["Item", "Quantity", "Equipped", ""]) {
+          const th = document.createElement("th");
+          th.textContent = text;
+          header.append(th);
+        }
+        const body = grid.createTBody();
+        for (const row of rows) {
+          const line = body.insertRow(),
+            item = ws.pages.get(row.id);
+          const title = document.createElement("button");
+          title.type = "button";
+          title.textContent = item?.title ?? "Missing item";
+          title.onclick = () => item && open(item);
+          line.insertCell().append(title);
+          const count = document.createElement("input");
+          count.type = "number";
+          count.min = "1";
+          count.value = String(row.quantity);
+          count.ariaLabel = "Quantity";
+          count.onchange = () => {
+            if (count.value && count.reportValidity()) {
+              row.quantity = count.valueAsNumber;
+              commit();
+            } else count.value = String(row.quantity);
+          };
+          line.insertCell().append(count);
+          const worn = document.createElement("input");
+          worn.type = "checkbox";
+          worn.checked = row.equipped;
+          worn.ariaLabel = "Equipped";
+          worn.onchange = () => {
+            row.equipped = worn.checked;
+            commit();
+          };
+          line.insertCell().append(worn);
+          const remove = document.createElement("button");
+          remove.type = "button";
+          remove.textContent = "×";
+          remove.title = "Remove item";
+          remove.onclick = () => {
+            rows.splice(rows.indexOf(row), 1);
+            commit();
+          };
+          line.insertCell().append(remove);
+        }
+        const add = document.createElement("select");
+        add.ariaLabel = "Add item";
+        add.add(new Option("＋ Add item…", ""));
+        for (const p of ws.list)
+          if (
+            p.typeId === "core.item" &&
+            (!campaign(ws, p) || campaign(ws, p) === campaign(ws, page))
+          )
+            add.add(new Option(p.title, p.id));
+        add.onchange = () => {
+          if (!add.value) return;
+          const row = rows.find((r) => r.id === add.value);
+          if (row) row.quantity++;
+          else rows.push({ id: add.value, quantity: 1, equipped: false });
+          commit();
+        };
+        dom.append(add);
+        return { dom, stopEvent: () => true, ignoreMutation: () => true };
+      },
+  });
   const database = TipNode.create({
     name: "databaseView",
     group: "block",
@@ -312,6 +442,11 @@ export function editDocument(
       chain()
         .insertContent(block("databaseView", "", { objectId: p.id, viewId }))
         .run();
+    add("▦", "Inventory database", () =>
+      chain()
+        .insertContent(block("inventory", "", { rows: [] }))
+        .run(),
+    );
     add("▦", "Database", () => {
       const db = ws.create("core.database", "New database", page.id);
       ws.commit();
@@ -438,6 +573,7 @@ export function editDocument(
       callout,
       link,
       embedded,
+      inventory,
       database,
       unknown,
       meta,
@@ -520,6 +656,7 @@ export function editDocument(
     onUpdate: ({ editor }) => {
       ws.docs.set(page.id, encode(editor.getJSON()));
       ws.commit(page);
+      window.dispatchEvent(new Event("art-change"));
       popup();
     },
     onSelectionUpdate: popup,

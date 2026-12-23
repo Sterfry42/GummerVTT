@@ -1,3 +1,10 @@
+import {
+  artwork,
+  readSheet,
+  writeSheet,
+  setImage,
+  portrait,
+} from "./sections.ts";
 import { type Page, types, uid } from "./packages/registry.ts";
 import type { Sheet } from "./packages/sheets.ts";
 import type { Workspace } from "./storage.ts";
@@ -23,10 +30,11 @@ export function bind(w: Workspace, t: Token, p?: Page) {
   delete t.instance;
   t.target = p ? { objectId: p.id } : undefined;
   if (p && sheetFor(w, p.typeId)?.reusable) {
+    const data = readSheet(w, p);
     t.instance = {
       id: uid(),
-      properties: structuredClone(p.properties),
-      quantities: structuredClone(p.quantities),
+      properties: structuredClone(data.properties),
+      quantities: structuredClone(data.quantities),
     };
   }
 }
@@ -45,7 +53,7 @@ export function place(w: Workspace, board: Board, page: Page, point: Point) {
     ...point,
     id: "",
     name,
-    art: style?.art || page.cover || "",
+    art: artwork(w, page),
     size: style?.size ?? 1,
     color: style?.color ?? "#85efcd",
   });
@@ -53,8 +61,8 @@ export function place(w: Workspace, board: Board, page: Page, point: Point) {
   bind(w, token, page);
   return token;
 }
-export function sheetData(p: Page, t?: Token): Page {
-  if (!t?.instance) return p;
+export function sheetData(w: Workspace, p: Page, t?: Token): Page {
+  if (!t?.instance) return readSheet(w, p);
   return {
     ...p,
     title: t.name,
@@ -77,14 +85,20 @@ export function promote(
 ) {
   const source = w.pages.get(t.target?.objectId ?? "");
   const p = w.create(type, title, campaign(w, scene));
-  p.cover = source?.cover || t.art;
-  p.tokenStyle = { art: t.art, size: t.size, color: t.color };
+  setImage(w, p, "Portrait", source ? portrait(w, source) : t.art);
+  if (source) setImage(w, p, "Token", portrait(w, source, "Token"));
+  p.tokenStyle = { size: t.size, color: t.color };
+  const data = readSheet(w, p);
   if (t.instance) {
-    Object.assign(p.properties, structuredClone(t.instance.properties));
-    p.quantities = structuredClone(t.instance.quantities);
+    data.properties = {
+      ...data.properties,
+      ...structuredClone(t.instance.properties),
+    };
+    data.quantities = structuredClone(t.instance.quantities);
   }
-  if (t.properties?.status && !p.properties["standard.conditions"])
-    p.properties["standard.conditions"] = t.properties.status;
+  if (t.properties?.status && !data.properties["standard.conditions"])
+    data.properties["standard.conditions"] = t.properties.status;
+  writeSheet(w, p, data);
   t.name = title;
   bind(w, t, p);
   return p;
@@ -100,6 +114,9 @@ export function adjustItem(p: Page, key: string, id: string, delta: number) {
     counts[id] = n;
   } else {
     items.delete(id);
+    const equipped = p.properties["standard.equipped"];
+    if (Array.isArray(equipped))
+      p.properties["standard.equipped"] = equipped.filter((key) => key !== id);
     delete counts[id];
   }
   p.properties[key] = [...items];

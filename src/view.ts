@@ -13,6 +13,7 @@ export type Tool = "select" | "hand" | "measure";
 
 export class Table extends Phaser.Scene {
   board!: Board;
+  resolveArt = (t: Token) => t.art;
   selected = "";
   tool: Tool = "select";
   center = { x: 0, y: 0 };
@@ -223,7 +224,10 @@ export class Table extends Phaser.Scene {
       h = this.scale.height,
       c = this.surface.context,
       z = this.zoom;
-    const used = new Set([background, ...tokens.map((t) => t.art)]);
+    const used = new Set([
+      background,
+      ...tokens.map((t) => this.resolveArt(t)),
+    ]);
     for (const k of this.artCache.keys())
       if (!used.has(k)) this.artCache.delete(k);
     c.fillStyle = "#22262c";
@@ -260,7 +264,7 @@ export class Table extends Phaser.Scene {
     }
     for (const t of tokens) {
       const r = g.step * t.size * 0.455,
-        im = this.asset(t.art);
+        im = this.asset(this.resolveArt(t));
       c.save();
       c.translate(t.x, t.y);
       c.beginPath();

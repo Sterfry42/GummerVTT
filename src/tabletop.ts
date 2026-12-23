@@ -1,5 +1,6 @@
+import { artwork, readSheet } from "./sections";
 import { entities, entityDrag } from "./entityUI";
-import { sheetFor, bind } from "./entities";
+import { sheetFor } from "./entities";
 import Phaser from "phaser";
 import {
   createIcons,
@@ -13,7 +14,6 @@ import {
   Hand,
   Ruler,
   ImagePlus,
-  UserRoundPlus,
   Magnet,
   ChevronUp,
   Plus,
@@ -48,7 +48,6 @@ export const icons = (root: HTMLElement) =>
       Hand,
       Ruler,
       ImagePlus,
-      UserRoundPlus,
       Magnet,
       ChevronUp,
       Plus,
@@ -133,6 +132,13 @@ export function mountBoard(
   const key = id + (inline ? ":inline" : ":full");
   const table = new Table();
   table.board = board;
+  function resolveArt(t: Token) {
+    const linked = ws.pages.get(t.target?.objectId ?? "");
+    return linked && sheetFor(ws, linked.typeId)?.document
+      ? artwork(ws, linked)
+      : t.art;
+  }
+  table.resolveArt = resolveArt;
   const shell = document.createElement("div");
   shell.className = "tabletop" + (inline ? " inline" : "");
   shell.tabIndex = 0;
@@ -224,8 +230,9 @@ export function mountBoard(
   }
   function avatar(el: HTMLElement, t: Token) {
     el.style.borderColor = t.color;
-    el.style.backgroundImage = t.art ? 'url("' + url(t.art) + '")' : "none";
-    el.textContent = t.art ? "" : t.name.charAt(0);
+    const art = resolveArt(t);
+    el.style.backgroundImage = art ? 'url("' + url(art) + '")' : "none";
+    el.textContent = art ? "" : t.name.charAt(0);
   }
   const actions = document.createElement("div");
   actions.className = "selectionBar panel";
@@ -258,9 +265,18 @@ export function mountBoard(
       const spec = linked && sheetFor(ws, linked.typeId);
       if (library && spec) {
         action("Sheet", () => inspect(selected));
-        if (spec.health) {
+        if (
+          spec.health &&
+          Number.isFinite(
+            (selected.instance ?? readSheet(ws, linked!)).properties[
+              spec.health[0]
+            ],
+          )
+        ) {
           const key = spec.health[0];
-          const hp = (selected.instance ?? linked!).properties[key];
+          const hp = (selected.instance ?? readSheet(ws, linked!)).properties[
+            key
+          ];
           action("−", () => library.quick(selected, -1));
           actions.lastElementChild!.setAttribute("aria-label", "Lose health");
           const stat = document.createElement("span");
@@ -275,7 +291,8 @@ export function mountBoard(
         action(linked ? "Convert note" : "Create character", () =>
           library.convert(selected),
         );
-      action("Edit", () => editor(selected));
+      if (library && !linked) action("Assign", () => library.assign(selected));
+      action(linked ? "Placement" : "Edit", () => editor(selected));
       action("Duplicate", () => duplicate(selected));
       const page = ws.pages.get(selected.target?.objectId ?? "");
       if (page && (!library || !spec))
@@ -303,7 +320,7 @@ export function mountBoard(
       row.querySelector("b")!.textContent = t.name;
       avatar(row.querySelector("span")!, t);
       const [edit, focus] = row.querySelectorAll("button");
-      edit.onclick = () => editor(t);
+      edit.onclick = () => inspect(t);
       edit.setAttribute("aria-label", "Edit token " + t.name);
       focus.setAttribute("aria-label", "Locate token " + t.name);
       focus.setAttribute("aria-pressed", String(t.id === table.selected));
@@ -332,8 +349,8 @@ export function mountBoard(
       : new Board({ ...board.data, tokens: [...board.data.tokens] }).add(point);
     if (art) draft.art = art;
     modal(
-      t ? "Edit token" : "Add token",
-      '<div class="row"><span class="avatar" id="preview"></span><button type="button" id="portrait">Upload portrait</button></div><input id="title" aria-label="Token name" maxlength="60" required pattern=".*\\S.*"><label>Linked page<select id="target"></select></label><label>Status<input id="status" maxlength="100" placeholder="e.g. Asleep"></label><label>Ring color<input type="color" id="color"></label><label>Size in squares<input type="number" id="size" min="1" max="6" required></label>' +
+      t ? "Placement settings" : "New marker",
+      '<div class="row"><span class="avatar" id="preview"></span><button type="button" id="portrait">Upload portrait</button></div><input id="title" aria-label="Token name" maxlength="60" required pattern=".*\\S.*"><label>Status<input id="status" maxlength="100" placeholder="e.g. Asleep"></label><label>Ring color<input type="color" id="color"></label><label>Size in squares<input type="number" id="size" min="1" max="6" required></label>' +
         (t
           ? '<div class="row"><button type="button" id="duplicate">Duplicate</button><button type="button" id="delete" class="danger">Delete</button></div>'
           : "") +
@@ -349,27 +366,15 @@ export function mountBoard(
           size,
           color: input("color").value,
           art: assetId(draft.art),
-          target: input("target").value
-            ? draft.target?.objectId === input("target").value
-              ? draft.target
-              : { objectId: input("target").value }
-            : undefined,
           properties: { ...draft.properties, status: input("status").value },
         });
-        if (draft.target?.objectId !== dest.target?.objectId)
-          bind(ws, dest, ws.pages.get(dest.target?.objectId ?? ""));
         if (resize) board.place(dest, dest);
         table.selected = dest.id;
         dialog.close();
         commit();
       },
     );
-    const select = $("target") as HTMLSelectElement;
-    select.add(new Option("None", ""));
-    for (const p of ws.list) select.add(new Option(p.title, p.id));
-    if (draft.target && !ws.pages.has(draft.target.objectId))
-      select.add(new Option("Missing page", draft.target.objectId));
-    select.value = draft.target?.objectId ?? "";
+    if (draft.target) $("portrait").style.display = "none";
     input("status").value = String(draft.properties?.status ?? "");
     input("title").value = draft.name;
     input("title").select();
@@ -462,9 +467,22 @@ export function mountBoard(
   click("export", () => {
     const a = document.createElement("a");
     a.href = URL.createObjectURL(
-      new Blob([JSON.stringify(portable(board.data))], {
-        type: "application/octet-stream",
-      }),
+      new Blob(
+        [
+          JSON.stringify(
+            portable({
+              ...board.data,
+              tokens: board.data.tokens.map((t) => ({
+                ...t,
+                art: resolveArt(t),
+              })),
+            }),
+          ),
+        ],
+        {
+          type: "application/octet-stream",
+        },
+      ),
     );
     a.download = board.data.name + ".gum";
     a.click();
@@ -473,8 +491,9 @@ export function mountBoard(
   click("undo", () => travel(undo, redo));
   click("redo", () => travel(redo, undo));
   click("map", uploadMap);
-  click("create", () => editor());
   click("add", () => editor());
+  if (inline) $("add").remove();
+
   click("snap", () => {
     board.data.grid.snap = !board.data.grid.snap;
     commit();
@@ -503,7 +522,7 @@ export function mountBoard(
   click("help", () =>
     modal(
       "Controls",
-      "<label>Cycle tokens<b>[ / ]</b></label><label>Move token<b>Drag or arrows</b></label><label>Edit / deselect<b>Enter / Esc</b></label><label>Pan without selection<b>Arrows</b></label><label>Zoom<b>+ / −</b></label><label>Open sheet<b>Double-click or Enter</b></label><label>Edit token<b>Selection or On scene</b></label><label>Pan<b>Drag empty space</b></label><label>Zoom<b>Scroll or pinch</b></label><label>Select / Pan / Measure<b>V / H / M</b></label><label>Add token<b>T</b></label><label>Duplicate<b>Ctrl / ⌘ D</b></label><label>Delete selected<b>Delete</b></label><label>Toggle snap<b>S</b></label><label>Ignore snap<b>Alt + drag</b></label><label>Recenter<b>F</b></label><label>Board files<b>Click board name</b></label>",
+      "<label>Cycle tokens<b>[ / ]</b></label><label>Move token<b>Drag or arrows</b></label><label>Edit / deselect<b>Enter / Esc</b></label><label>Pan without selection<b>Arrows</b></label><label>Zoom<b>+ / −</b></label><label>Open sheet<b>Double-click or Enter</b></label><label>Edit token<b>Selection or On scene</b></label><label>Pan<b>Drag empty space</b></label><label>Zoom<b>Scroll or pinch</b></label><label>Select / Pan / Measure<b>V / H / M</b></label><label>Entities<b>T</b></label><label>Duplicate<b>Ctrl / ⌘ D</b></label><label>Delete selected<b>Delete</b></label><label>Toggle snap<b>S</b></label><label>Ignore snap<b>Alt + drag</b></label><label>Recenter<b>F</b></label><label>Board files<b>Click board name</b></label>",
     ),
   );
   const tools = shell.querySelectorAll<HTMLButtonElement>("[data-tool]");
@@ -614,7 +633,7 @@ export function mountBoard(
     if (key === "m") select("measure");
     if (key === "s") $("snap").click();
     if (key === "f") table.fit();
-    if (key === "t") editor();
+    if (key === "t") library?.show(true);
   };
   const area = $("surface");
   area.ondragover = (e) => e.preventDefault();
@@ -631,11 +650,23 @@ export function mountBoard(
     if (!f) return;
     try {
       const data = await readImage(f);
-      if (!disposed) editor(undefined, data, point);
+      if (!disposed) {
+        const marker = board.add(point);
+        marker.art = assetId(data);
+        marker.name =
+          f.name
+            .replace(/\.[^.]+$/, "")
+            .trim()
+            .slice(0, 60) || "Marker";
+        select("select");
+        table.selected = marker.id;
+        commit();
+      }
     } catch {
       notify("Drop a PNG, WebP or JPEG portrait.");
     }
   };
+  if (inline) window.addEventListener("art-change", render);
   table.onChange = commit;
   table.onSelect = render;
   table.edit = inspect;
@@ -684,6 +715,7 @@ export function mountBoard(
   });
   return () => {
     toolsByScene.set(key, { tool: table.tool, selected: table.selected });
+    window.removeEventListener("art-change", render);
     disposed = true;
     if (game.canvas)
       cameras.set(key, { center: { ...table.center }, zoom: table.zoom });

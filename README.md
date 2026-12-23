@@ -17,7 +17,7 @@ npm run dev
 
 ## Around the table
 
-Use the image tool to load a PNG, JPEG or WebP map. Grid settings control square size, offsets, opacity and snap. Changing the grid keeps token centers in world coordinates. Drag a portrait file onto the board or use **Add token**. Select a token in the list to edit its name, art, ring and size. The crosshair finds it on the map.
+Use the image tool to load a PNG, JPEG or WebP map. Grid settings control square size, offsets, opacity and snap. Changing the grid keeps token centers in world coordinates. Open **Entities** to place a character or drag a portrait file onto the board for an instant marker. Select a marker to edit it or create or assign a character. The crosshair finds it on the map.
 
 | Action | Control |
 | --- | --- |
@@ -26,7 +26,7 @@ Use the image tool to load a PNG, JPEG or WebP map. Grid settings control square
 | Select, pan, measure | V, H, M |
 | Edit | Double-click a token or click its row |
 | Snap | S toggles, Alt-drag bypasses once |
-| Add, duplicate, delete | T, Ctrl/Cmd+D, Delete |
+| Entities, duplicate, delete | T, Ctrl/Cmd+D, Delete |
 | Undo, redo | Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z |
 | Recenter | F |
 
@@ -76,15 +76,15 @@ The schema and templates persist in IndexedDB. Page properties store authored re
 
 Switch workspaces from the top bar at any time. Notebook keeps the page tree, tabs and database views. Tabletop remembers the last scene. Expand its sidebar to browse scenes grouped by their parent pages. Ctrl/Cmd+K starts with scenes in Tabletop and can expand to the whole workspace. **Open scene** in Notebook jumps to that specific scene. Camera, selected token, tool and document scroll are remembered during the session.
 
-Select a token for Edit, Duplicate and, when linked, Notes. Expand Tokens for the full roster. The dice button works in either workspace. Tap a die for an immediate roll or enter a formula such as 2d6+3. Click a previous formula to reroll. The latest 20 rolls stay in memory until reload.
+Select a token for contextual actions. Open Entities → On scene for the roster. The dice button works in either workspace. Tap a die for an immediate roll or enter a formula such as 2d6+3. Click a previous formula to reroll. The latest 20 rolls stay in memory until reload.
 
 The glasses summon or dismiss McGummer locally. Pet him with a click, drag to move, double-click to nap or right-click to walk across the window. He has no access to campaign data. Reduced motion follows the system preference.
 
 ## Phase 2F · Characters and items
 
-In Tabletop, open **Entities** on the right. Search the active campaign and unfiled entities, or switch to **On scene** for the current tokens. Click a row for a movable sheet. Use + to place a character at the center, drag onto the map for precise placement, or use the row menu to place a group. Double-click a linked token to open its sheet. Use Edit for its appearance on this board.
+In Tabletop, open **Entities** on the right. Search the active campaign and unfiled entities, or switch to **On scene** for the current tokens. Click a row for a movable sheet. Use + to place a character at the center, drag onto the map for precise placement, or use the row menu to place a group. Double-click a linked token to open its sheet. Use Placement for its size and ring on this board.
 
-- **Player Characters** and **NPCs** share their page’s health and inventory across placements. Token appearance is copied at placement. A separate token image overrides the portrait.
+- **Player Characters** and **NPCs** share their page’s health and inventory across placements. Each linked placement uses the current Token image, then Portrait, then initials. The page cover is independent.
 - **Generic NPCs** start each encounter placement with independent values copied from the definition. Try placing five wolves, damaging one, then promoting it to a named NPC. Its inventory and health follow it. Board undo can remove the link without deleting the new page.
 - **Items** can be dragged onto an open character sheet or chosen in Inventory. Repeated additions increase quantity.
 - **Player Notes** is a child database created for each player character. Open it from the sheet or Notebook and use Add page to write a note. The database organizes notes in the local workspace. Anyone using this workspace can read them. Player accounts, ownership enforcement and private sharing are future work.
@@ -94,3 +94,14 @@ Existing notes keep their type until you change it in Page settings or choose **
 ### Package authors
 
 The standard package declares the sheets in src/packages/sheets.ts. A registered package can supply its own type with a sheet or replace a type's entire sheet via the presentations map keyed by type ID. Keep stable field IDs to reuse stored data. A sheet can specify the ordered fields, initial values, health pair, inventory, placement and notes behavior. Its optional render(host, page, save) callback replaces the body and can provide a presentation editor. Call save after edits. Workspace page templates get a basic form for their structured fields. The application includes no visual layout editor.
+
+
+## Phase 2G · Document-backed sheets
+
+Open a player character in Notebook. Edit the value beside Current Health in State. Switch to Tabletop and open the sheet to see the same value. Change it again from the token controls, then return to Notebook. Try renaming State to Vitals and back. Missing fields are allowed. The standard package looks for the visible text, ignoring case and outer whitespace. A designated table stays canonical within the matched section. An unbound heading uses its first direct table. Removing a designated table leaves the lookup empty.
+
+A heading includes everything until the next heading at the same level or higher. The package helper in src/sections.ts returns whole sections, individual rows and nested sections. For example, query(doc, "character.attributes.dex", definition(page).sheet) reads the standard Dexterity row. Save as page type captures the current two-column table labels for a new type. Changes to the source document do not rewrite the saved type.
+
+Use the Portrait and Token blocks to change artwork. Inventory is a specialized embedded database of item references, quantities and equipped flags. Player Notes embeds the character’s own child database. Notes have no access controls in local play. Existing standard sheets migrate on first open. Back up valuable browser data before trying development builds.
+
+T opens Entities. Drag an image to the board to place a standalone marker without a dialog. Choose Create character or Assign on a selected marker, or leave it standalone. For a plain marker open Entities → On scene → New marker.

@@ -552,27 +552,48 @@ function render() {
   icons();
   const extra = document.createElement("div");
   title.after(extra);
-  const notes = ws.notesFor(p);
-  if (notes) {
-    const link = document.createElement("div");
-    extra.before(link);
-    button(
-      link,
-      "Open Player Notes",
-      "",
-      () => open(notes),
-      "Player Notes ↗",
-    ).className = "accent";
-  }
-
   if (mode(p) === "database") {
     article.classList.add("databasePage");
     collection(extra, ws, p, follow);
     return;
   }
-  details(extra, ws, p, follow);
+  let refreshTags = () => {};
+  let host = extra;
+  if (kind.sheet?.document) {
+    article.classList.add("typedDocument");
+    const panel = document.createElement("details");
+    const summary = document.createElement("summary");
+    summary.textContent = "Properties";
+    host = document.createElement("div");
+    panel.append(summary, host);
+    extra.append(panel);
+    const tags = document.createElement("div");
+    tags.className = "pageTags";
+    refreshTags = () => {
+      tags.replaceChildren();
+      for (const f of ws.schema.fields)
+        if (
+          ["tags", "select"].includes(f.kind) &&
+          String(p.properties[f.id] ?? "")
+        ) {
+          const tag = document.createElement("span");
+          tag.textContent = f.name + " · " + String(p.properties[f.id]);
+          tags.append(tag);
+        }
+    };
+    refreshTags();
+    extra.prepend(tags);
+  }
+  details(host, ws, p, follow);
   try {
-    dispose = editDocument($("editor"), ws, p, open, (q) => open(q, "board"));
+    const closeEditor = editDocument($("editor"), ws, p, open, (q) =>
+      open(q, "board"),
+    );
+    window.addEventListener("property-update", refreshTags);
+    dispose = () => {
+      window.removeEventListener("property-update", refreshTags);
+      closeEditor();
+    };
   } catch (e) {
     console.error(e);
     $("editor").textContent =

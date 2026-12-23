@@ -12,6 +12,7 @@ export interface Identity {
 export interface Page extends Identity {
   parentId: string | null;
   database?: import("../catalog.ts").Database;
+  documentVersion?: number;
   cover?: string;
   tokenStyle?: { art?: string; size?: number; color?: string };
   quantities?: Record<string, Record<string, number>>;
@@ -107,6 +108,7 @@ register({
     "callout",
     "image",
     "pageLink",
+    "inventory",
     "databaseView",
     "unknownBlock",
   ],
@@ -175,8 +177,10 @@ export function clonePages(pages: Page[], docs: Map<string, Doc>) {
   return pages.map((page) => {
     const doc = structuredClone(docs.get(page.id)!);
     walk(doc, (n) => {
+      if (n.type === "inventory")
+        for (const row of n.attrs?.rows ?? []) row.id = remap(row.id);
       if (n.attrs)
-        for (const key of ["id", "boardId", "objectId", "blockId"])
+        for (const key of ["id", "boardId", "objectId", "blockId", "tableId"])
           if (n.attrs[key]) n.attrs[key] = remap(n.attrs[key]);
     });
     return {

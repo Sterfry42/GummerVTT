@@ -26,6 +26,8 @@ export interface Field {
   counted?: boolean;
 }
 export interface Template {
+  sheet?: import("./packages/sheets.ts").Sheet;
+  notesId?: string;
   id: string;
   name: string;
   doc: Doc;
@@ -75,6 +77,7 @@ export function newView(name = "All pages", scope = "children"): SavedView {
 export function install(t: Template) {
   types.set(t.id, {
     label: t.name,
+    sheet: t.sheet,
     icon: "file-text",
     defaultView: "document",
     expected: [],
@@ -83,8 +86,17 @@ export function install(t: Template) {
 }
 export function fresh(doc: Doc) {
   const d = structuredClone(doc);
+  const keys = new Map<string, string>();
   walk(d, (n) => {
-    if (n.attrs?.id) n.attrs.id = uid();
+    if (n.attrs?.id) {
+      const id = uid();
+      keys.set(n.attrs.id, id);
+      n.attrs.id = id;
+    }
+  });
+  walk(d, (n) => {
+    if (n.attrs?.tableId)
+      n.attrs.tableId = keys.get(n.attrs.tableId) ?? n.attrs.tableId;
   });
   return d;
 }
@@ -208,6 +220,9 @@ export function references(w: Workspace, p: Page) {
         prose(w, parent ?? n),
         parent?.attrs?.id,
       );
+    if (n.type === "inventory")
+      for (const row of n.attrs?.rows ?? [])
+        add(row.id, "Inventory", p.title + " × " + row.quantity, n.attrs?.id);
     if (n.type === "databaseView")
       add(n.attrs?.objectId, "Database view", p.title, n.attrs?.id);
     if (n.type === "board") {
@@ -260,7 +275,7 @@ export function search(w: Workspace, query: string, scope = "") {
 }
 export function remapLinks(
   w: Workspace,
-  p: Pick<Page,"properties"|"quantities"|"database">,
+  p: Pick<Page, "properties" | "quantities" | "database">,
   remap: (id: string) => string,
 ) {
   for (const f of w.schema.fields)

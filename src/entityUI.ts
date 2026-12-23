@@ -1,9 +1,18 @@
+import {
+  readSheet,
+  writeSheet,
+  portrait as portraitArt,
+  setImage,
+  section as findSection,
+  words,
+} from "./sections";
 import { type Page, types, definition } from "./packages/registry";
 import { assetId, type Workspace } from "./storage";
 import type { Board, Point, Token } from "./model";
 import { url, type Table } from "./view";
-import { modal, dialog, formats, pick, readImage } from "./tabletop";
+import { notify, modal, dialog, formats, pick, readImage } from "./tabletop";
 import {
+  bind,
   campaign,
   place,
   sheetData,
@@ -239,7 +248,8 @@ export function entities(
       const spec = sheetFor(w, p.typeId)!;
       const row = el(records, "div", "", "entityLine entry");
       const b = btn(row, "", () => inspect(p));
-      photo(b, p.cover, p.title);
+      photo(b, spec.document ? portraitArt(w, p) : p.cover, p.title);
+      const view = readSheet(w, p);
       const meta = el(b, "span");
       el(meta, "b", p.title);
       el(
@@ -248,9 +258,9 @@ export function entities(
         definition(p).label +
           (spec.health
             ? " · " +
-              (p.properties[spec.health[0]] ?? "–") +
+              (view.properties[spec.health[0]] ?? "–") +
               "/" +
-              (p.properties[spec.health[1]] ?? "–")
+              (view.properties[spec.health[1]] ?? "–")
             : ""),
       );
       b.draggable = true;
@@ -347,8 +357,10 @@ export function entities(
       (name) => {
         if (existing && !t.instance && existing.typeId === "core.page") {
           existing.title = name;
-          existing.cover ??= t.art;
+
           w.applyType(existing, select.value);
+          if (!portraitArt(w, existing))
+            setImage(w, existing, "Portrait", t.art);
           t.name = name;
           commit();
           changed(existing);
@@ -368,7 +380,7 @@ export function entities(
     if (!p) return;
     const pair = sheetFor(w, p.typeId)?.health;
     if (!pair) return;
-    const data = sheetData(p, t);
+    const data = sheetData(w, p, t);
     const [key, max] = pair;
     data.properties[key] = Math.max(
       0,
@@ -378,7 +390,10 @@ export function entities(
       ),
     );
     if (t.instance) commit();
-    else changed(p);
+    else {
+      writeSheet(w, p, data);
+      changed(p);
+    }
     windows.get(t.instance?.id ?? p.id)?.draw();
   }
   function inspect(p: Page, t?: Token) {
@@ -423,14 +438,17 @@ export function entities(
     const body = el(win, "div", "", "sheetBody");
     function draw() {
       const spec = sheetFor(w, p.typeId)!;
-      const data = sheetData(p, t);
+      const data = sheetData(w, p, t);
       const scroll = body.scrollTop;
       body.replaceChildren();
       function save() {
         if (t) {
           saveInstance(t, data);
           commit();
-        } else changed(p);
+        } else {
+          writeSheet(w, p, data);
+          changed(p);
+        }
       }
       if (spec.render) {
         spec.render(body, data, save);
@@ -441,14 +459,15 @@ export function entities(
         pick(formats, async (f) => {
           const art = assetId(await readImage(f));
           if (!shell.isConnected) return;
-          if (t) t.art = art;
+          if (spec.document) setImage(w, p, "Portrait", art);
           else p.cover = art;
           save();
           draw();
         }),
       );
       portrait.title = "Change portrait";
-      photo(portrait, t?.art || p.cover, data.title);
+      photo(portrait, spec.document ? portraitArt(w, p) : p.cover, data.title);
+      portrait.disabled = !!t;
       const name = el(hero, "input");
       name.value = data.title;
       name.maxLength = 60;
@@ -457,12 +476,18 @@ export function entities(
         data.title = name.value = name.value.trim() || data.title;
         save();
       };
-      if (spec.health) {
+      if (
+        spec.health &&
+        spec.health.every((k) => Object.hasOwn(data.properties, k))
+      ) {
         const [hp, max] = spec.health;
         const row = el(body, "div", "", "entityLine vitals");
         const bar = el(body, "progress");
         bar.ariaLabel = "Health";
         const update = () => {
+          bar.hidden =
+            !Number.isFinite(data.properties[hp]) ||
+            !Number.isFinite(data.properties[max]);
           bar.max = Math.max(1, Number(data.properties[max] ?? 1));
           bar.value = Number(data.properties[hp] ?? 0);
         };
@@ -482,6 +507,7 @@ export function entities(
           return input;
         }
         function adjust(by: number) {
+          if (!Number.isFinite(data.properties[hp])) return;
           data.properties[hp] = Math.max(
             0,
             Math.min(
@@ -502,7 +528,12 @@ export function entities(
       }
       for (const f of spec.fields) {
         if (spec.health?.includes(f.id) || spec.inventory === f.id) continue;
-        const label = el(body, "label", w.field(f.id)?.name ?? f.name);
+        if (spec.document && !Object.hasOwn(data.properties, f.id)) continue;
+        const label = el(
+          body,
+          "label",
+          spec.document ? f.name : (w.field(f.id)?.name ?? f.name),
+        );
         const prior = data.properties[f.id];
         if (f.kind === "select" || f.kind === "relation" || f.kind === "tags") {
           const input = el(label, "select");
@@ -556,7 +587,14 @@ export function entities(
         }
       }
       const inv = spec.inventory;
-      if (inv) {
+      const story = findSection(w.docs.get(p.id)!, "Backstory");
+      if (story?.body.some((n) => words(n))) {
+        const bio = el(body, "details");
+        el(bio, "summary", "Backstory");
+        for (const n of story.body)
+          if (words(n)) el(bio, n.type === "heading" ? "h4" : "p", words(n));
+      }
+      if (inv && (!spec.document || Array.isArray(data.properties[inv]))) {
         const section = el(body, "div", "", "pack");
         el(section, "b", "Inventory");
         const selector = el(section, "select");
@@ -586,6 +624,20 @@ export function entities(
           for (const id of items) {
             const row = el(section, "div", "", "entityLine");
             const q = w.pages.get(id);
+            const equip = el(row, "input");
+            equip.type = "checkbox";
+            equip.title = "Equipped";
+            const worn = new Set<string>(
+              (data.properties["standard.equipped"] ?? []) as string[],
+            );
+            equip.checked = worn.has(id);
+            equip.onchange = () => {
+              if (equip.checked) worn.add(id);
+              else worn.delete(id);
+              data.properties["standard.equipped"] = [...worn];
+              save();
+              draw();
+            };
             btn(row, q?.title ?? "Missing item", () => {
               if (q) inspect(q);
             });
@@ -603,13 +655,13 @@ export function entities(
           pick(formats, async (file) => {
             const art = assetId(await readImage(file));
             if (!shell.isConnected) return;
-            p.tokenStyle = { ...style, art };
+            setImage(w, p, "Token", art);
             save();
             draw();
           }),
         );
         icon.title = "Choose token image";
-        photo(icon, style.art || p.cover, p.title);
+        photo(icon, portraitArt(w, p, "Token") || portraitArt(w, p), p.title);
         const size = el(controls, "select");
         size.ariaLabel = "Token size";
         for (let i = 1; i <= 6; i++)
@@ -626,7 +678,7 @@ export function entities(
           save();
         };
         btn(config, "Use portrait", () => {
-          delete style.art;
+          setImage(w, p, "Token", "");
           save();
           draw();
         });
@@ -634,14 +686,12 @@ export function entities(
       const links = el(body, "div", "", "entityLine links");
       if (t) btn(links, "Promote to NPC", () => convert(t!));
       else if (spec.placeable) btn(links, "Place", () => add(p), "accent");
-      const notes = w.notesFor(p);
-      if (notes) btn(links, "Player Notes", () => open(notes));
-      else if (spec.notes)
-        btn(links, "Create Player Notes", () => {
-          w.applyType(p, p.typeId);
-          changed(p);
-          draw();
-        });
+      const notesId = findSection(
+        w.docs.get(p.id)!,
+        "Player Notes",
+      )?.direct.find((n) => n.type === "databaseView")?.attrs?.objectId;
+      const notes = w.pages.get(notesId);
+      if (notes?.database) btn(links, "Player Notes", () => open(notes));
       btn(links, t ? "Definition" : "Notebook", () => open(p, "document"));
       body.scrollTop = scroll;
     }
@@ -649,5 +699,31 @@ export function entities(
     draw();
     win.focus({ preventScroll: true });
   }
-  return { inspect, quick, convert, add, sync, fit };
+  function assign(t: Token) {
+    modal(
+      "Assign existing entity",
+      '<select id="assignment" aria-label="Character"></select><button class="accent">Assign</button>',
+      () => {
+        const p = w.pages.get(select.value);
+        if (!p) return;
+        if (!portraitArt(w, p) && !portraitArt(w, p, "Token") && t.art) {
+          setImage(w, p, "Portrait", t.art);
+          w.commit(p);
+        }
+        bind(w, t, p);
+        t.name = p.title;
+        dialog.close();
+        commit();
+      },
+    );
+    const select = dialog.querySelector<HTMLSelectElement>("#assignment")!;
+    for (const p of pages())
+      if (sheetFor(w, p.typeId)?.placeable)
+        select.add(new Option(p.title, p.id));
+    if (!select.options.length) {
+      dialog.close();
+      notify("Create a character in Entities first");
+    }
+  }
+  return { inspect, quick, convert, add, sync, fit, assign, show };
 }

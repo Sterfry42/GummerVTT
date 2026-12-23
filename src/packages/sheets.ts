@@ -3,7 +3,8 @@ import type { Page } from "./registry.ts";
 
 export type Sheet = {
   group: string;
-  fields: (Field & { initial?: unknown })[];
+  document?: boolean;
+  fields: (Field & { initial?: unknown; section?: string })[];
   placeable?: boolean;
   reusable?: boolean;
   inventory?: string;
@@ -18,7 +19,8 @@ const field = (
   name: string,
   kind: Field["kind"],
   initial: unknown = null,
-) => ({ id, name, kind, initial, options: [] });
+  section?: string,
+) => ({ id, name, kind, initial, section, options: [] });
 const description = field("standard.description", "Description", "text", "");
 export const character = (
   group: string,
@@ -26,16 +28,21 @@ export const character = (
   reusable = false,
 ): Sheet => ({
   group,
+  document: true,
   notes,
   reusable,
   placeable: true,
   health: ["standard.hp", "standard.max"],
   inventory: "standard.inventory",
   fields: [
-    field("standard.hp", "Health", "number", 10),
-    field("standard.max", "Max health", "number", 10),
-    field("standard.temp", "Temporary HP", "number", 0),
-    field("standard.conditions", "Conditions", "text", ""),
+    field("standard.str", "Strength", "number", 10, "Attributes"),
+    field("standard.dex", "Dexterity", "number", 10, "Attributes"),
+    field("standard.int", "Intelligence", "number", 10, "Attributes"),
+    field("standard.hp", "Current Health", "number", 10, "State"),
+    field("standard.max", "Max Health", "number", 10, "State"),
+    field("standard.temp", "Temporary HP", "number", 0, "State"),
+    field("standard.ac", "AC", "number", 10, "State"),
+    field("standard.conditions", "Conditions", "text", "", "State"),
     description,
     {
       ...field("standard.inventory", "Inventory", "relation", []),
@@ -45,9 +52,10 @@ export const character = (
 });
 export const item: Sheet = {
   group: "Items",
+  document: true,
   fields: [
     description,
-    field("standard.weight", "Weight", "number"),
-    field("standard.value", "Value", "number"),
+    field("standard.weight", "Weight", "number", null, "Details"),
+    field("standard.value", "Value", "number", null, "Details"),
   ],
 };

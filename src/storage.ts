@@ -1,3 +1,4 @@
+import { setImage, readSheet, seedDocument } from "./sections.ts";
 import {
   newView,
   install,
@@ -215,6 +216,15 @@ export class Workspace {
       )
     )
       throw Error("Missing records");
+    for (const p of pages as Page[])
+      if (definition(p).sheet?.document && !p.documentVersion) {
+        this.applyType(p, p.typeId, true);
+      }
+    if (this.dirty.size) {
+      this.commit();
+      await this.flush();
+      if (this.failed) throw Error("Migration failed");
+    }
   }
   private seed(board: BoardData, sample: boolean) {
     const root = this.create(
@@ -297,11 +307,12 @@ export class Workspace {
           character,
           ["core.pc", "core.pc", "core.npc", "core.generic"][i],
         );
+        setImage(this, character, "Portrait", t.art);
         t.target = { objectId: character.id };
         if (i === 3)
           t.instance = {
             id: uid(),
-            properties: structuredClone(character.properties),
+            properties: structuredClone(readSheet(this, character).properties),
           };
       }
       const all = newView("Everyone", party.id);
@@ -365,6 +376,22 @@ export class Workspace {
     const custom = this.schema.templates.find((t) => t.id === typeId);
     this.pages.set(p.id, p);
     this.docs.set(p.id, custom ? fresh(custom.doc) : template(p));
+    if (custom?.sheet?.document) {
+      p.documentVersion = 1;
+      if (custom.sheet.notes && custom.notesId) {
+        const db = this.create("core.database", "Player Notes", p.id);
+        db.semanticKey = "standard.playerNotes";
+        walk(this.docs.get(p.id)!, (node) => {
+          if (
+            node.type === "databaseView" &&
+            node.attrs?.objectId === custom.notesId
+          ) {
+            node.attrs!.objectId = db.id;
+            node.attrs!.viewId = db.database!.views[0].id;
+          }
+        });
+      }
+    }
     this.applyType(p, typeId);
     return p;
   }
@@ -376,12 +403,14 @@ export class Workspace {
         q.semanticKey === "standard.playerNotes",
     );
   }
-  applyType(p: Page, typeId: string) {
+  applyType(p: Page, typeId: string, legacy = false) {
     const wasReusable = definition(p).sheet?.reusable;
     p.typeId = typeId;
     const sheet = definition(p).sheet;
     let changed = false;
-    for (const { initial, ...f } of sheet?.fields ?? []) {
+    for (const { initial, ...f } of sheet?.document
+      ? []
+      : (sheet?.fields ?? [])) {
       if (!this.field(f.id)) {
         this.schema.fields.push(structuredClone(f));
         changed = true;
@@ -393,10 +422,25 @@ export class Workspace {
     for (const key of this.schema.templates.find((t) => t.id === typeId)
       ?.fields ?? [])
       p.properties[key] ??= null;
-    if (sheet?.notes && !this.notesFor(p)) {
+    const newlyPlayer = sheet?.notes && !this.notesFor(p);
+    if (newlyPlayer) {
       const db = this.create("core.database", "Player Notes", p.id);
       db.semanticKey = "standard.playerNotes";
+      if (
+        p.documentVersion &&
+        !this.schema.templates.find((t) => t.id === typeId)
+      )
+        this.docs
+          .get(p.id)!
+          .content!.push(
+            block("heading", "Player Notes", { level: 2 }),
+            block("databaseView", "", {
+              objectId: db.id,
+              viewId: db.database!.views[0].id,
+            }),
+          );
     }
+    seedDocument(this, p, sheet?.notes ? this.notesFor(p) : undefined, legacy);
     // Existing placements of a newly reusable note need independent snapshots too.
     if (!wasReusable && sheet?.reusable) {
       for (const b of this.boards.values()) {
@@ -405,8 +449,8 @@ export class Workspace {
           if (token.target?.objectId === p.id && !token.instance) {
             token.instance = {
               id: uid(),
-              properties: structuredClone(p.properties),
-              quantities: structuredClone(p.quantities),
+              properties: structuredClone(readSheet(this, p).properties),
+              quantities: structuredClone(readSheet(this, p).quantities),
             };
             touched = true;
           }
@@ -442,6 +486,11 @@ export class Workspace {
           if (t.instance) {
             t.instance.id = uid();
             remapLinks(this, t.instance, remap);
+            for (const k of ["standard.inventory", "standard.equipped"]) {
+              const refs = t.instance.properties[k];
+              if (Array.isArray(refs) && this.field(k)?.kind !== "relation")
+                t.instance.properties[k] = refs.map(remap);
+            }
           }
           if (t.target) {
             t.target.objectId = remap(t.target.objectId);
