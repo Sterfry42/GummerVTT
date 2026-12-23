@@ -9,6 +9,11 @@ export const colors = [
 export const portraits = ["ranger", "smith", "mage", "wolf"];
 export type Point = { x: number; y: number };
 export interface Token extends Point {
+  instance?: {
+    id: string;
+    properties: Record<string, unknown>;
+    quantities?: Record<string, Record<string, number>>;
+  };
   target?: import("./packages/registry.ts").Ref;
   properties?: Record<string, unknown>;
   id: string;
@@ -96,6 +101,7 @@ export class Board {
           color: colors[this.data.tokens.length % colors.length],
           size: 1,
         };
+    if (token.instance) token.instance.id = id();
     this.place(token, p);
     while (this.data.tokens.some((t) => t.x === token.x && t.y === token.y))
       token.x += this.data.grid.step;
@@ -147,6 +153,14 @@ export function parseBoard(json: string): BoardData {
       !/^#[a-f0-9]{6}$/i.test(t.color)
     )
       throw Error("Invalid token");
+    if (
+      t.instance &&
+      (!valid(t.instance.id) ||
+        !t.instance.properties ||
+        typeof t.instance.properties !== "object" ||
+        Array.isArray(t.instance.properties))
+    )
+      throw Error("Invalid encounter instance");
     ids.add(t.id);
   }
   return b;

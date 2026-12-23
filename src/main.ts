@@ -12,6 +12,9 @@ import {
   Dices,
   Glasses,
   createIcons,
+  User,
+  Users,
+  Package,
   PanelLeft,
   PanelLeftClose,
   FileText,
@@ -48,6 +51,9 @@ const icons = () => {
       icons: {
         Dices,
         Glasses,
+        User,
+        Users,
+        Package,
         PanelLeft,
         PanelLeftClose,
         FileText,
@@ -191,6 +197,7 @@ function create(
   );
   for (const [k, t] of types)
     ($("kind") as HTMLSelectElement).add(new Option(t.label, k));
+  input("kind").value = "core.page";
   if (scene) {
     input("kind").value = "table.scene";
     $("kind").parentElement!.hidden = true;
@@ -210,10 +217,7 @@ function manage(p: Page) {
       p.title = title;
       const type = input("retype")?.value;
       if (type && type !== p.typeId) {
-        p.typeId = type;
-        for (const key of ws.schema.templates.find((t) => t.id === type)
-          ?.fields ?? [])
-          p.properties[key] ??= null;
+        ws.applyType(p, type);
       }
       p.parentId = input("parent").value || null;
       ws.commit(p);
@@ -548,6 +552,19 @@ function render() {
   icons();
   const extra = document.createElement("div");
   title.after(extra);
+  const notes = ws.notesFor(p);
+  if (notes) {
+    const link = document.createElement("div");
+    extra.before(link);
+    button(
+      link,
+      "Open Player Notes",
+      "",
+      () => open(notes),
+      "Player Notes ↗",
+    ).className = "accent";
+  }
+
   if (mode(p) === "database") {
     article.classList.add("databasePage");
     collection(extra, ws, p, follow);

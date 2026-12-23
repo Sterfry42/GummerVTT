@@ -1,3 +1,4 @@
+import { character, item, type Sheet } from "./sheets.ts";
 import { type JSONContent } from "@tiptap/core";
 export type Ref = { objectId: string; blockId?: string };
 export type Fields = Record<string, unknown>;
@@ -12,6 +13,7 @@ export interface Page extends Identity {
   parentId: string | null;
   database?: import("../catalog.ts").Database;
   cover?: string;
+  tokenStyle?: { art?: string; size?: number; color?: string };
   quantities?: Record<string, Record<string, number>>;
   boardId?: string;
   createdBy: string;
@@ -23,6 +25,7 @@ export interface Page extends Identity {
 export type Doc = JSONContent;
 export type View = "document" | "board" | "database";
 export type PageType = {
+  sheet?: Sheet;
   label: string;
   icon: string;
   defaultView: View;
@@ -36,6 +39,7 @@ interface Package {
   blocks: string[];
   views: View[];
   tokenProperties?: string[];
+  presentations?: Record<string, Sheet>;
 }
 export const types = new Map<string, PageType>();
 export const packages = new Map<string, Package>();
@@ -44,6 +48,11 @@ export function register(pkg: Package) {
   for (const [key, type] of Object.entries(pkg.types)) {
     if (types.has(key)) throw Error("Duplicate type");
     types.set(key, type);
+  }
+  for (const [id, sheet] of Object.entries(pkg.presentations ?? {})) {
+    const type = types.get(id);
+    if (!type) throw Error("Unknown sheet type " + id);
+    type.sheet = sheet;
   }
   packages.set(pkg.id, pkg);
 }
@@ -56,6 +65,16 @@ register({
   views: ["document", "database"],
   types: {
     "core.page": note("Page", "file-text"),
+    "core.pc": {
+      ...note("Player Character", "user"),
+      sheet: character("Player Characters", true),
+    },
+    "core.npc": { ...note("NPC", "user"), sheet: character("NPCs") },
+    "core.generic": {
+      ...note("Generic NPC", "users"),
+      sheet: character("Generic NPCs", false, true),
+    },
+    "core.item": { ...note("Item", "package"), sheet: item },
     "core.database": {
       ...note("Database", "database"),
       defaultView: "database",

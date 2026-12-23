@@ -770,7 +770,7 @@ export function collection(
             const p = w.create(type.value, name.value.trim(), parent);
             for (const id of v.columns)
               if (w.schema.fields.some((f) => f.id === id))
-                p.properties[id] = null;
+                p.properties[id] ??= null;
             for (const r of v.rules)
               if (r.op === "eq") {
                 const f = w.schema.fields.find((f) => f.id === r.key);

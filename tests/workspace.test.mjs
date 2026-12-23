@@ -137,7 +137,10 @@ test("typed comparisons, empty fields, false and numeric sort", async () => {
     { key: "awake", op: "eq", value: "false" },
   ];
   assert.equal(rows(w, db, v)[0], hero);
-  v.rules = [{ key: "hp", op: "empty", value: "" }];
+  v.rules = [
+    { key: "hp", op: "empty", value: "" },
+    { key: w.schema.fields[0].id, op: "filled", value: "" },
+  ];
   assert.equal(rows(w, db, v).length, 2);
 });
 test("mentions keep exact source blocks across renames, deletion and restoration", async () => {
@@ -198,7 +201,10 @@ test("page type templates create independent blocks and empty fields after reloa
     next.docs.get(p.id).content[0].attrs.id,
     t.doc.content[0].attrs.id,
   );
-  assert.deepEqual(Object.values(p.properties), [null, null, null]);
+  assert.deepEqual(
+    p.properties,
+    Object.fromEntries(t.fields.map((id) => [id, null])),
+  );
 });
 import { quantity } from "../src/catalog.ts";
 test("two owners reference the same item with independent quantities and preserve them on copy", async () => {

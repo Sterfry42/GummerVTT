@@ -1,3 +1,5 @@
+import { entities, entityDrag } from "./entityUI";
+import { sheetFor, bind } from "./entities";
 import Phaser from "phaser";
 import {
   createIcons,
@@ -228,7 +230,17 @@ export function mountBoard(
   const actions = document.createElement("div");
   actions.className = "selectionBar panel";
   shell.querySelector(".playfield")!.append(actions);
+  const library = inline
+    ? undefined
+    : entities(shell, ws, page, board, table, commit, render, open);
+  function inspect(t: Token) {
+    const linked = ws.pages.get(t.target?.objectId ?? "");
+    if (library && linked && sheetFor(ws, linked.typeId))
+      library.inspect(linked, t);
+    else editor(t);
+  }
   function render() {
+    library?.sync();
     const b = board.data;
     actions.replaceChildren();
     const selected = board.find(table.selected);
@@ -242,10 +254,32 @@ export function mountBoard(
       const name = document.createElement("b");
       name.textContent = selected.name;
       actions.append(name);
+      const linked = ws.pages.get(selected.target?.objectId ?? "");
+      const spec = linked && sheetFor(ws, linked.typeId);
+      if (library && spec) {
+        action("Sheet", () => inspect(selected));
+        if (spec.health) {
+          const key = spec.health[0];
+          const hp = (selected.instance ?? linked!).properties[key];
+          action("−", () => library.quick(selected, -1));
+          actions.lastElementChild!.setAttribute("aria-label", "Lose health");
+          const stat = document.createElement("span");
+          stat.textContent = String(hp ?? "–") + " HP";
+          actions.append(stat);
+          action("+", () => library.quick(selected, 1));
+          actions.lastElementChild!.setAttribute("aria-label", "Gain health");
+        }
+        if (selected.instance)
+          action("Promote", () => library.convert(selected));
+      } else if (library && (!linked || linked.typeId === "core.page"))
+        action(linked ? "Convert note" : "Create character", () =>
+          library.convert(selected),
+        );
       action("Edit", () => editor(selected));
       action("Duplicate", () => duplicate(selected));
       const page = ws.pages.get(selected.target?.objectId ?? "");
-      if (page) action("Notes", () => open(page, "document"));
+      if (page && (!library || !spec))
+        action("Notes", () => open(page, "document"));
       action("×", () => {
         table.selected = "";
         render();
@@ -322,6 +356,8 @@ export function mountBoard(
             : undefined,
           properties: { ...draft.properties, status: input("status").value },
         });
+        if (draft.target?.objectId !== dest.target?.objectId)
+          bind(ws, dest, ws.pages.get(dest.target?.objectId ?? ""));
         if (resize) board.place(dest, dest);
         table.selected = dest.id;
         dialog.close();
@@ -446,14 +482,14 @@ export function mountBoard(
   });
   const aside = shell.querySelector("aside")!;
 
-  function compact(initial?: boolean | Event) {
-    if (initial === true || inline || innerWidth < 800) {
+  function compact() {
+    if (inline) {
       aside.classList.add("closed");
       $("collapse").setAttribute("aria-expanded", "false");
       $("collapse").title = "Show tokens";
     }
   }
-  compact(true);
+  compact();
   window.addEventListener("resize", compact);
   click("collapse", () => {
     const closed = aside.classList.toggle("closed");
@@ -467,7 +503,7 @@ export function mountBoard(
   click("help", () =>
     modal(
       "Controls",
-      "<label>Cycle tokens<b>[ / ]</b></label><label>Move token<b>Drag or arrows</b></label><label>Edit / deselect<b>Enter / Esc</b></label><label>Pan without selection<b>Arrows</b></label><label>Zoom<b>+ / −</b></label><label>Edit token<b>Double-click or list</b></label><label>Pan<b>Drag empty space</b></label><label>Zoom<b>Scroll or pinch</b></label><label>Select / Pan / Measure<b>V / H / M</b></label><label>Add token<b>T</b></label><label>Duplicate<b>Ctrl / ⌘ D</b></label><label>Delete selected<b>Delete</b></label><label>Toggle snap<b>S</b></label><label>Ignore snap<b>Alt + drag</b></label><label>Recenter<b>F</b></label><label>Board files<b>Click board name</b></label>",
+      "<label>Cycle tokens<b>[ / ]</b></label><label>Move token<b>Drag or arrows</b></label><label>Edit / deselect<b>Enter / Esc</b></label><label>Pan without selection<b>Arrows</b></label><label>Zoom<b>+ / −</b></label><label>Open sheet<b>Double-click or Enter</b></label><label>Edit token<b>Selection or On scene</b></label><label>Pan<b>Drag empty space</b></label><label>Zoom<b>Scroll or pinch</b></label><label>Select / Pan / Measure<b>V / H / M</b></label><label>Add token<b>T</b></label><label>Duplicate<b>Ctrl / ⌘ D</b></label><label>Delete selected<b>Delete</b></label><label>Toggle snap<b>S</b></label><label>Ignore snap<b>Alt + drag</b></label><label>Recenter<b>F</b></label><label>Board files<b>Click board name</b></label>",
     ),
   );
   const tools = shell.querySelectorAll<HTMLButtonElement>("[data-tool]");
@@ -487,11 +523,15 @@ export function mountBoard(
   select(previous?.tool ?? "select");
   shell.addEventListener(
     "pointerdown",
-    () => shell.focus({ preventScroll: true }),
+    (e) => {
+      if (!(e.target as Element).closest(".entityDrawer,.sheet"))
+        shell.focus({ preventScroll: true });
+    },
     true,
   );
   shell.onkeydown = (e) => {
     e.stopPropagation();
+    if ((e.target as Element).closest(".entityDrawer,.sheet")) return;
     if (dialog.open || e.altKey || (e.repeat && !e.key.startsWith("Arrow")))
       return;
     const key = e.key.toLowerCase(),
@@ -525,7 +565,7 @@ export function mountBoard(
       }
       if (key === "enter" && t) {
         e.preventDefault();
-        editor(t);
+        inspect(t);
         return;
       }
       if (["+", "=", "-"].includes(key)) {
@@ -581,9 +621,14 @@ export function mountBoard(
   area.ondrop = async (e) => {
     e.preventDefault();
     const f = e.dataTransfer?.files[0];
-    if (!f) return;
     const r = area.getBoundingClientRect(),
       point = table.toWorld({ x: e.clientX - r.left, y: e.clientY - r.top });
+    const entity = ws.pages.get(e.dataTransfer?.getData(entityDrag) ?? "");
+    if (library && entity) {
+      library.add(entity, point);
+      return;
+    }
+    if (!f) return;
     try {
       const data = await readImage(f);
       if (!disposed) editor(undefined, data, point);
@@ -593,7 +638,7 @@ export function mountBoard(
   };
   table.onChange = commit;
   table.onSelect = render;
-  table.edit = editor;
+  table.edit = inspect;
   table.onZoom = () => {
     $("percent").textContent = Math.round(table.zoom * 100) + "%";
   };
@@ -609,6 +654,7 @@ export function mountBoard(
   render();
 
   const observer = new ResizeObserver(() => {
+    if (!disposed) library?.fit();
     if (!disposed && area.clientWidth && game.isBooted)
       game.scale.resize(area.clientWidth, area.clientHeight);
   });

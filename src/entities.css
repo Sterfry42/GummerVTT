@@ -1,0 +1,267 @@
+.tabletop .entityDrawer,
+.tabletop .sheet {
+  color: #f2f5fa;
+  --mint: #85efcd;
+  background: #191d25fa;
+  border: 1px solid #ffffff24;
+  box-shadow: 0 10px 44px #0005;
+  overflow: hidden;
+  font-size: 13px;
+  display: flex;
+  flex-direction: column;
+}
+.tabletop .entityDrawer {
+  z-index: 4;
+  top: 10px;
+  right: 10px;
+  width: min(302px, calc(100% - 20px));
+  bottom: 68px;
+  padding: 12px;
+  gap: 12px;
+}
+.tabletop .entityDrawer [hidden],
+.tabletop .entityDrawer[hidden] {
+  display: none;
+}
+.entityDrawer aside.panel {
+  position: static;
+  width: 100%;
+  max-width: 100%;
+  box-shadow: none;
+  border: none;
+  padding: 0;
+  overflow: auto;
+}
+.entityDrawer #items {
+  max-height: none;
+}
+.entityDrawer .browse {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+.entityDrawer select,
+.entityDrawer input,
+.sheet input,
+.sheet select {
+  color: #f5f6fb;
+  font: inherit;
+  color-scheme: dark;
+}
+.entityLine {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.entityLine > select,
+.entityLine > input,
+.entityLine > b,
+.entry button:first-child,
+.pack button:first-child {
+  flex: 1;
+  min-width: 0;
+}
+.entityLine > b,
+.entry b,
+.pack button:first-child {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.entityDrawer button,
+.sheet button {
+  font-size: 12px;
+  min-width: 28px;
+  height: 31px;
+  padding: 0 7px;
+  flex-shrink: 0;
+}
+.entityDrawer > div:first-child button:not(:last-child) {
+  flex: 1;
+}
+.entityDrawer > div:first-child {
+  border-bottom: 1px solid #ffffff14;
+  padding-bottom: 10px;
+}
+.entityList,
+.sheetBody {
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.entry {
+  padding: 5px 0;
+  border-radius: 8px;
+  gap: 0;
+}
+.entry:hover {
+  background: #ffffff08;
+}
+.entry button:first-child {
+  height: 46px;
+  justify-content: start;
+  text-align: left;
+  cursor: grab;
+}
+.entry button:first-child > span:last-child {
+  display: grid;
+  min-width: 0;
+}
+.entry small {
+  font-size: 11px;
+  color: #a0aabb;
+  font-weight: 500;
+}
+.face {
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  aspect-ratio: 1;
+  overflow: hidden;
+  background: #374941;
+  color: #a1f5d9;
+  flex: none;
+}
+.face img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+}
+.sheet {
+  width: min(354px, calc(100% - 10px));
+  max-height: calc(100% - 26px);
+  z-index: 6;
+  outline: none;
+}
+.sheet:focus-within,
+.sheet.receiving {
+  border-color: #85efcd90;
+}
+.gripSheet {
+  cursor: move;
+  touch-action: none;
+  background: #ffffff06;
+  padding: 5px 10px 5px 16px;
+  user-select: none;
+}
+.gripSheet b {
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--mint);
+}
+.sheetBody {
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.sheetBody > * {
+  flex-shrink: 0;
+}
+.sheetBody label {
+  color: #c6cbd5;
+  gap: 10px;
+  font-size: 12px;
+}
+.sheetBody label :is(input, select):not([type="checkbox"]) {
+  width: 57%;
+}
+.sheetBody .hero button {
+  height: auto;
+  padding: 0;
+}
+.hero .face {
+  width: 64px;
+  font-size: 24px;
+}
+.sheetBody .hero input {
+  font-size: 18px;
+  font-weight: bold;
+  background: transparent;
+  border-color: transparent;
+}
+.sheetBody .hero input:hover {
+  border-color: #ffffff20;
+}
+.sheetBody progress {
+  accent-color: #85efcd;
+  width: 100%;
+  height: 7px;
+  margin-top: -7px;
+}
+.vitals button,
+.pack button {
+  background: #ffffff0c;
+}
+.sheetBody .vitals input {
+  width: 55px;
+  text-align: center;
+  padding: 6px 1px;
+}
+.pack,
+.sheetBody details,
+.links {
+  border-top: 1px solid #ffffff14;
+  padding-top: 10px;
+}
+.pack {
+  display: grid;
+  gap: 8px;
+}
+.sheetBody summary {
+  cursor: pointer;
+}
+.sheetBody details .entityLine {
+  margin-top: 10px;
+}
+.links {
+  flex-wrap: wrap;
+  gap: 3px;
+}
+.tabletop .selectionBar {
+  white-space: nowrap;
+}
+.tabletop .selectionBar button {
+  flex: none;
+  min-width: 30px;
+}
+@media (max-width: 520px) {
+  .tabletop header .libraryToggle {
+    font-size: 11px;
+    padding: 0 4px;
+  }
+  .tabletop header #boards {
+    min-width: 36px;
+    flex: 1;
+  }
+  .tabletop header #boards svg {
+    display: none;
+  }
+  .tabletop header {
+    gap: 1px;
+    padding: 0 4px;
+  }
+  .tabletop .selectionBar {
+    left: 4px;
+    max-width: calc(100% - 8px);
+    right: auto;
+  }
+}
+.sheetBody textarea {
+  width: 57%;
+  padding: 8px;
+  border-radius: 7px;
+  background: #0f1116;
+  color: inherit;
+  border: 1px solid #ffffff25;
+  font: inherit;
+  resize: vertical;
+}
+.sheet {
+  max-width: calc(100% - 8px);
+}

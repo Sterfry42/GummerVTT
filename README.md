@@ -79,3 +79,18 @@ Switch workspaces from the top bar at any time. Notebook keeps the page tree, ta
 Select a token for Edit, Duplicate and, when linked, Notes. Expand Tokens for the full roster. The dice button works in either workspace. Tap a die for an immediate roll or enter a formula such as 2d6+3. Click a previous formula to reroll. The latest 20 rolls stay in memory until reload.
 
 The glasses summon or dismiss McGummer locally. Pet him with a click, drag to move, double-click to nap or right-click to walk across the window. He has no access to campaign data. Reduced motion follows the system preference.
+
+## Phase 2F · Characters and items
+
+In Tabletop, open **Entities** on the right. Search the active campaign and unfiled entities, or switch to **On scene** for the current tokens. Click a row for a movable sheet. Use + to place a character at the center, drag onto the map for precise placement, or use the row menu to place a group. Double-click a linked token to open its sheet. Use Edit for its appearance on this board.
+
+- **Player Characters** and **NPCs** share their page’s health and inventory across placements. Token appearance is copied at placement. A separate token image overrides the portrait.
+- **Generic NPCs** start each encounter placement with independent values copied from the definition. Try placing five wolves, damaging one, then promoting it to a named NPC. Its inventory and health follow it. Board undo can remove the link without deleting the new page.
+- **Items** can be dragged onto an open character sheet or chosen in Inventory. Repeated additions increase quantity.
+- **Player Notes** is a child database created for each player character. Open it from the sheet or Notebook and use Add page to write a note. The database organizes notes in the local workspace. Anyone using this workspace can read them. Player accounts, ownership enforcement and private sharing are future work.
+
+Existing notes keep their type until you change it in Page settings or choose **Convert note** on a linked token. For an unlinked token use **Create character**. The offline app saves in the current browser. A board export alone does not contain the entire campaign or its character pages.
+
+### Package authors
+
+The standard package declares the sheets in src/packages/sheets.ts. A registered package can supply its own type with a sheet or replace a type's entire sheet via the presentations map keyed by type ID. Keep stable field IDs to reuse stored data. A sheet can specify the ordered fields, initial values, health pair, inventory, placement and notes behavior. Its optional render(host, page, save) callback replaces the body and can provide a presentation editor. Call save after edits. Workspace page templates get a basic form for their structured fields. The application includes no visual layout editor.

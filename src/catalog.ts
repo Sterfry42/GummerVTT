@@ -260,7 +260,7 @@ export function search(w: Workspace, query: string, scope = "") {
 }
 export function remapLinks(
   w: Workspace,
-  p: Page,
+  p: Pick<Page,"properties"|"quantities"|"database">,
   remap: (id: string) => string,
 ) {
   for (const f of w.schema.fields)

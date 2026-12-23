@@ -8,6 +8,7 @@ import {
 } from "./catalog.ts";
 import { newBoard, parseBoard, type BoardData } from "./model.ts";
 import {
+  definition,
   uid,
   block,
   template,
@@ -292,9 +293,19 @@ export class Workspace {
           [location]: [scene.id],
           [tag]: [["Party"], ["Party", "Crafter"], ["Ally"], ["Hostile"]][i],
         };
+        this.applyType(
+          character,
+          ["core.pc", "core.pc", "core.npc", "core.generic"][i],
+        );
         t.target = { objectId: character.id };
+        if (i === 3)
+          t.instance = {
+            id: uid(),
+            properties: structuredClone(character.properties),
+          };
       }
       const all = newView("Everyone", party.id);
+      all.rules = [{ key: role, op: "filled", value: "" }];
       all.columns = [role, location, tag];
       const gallery = {
         ...all,
@@ -352,11 +363,57 @@ export class Workspace {
     if (typeId === "core.database")
       p.database = { views: [newView()], members: [] };
     const custom = this.schema.templates.find((t) => t.id === typeId);
-    for (const key of custom?.fields ?? []) p.properties[key] = null;
     this.pages.set(p.id, p);
     this.docs.set(p.id, custom ? fresh(custom.doc) : template(p));
-    this.dirty.add(p.id);
+    this.applyType(p, typeId);
     return p;
+  }
+  notesFor(p: Page) {
+    return this.list.find(
+      (q) =>
+        q.parentId === p.id &&
+        q.database &&
+        q.semanticKey === "standard.playerNotes",
+    );
+  }
+  applyType(p: Page, typeId: string) {
+    const wasReusable = definition(p).sheet?.reusable;
+    p.typeId = typeId;
+    const sheet = definition(p).sheet;
+    let changed = false;
+    for (const { initial, ...f } of sheet?.fields ?? []) {
+      if (!this.field(f.id)) {
+        this.schema.fields.push(structuredClone(f));
+        changed = true;
+      }
+      if (!Object.hasOwn(p.properties, f.id))
+        p.properties[f.id] = structuredClone(initial ?? null);
+    }
+    if (changed) this.saveSchema();
+    for (const key of this.schema.templates.find((t) => t.id === typeId)
+      ?.fields ?? [])
+      p.properties[key] ??= null;
+    if (sheet?.notes && !this.notesFor(p)) {
+      const db = this.create("core.database", "Player Notes", p.id);
+      db.semanticKey = "standard.playerNotes";
+    }
+    // Existing placements of a newly reusable note need independent snapshots too.
+    if (!wasReusable && sheet?.reusable) {
+      for (const b of this.boards.values()) {
+        let touched = false;
+        for (const token of b.tokens)
+          if (token.target?.objectId === p.id && !token.instance) {
+            token.instance = {
+              id: uid(),
+              properties: structuredClone(p.properties),
+              quantities: structuredClone(p.quantities),
+            };
+            touched = true;
+          }
+        if (touched) this.setBoard(b);
+      }
+    }
+    this.dirty.add(p.id);
   }
   setBoard(b: BoardData) {
     const data = extract(b);
@@ -382,6 +439,10 @@ export class Workspace {
         b.name = page.title;
         for (const t of b.tokens) {
           t.id = uid();
+          if (t.instance) {
+            t.instance.id = uid();
+            remapLinks(this, t.instance, remap);
+          }
           if (t.target) {
             t.target.objectId = remap(t.target.objectId);
             if (t.target.blockId) t.target.blockId = remap(t.target.blockId);
