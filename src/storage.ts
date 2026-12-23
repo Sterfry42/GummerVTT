@@ -72,6 +72,13 @@ export type Layout = Navigation & {
   selected?: Record<string, string>;
   views: Record<string, View>;
   light: boolean;
+  theme?: string;
+  disabled?: Record<string, string[]>;
+  pins?: { page: string; heading?: string }[];
+  sessions?: Record<
+    string,
+    Navigation & { tabletop?: boolean; other?: Navigation }
+  >;
 };
 export class Workspace {
   schema: Schema = { fields: [], templates: [] };
@@ -105,15 +112,64 @@ export class Workspace {
     return JSON.stringify({
       version: 2,
       schema: this.schema,
-      pages: this.list,
+      pages: [...this.pages.values()],
       documents: [...this.docs],
       boards: [...this.boards],
       assets: [...assets],
       layout: this.layout,
     });
   }
+  scope?: string;
+  get campaigns() {
+    return [...this.pages.values()].filter(
+      (p) => !p.parentId && p.typeId === "core.campaign",
+    );
+  }
   get list() {
-    return Array.from(this.pages.values());
+    const all = [...this.pages.values()];
+    if (this.scope === undefined) return all;
+    if (this.scope) return descendants(all, this.scope);
+    const roots = new Set(this.campaigns.map((p) => p.id));
+    return all.filter((p) => {
+      while (p.parentId && this.pages.has(p.parentId))
+        p = this.pages.get(p.parentId)!;
+      return !roots.has(p.id);
+    });
+  }
+  get tabletopEnabled() {
+    return !this.layout.disabled?.[this.scope ?? ""]?.includes(
+      "gummer.tabletop",
+    );
+  }
+  enterCampaign(id: string) {
+    this.scope = id;
+    const pages = this.list;
+    const ids = new Set(pages.map((p) => p.id));
+    const l = this.layout;
+    const last = l.sessions?.[id] ?? (ids.has(l.active) ? l : undefined);
+    const clean = (nav: Navigation): Navigation => ({
+      active: nav.active,
+      tabs: nav.tabs.filter((k) => ids.has(k)),
+      closed: nav.closed.filter((k) => ids.has(k)),
+      collapsed: nav.collapsed,
+    });
+    const nav =
+      last && ids.has(last.active)
+        ? clean(last)
+        : {
+            active: pages[0].id,
+            tabs: [pages[0].id],
+            closed: [],
+            collapsed: false,
+          };
+    Object.assign(l, nav);
+    l.other =
+      last?.other && ids.has(last.other.active) ? clean(last.other) : undefined;
+    l.tabletop =
+      !!this.active.boardId &&
+      this.tabletopEnabled &&
+      (last?.tabletop ?? l.views[l.active] === "board");
+    if (!l.tabs.includes(l.active)) l.tabs.push(l.active);
   }
   get active() {
     return this.pages.get(this.layout.active)!;
@@ -352,6 +408,8 @@ export class Workspace {
     parentId: string | null,
     board?: BoardData,
   ) {
+    if (this.scope && !parentId && typeId !== "core.campaign")
+      parentId = this.scope;
     const now = Date.now();
     const p: Page = {
       id: uid(),
@@ -430,15 +488,13 @@ export class Workspace {
         p.documentVersion &&
         !this.schema.templates.find((t) => t.id === typeId)
       )
-        this.docs
-          .get(p.id)!
-          .content!.push(
-            block("heading", "Player Notes", { level: 2 }),
-            block("databaseView", "", {
-              objectId: db.id,
-              viewId: db.database!.views[0].id,
-            }),
-          );
+        this.docs.get(p.id)!.content!.push(
+          block("heading", "Player Notes", { level: 2 }),
+          block("databaseView", "", {
+            objectId: db.id,
+            viewId: db.database!.views[0].id,
+          }),
+        );
     }
     seedDocument(this, p, sheet?.notes ? this.notesFor(p) : undefined, legacy);
     // Existing placements of a newly reusable note need independent snapshots too.
@@ -527,6 +583,11 @@ export class Workspace {
     for (const id of this.dirty) {
       const p = this.pages.get(id)!,
         doc = this.docs.get(id)!;
+      if (p.boardId) {
+        const board = this.boards.get(p.boardId);
+        if (board && board.name !== p.title)
+          this.setBoard({ ...board, name: p.title });
+      }
       p.revision++;
       p.updatedAt = Date.now();
       p.updatedBy = this.user;
@@ -553,6 +614,17 @@ export class Workspace {
       );
     }
     this.dirty.clear();
+    if (this.scope !== undefined) {
+      const { active, tabs, closed, collapsed, tabletop, other } = this.layout;
+      (this.layout.sessions ??= {})[this.scope] = structuredClone({
+        active,
+        tabs,
+        closed,
+        collapsed,
+        tabletop,
+        other,
+      });
+    }
     this.pending.push(["settings", "layout", structuredClone(this.layout)]);
     this.status("Saving…");
     queueMicrotask(() => void this.flush());

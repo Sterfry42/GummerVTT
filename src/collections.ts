@@ -801,7 +801,13 @@ export function collection(
         const type = options(
           label(root, "Type"),
           "Type",
-          [...types].map(([k, t]) => [k, t.label]),
+          [...types]
+            .filter(
+              ([k]) =>
+                k !== "core.campaign" &&
+                (w.tabletopEnabled || k !== "table.scene"),
+            )
+            .map(([k, t]) => [k, t.label]),
           v.rules.find((r) => r.key === "type" && r.op === "eq")?.value,
         );
         if (v.scope === "children") {

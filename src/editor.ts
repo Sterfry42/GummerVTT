@@ -326,6 +326,11 @@ export function editDocument(
         host.dataset.id = node.attrs.id;
         host.contentEditable = "false";
         const owner = ws.list.find((p) => p.boardId === node.attrs.boardId);
+        if (!ws.tabletopEnabled) {
+          host.textContent =
+            "Enable Tabletop in campaign settings to view this scene.";
+          return { dom: host };
+        }
         if (!owner) {
           host.textContent = "Board unavailable";
           return { dom: host };
@@ -457,6 +462,7 @@ export function editDocument(
       if (p.database)
         for (const v of p.database.views)
           add("▦", "Link " + p.title + " · " + v.name, () => embedDB(p, v.id));
+    if (!ws.tabletopEnabled) return list;
     add("▤", "Board", () => {
       const p = page.boardId
         ? page

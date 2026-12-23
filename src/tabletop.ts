@@ -5,15 +5,13 @@ import Phaser from "phaser";
 import {
   createIcons,
   Map as MapIcon,
+  Settings,
   ChevronDown,
   Undo2,
   Redo2,
-  Grid2x2,
-  Download,
   MousePointer2,
   Hand,
   Ruler,
-  ImagePlus,
   Magnet,
   ChevronUp,
   Plus,
@@ -39,15 +37,15 @@ export const icons = (root: HTMLElement) =>
     root,
     icons: {
       Map: MapIcon,
+      Settings,
       ChevronDown,
       Undo2,
       Redo2,
-      Grid2x2,
-      Download,
+
       MousePointer2,
       Hand,
       Ruler,
-      ImagePlus,
+
       Magnet,
       ChevronUp,
       Plus,
@@ -189,6 +187,7 @@ export function mountBoard(
   let disposed = false;
   function persist() {
     if (disposed) return;
+    board.data.name = page.title;
     ws.setBoard(structuredClone(board.data));
     ws.commit();
     for (const other of listeners.get(id) ?? []) if (other !== sync) other();
@@ -219,6 +218,13 @@ export function mountBoard(
     persist();
     render();
   }
+  shell.addEventListener("import-scene", () =>
+    pick(".gum,.json", async (f) => {
+      const data = parseBoard(await f.text());
+      if (!disposed) switchBoard(data);
+    }),
+  );
+  shell.addEventListener("sample-scene", () => switchBoard(newBoard(true)));
   function switchBoard(data: BoardData) {
     dialog.close();
     if (ws.boards.has(data.id) || data.id === "current") {
@@ -295,8 +301,7 @@ export function mountBoard(
       action(linked ? "Placement" : "Edit", () => editor(selected));
       action("Duplicate", () => duplicate(selected));
       const page = ws.pages.get(selected.target?.objectId ?? "");
-      if (page && (!library || !spec))
-        action("Notes", () => open(page, "document"));
+      if (page) action("Notes", () => open(page, "document"));
       action("×", () => {
         table.selected = "";
         render();
@@ -304,7 +309,7 @@ export function mountBoard(
       });
       actions.lastElementChild!.setAttribute("aria-label", "Deselect token");
     }
-    $("name").textContent = b.name;
+    $("name").textContent = page.title;
 
     input("undo").disabled = !undo.length;
     input("redo").disabled = !redo.length;
@@ -419,25 +424,34 @@ export function mountBoard(
       table.fit();
     });
   }
-  click("boards", () => {
+  click("boards", () => window.dispatchEvent(new Event("scene-picker")));
+  click("sceneSettings", () => {
     modal(
-      "Board",
-      '<input id="title" required maxlength="60" aria-label="Board name" pattern=".*\\S.*"><button class="accent">Rename board</button><hr><button type="button" id="load">Import .gum</button><button type="button" id="blank">New blank board</button><button type="button" id="demo">Open sample board</button><button type="button" id="clear">Remove background</button><small>Imports and new boards open as separate scenes. Export saves just this board.</small>',
+      "Scene settings",
+      `
+    <label>Scene name<input id="title" required maxlength="60"></label>
+    <button type="button" id="configure">Grid & snapping</button>
+    <button type="button" id="background">${board.data.background ? "Change" : "Upload"} map</button>
+    <button type="button" id="clear">Remove background</button>
+    <button type="button" id="sceneNotes">Open scene notes</button>
+    <button type="button" id="downloadScene">Export scene (.gum)</button>
+    <button class="accent">Save name</button>`,
       () => {
-        board.data.name = input("title").value.trim();
+        const title = input("title").value.trim();
+        if (!title) return;
+        page.title = board.data.name = title;
+        ws.commit(page);
+        persist();
+        render();
+        window.dispatchEvent(new Event("page-tree"));
         dialog.close();
-        commit();
       },
     );
-    input("title").value = board.data.name;
-    click("load", () =>
-      pick(".gum,.json", async (f) => {
-        const data = parseBoard(await f.text());
-        switchBoard(data);
-      }),
-    );
-    click("blank", () => switchBoard(newBoard()));
-    click("demo", () => switchBoard(newBoard(true)));
+    input("title").value = page.title;
+    click("configure", gridSettings);
+    click("sceneNotes", () => open(page, "document"));
+    click("background", uploadMap);
+    click("downloadScene", exportScene);
     if (!board.data.background) $("clear").remove();
     else
       click("clear", () => {
@@ -446,7 +460,7 @@ export function mountBoard(
         commit();
       });
   });
-  click("grid", () => {
+  function gridSettings() {
     const g = board.data.grid;
     modal(
       "Grid settings",
@@ -463,8 +477,8 @@ export function mountBoard(
     for (const key of keys) input(key).value = String(g[key]);
     input("visible").checked = g.visible;
     input("snapping").checked = g.snap;
-  });
-  click("export", () => {
+  }
+  function exportScene() {
     const a = document.createElement("a");
     a.href = URL.createObjectURL(
       new Blob(
@@ -472,6 +486,7 @@ export function mountBoard(
           JSON.stringify(
             portable({
               ...board.data,
+              name: page.title,
               tokens: board.data.tokens.map((t) => ({
                 ...t,
                 art: resolveArt(t),
@@ -484,13 +499,13 @@ export function mountBoard(
         },
       ),
     );
-    a.download = board.data.name + ".gum";
+    a.download = page.title + ".gum";
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 30000);
-  });
+  }
   click("undo", () => travel(undo, redo));
   click("redo", () => travel(redo, undo));
-  click("map", uploadMap);
+
   click("add", () => editor());
   if (inline) $("add").remove();
 
@@ -522,7 +537,7 @@ export function mountBoard(
   click("help", () =>
     modal(
       "Controls",
-      "<label>Cycle tokens<b>[ / ]</b></label><label>Move token<b>Drag or arrows</b></label><label>Edit / deselect<b>Enter / Esc</b></label><label>Pan without selection<b>Arrows</b></label><label>Zoom<b>+ / −</b></label><label>Open sheet<b>Double-click or Enter</b></label><label>Edit token<b>Selection or On scene</b></label><label>Pan<b>Drag empty space</b></label><label>Zoom<b>Scroll or pinch</b></label><label>Select / Pan / Measure<b>V / H / M</b></label><label>Entities<b>T</b></label><label>Duplicate<b>Ctrl / ⌘ D</b></label><label>Delete selected<b>Delete</b></label><label>Toggle snap<b>S</b></label><label>Ignore snap<b>Alt + drag</b></label><label>Recenter<b>F</b></label><label>Board files<b>Click board name</b></label>",
+      "<label>Cycle tokens<b>[ / ]</b></label><label>Move token<b>Drag or arrows</b></label><label>Edit / deselect<b>Enter / Esc</b></label><label>Pan without selection<b>Arrows</b></label><label>Zoom<b>+ / −</b></label><label>Open sheet<b>Double-click or Enter</b></label><label>Edit token<b>Selection or On scene</b></label><label>Pan<b>Drag empty space</b></label><label>Zoom<b>Scroll or pinch</b></label><label>Select / Pan / Measure<b>V / H / M</b></label><label>Entities<b>T</b></label><label>Duplicate<b>Ctrl / ⌘ D</b></label><label>Delete selected<b>Delete</b></label><label>Toggle snap<b>S</b></label><label>Ignore snap<b>Alt + drag</b></label><label>Recenter<b>F</b></label><label>Board files<b>Scene menu & settings</b></label>",
     ),
   );
   const tools = shell.querySelectorAll<HTMLButtonElement>("[data-tool]");

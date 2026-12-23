@@ -1,6 +1,6 @@
 # Gummer VTT
 
-A single-browser, local-first tabletop. Start on Emberfall Crossing or choose **New blank board** from the board title menu in Tabletop. No account or server required.
+A single-browser, local-first tabletop. Open The Emberwilds or create a campaign from the home screen. No account or server required.
 
 ## Run
 
@@ -15,9 +15,19 @@ npm run dev
 - `npm run build` type-checks and builds the static app in dist.
 - `npm run offline` also bundles the sample art, font and app into dist/Gummer.html. Open the file directly in a modern browser.
 
+## Campaigns and appearance
+
+Use the house button to return to Campaigns. Each campaign remembers its tabs and perspective. Existing top-level pages outside campaigns appear in **Other pages**. Campaigns share the local template catalog and storage. These views do not enforce access permissions.
+
+The gear on a campaign changes its name and built-in packages. Standard supplies the Notebook. Disabling Tabletop keeps scenes and hides the board tools. Choose Studio, Dark, Midnight blue, Light or Christmas on the home screen or from the sidebar. Appearance applies to this browser across campaigns.
+
 ## Around the table
 
-Use the image tool to load a PNG, JPEG or WebP map. Grid settings control square size, offsets, opacity and snap. Changing the grid keeps token centers in world coordinates. Open **Entities** to place a character or drag a portrait file onto the board for an instant marker. Select a marker to edit it or create or assign a character. The crosshair finds it on the map.
+Click the scene name to filter scenes by name or folder, import a .gum file, load a sample or create a scene. Pin the navigator to keep the full tree visible. In Notebook, the pin beside page actions adds a page or heading to the Tabletop sidebar. Pins show text and table previews. Open the title to edit in Notebook. Heading pins resolve by visible text. Renaming a heading leaves a missing section until you restore it or pin the new name.
+
+The scene gear also handles renaming, notes and exporting the current scene.
+
+Use the gear beside the scene name to load a PNG, JPEG or WebP map. Grid settings control square size, offsets, opacity and snap. Changing the grid keeps token centers in world coordinates. Open **Entities** to place a character or drag a portrait file onto the board for an instant marker. Select a marker to edit it or create or assign a character. The crosshair finds it on the map.
 
 | Action | Control |
 | --- | --- |
@@ -82,7 +92,7 @@ The glasses summon or dismiss McGummer locally. Pet him with a click, drag to mo
 
 ## Phase 2F · Characters and items
 
-In Tabletop, open **Entities** on the right. Search the active campaign and unfiled entities, or switch to **On scene** for the current tokens. Click a row for a movable sheet. Use + to place a character at the center, drag onto the map for precise placement, or use the row menu to place a group. Double-click a linked token to open its sheet. Use Placement for its size and ring on this board.
+In Tabletop, open **Entities** on the right. Search entities in the current campaign, or switch to **On scene** for the current tokens. Click a row for a movable sheet. Use + to place a character at the center, drag onto the map for precise placement, or use the row menu to place a group. Double-click a linked token to open its sheet. Use Placement for its size and ring on this board.
 
 - **Player Characters** and **NPCs** share their page’s health and inventory across placements. Each linked placement uses the current Token image, then Portrait, then initials. The page cover is independent.
 - **Generic NPCs** start each encounter placement with independent values copied from the definition. Try placing five wolves, damaging one, then promoting it to a named NPC. Its inventory and health follow it. Board undo can remove the link without deleting the new page.

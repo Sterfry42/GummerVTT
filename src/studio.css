@@ -1,0 +1,355 @@
+body[data-theme="studio"] {
+  --side: #282828;
+  --paper: #202020;
+  --surface: #303030;
+  --top: #383838;
+  --dim: #b8b8b8;
+  --ink: #ededed;
+  --mint: #98dcff;
+  --line: #ffffff20;
+  --tint: #80cfff1c;
+}
+body[data-theme="ocean"] {
+  --side: #101c31;
+  --paper: #14243c;
+  --surface: #1a3050;
+  --dim: #a8bdd9;
+  --mint: #8bcafa;
+  --tint: #80cfff1c;
+}
+body[data-theme="christmas"] {
+  --side: #38191f;
+  --paper: #102e24;
+  --surface: #442028;
+  --top: #471d26;
+  --ink: #fff5e4;
+  --dim: #dac7b7;
+  --mint: #ffdc9b;
+  --tint: #ffdc9b20;
+}
+body.light {
+  --surface: #f7f9fb;
+}
+body[data-theme] {
+  background: var(--paper);
+  color: var(--ink);
+}
+body[data-theme] :is(.tabletop, .entityDrawer, .sheet) {
+  --mint: inherit;
+  --line: inherit;
+  color: var(--ink);
+  color-scheme: inherit;
+}
+body[data-theme] :is(.panel, dialog, output, #scenePicker) {
+  background: var(--surface);
+  border-color: var(--line);
+  color: var(--ink);
+}
+body[data-theme] :is(#bar, header, .homeBar) {
+  background: var(--top, var(--side));
+}
+body[data-theme]
+  :is(
+    #boards b,
+    .entityDrawer input,
+    .entityDrawer select,
+    .sheet input,
+    .sheet textarea,
+    .sheet select
+  ) {
+  color: var(--ink);
+}
+body[data-theme]
+  :is(dialog, .tabletop, #scenePicker)
+  :is(input, select, textarea) {
+  background: var(--paper);
+  border-color: var(--line);
+}
+body.light
+  :is(
+    button:not(.accent):not(.active),
+    #outcome,
+    .sheet label,
+    .entityDrawer small,
+    .token b
+  ) {
+  color: var(--ink);
+}
+body.light
+  :is(button:not(.accent):not(.active):hover, form button:not(.accent):hover) {
+  background: var(--hover);
+}
+body.light :is(button.accent, button[data-tool].active) {
+  color: white;
+  background: var(--mint);
+}
+body.light form button:not(.accent) {
+  background: var(--side);
+}
+body.light .danger {
+  color: #9f2531;
+}
+body.light #help:hover {
+  background: var(--paper);
+}
+#home {
+  overflow: auto;
+  height: 100%;
+}
+.homeBar,
+.shelfHead,
+.appearance,
+.campaignRow,
+.themes,
+.sceneLine,
+#pins > div:not(.pinBody) {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.homeBar {
+  height: 62px;
+  padding: 0 clamp(14px, 4vw, 64px);
+  border-bottom: 1px solid var(--line);
+}
+#home small,
+#scenePicker small,
+dialog small {
+  color: var(--dim);
+}
+.shelf {
+  width: min(850px, 92%);
+  margin: clamp(36px, 9vh, 96px) auto;
+}
+.shelfHead {
+  justify-content: space-between;
+  margin-bottom: 22px;
+}
+.shelfHead h1 {
+  font-size: clamp(22px, 4vw, 32px);
+  margin: 0;
+  letter-spacing: -0.04em;
+}
+#campaignList {
+  display: grid;
+  gap: 12px;
+}
+.campaignRow {
+  background: var(--side);
+  border-radius: 13px;
+  border: 1px solid var(--line);
+  padding: 8px 16px 8px 8px;
+}
+.campaignRow .enter {
+  flex: 1;
+  min-width: 0;
+  height: auto;
+  justify-content: start;
+  padding: 5px;
+  gap: 20px;
+  color: var(--ink);
+}
+.landscape {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: clamp(70px, 16vw, 145px);
+  height: 86px;
+  background:
+    repeating-linear-gradient(
+      45deg,
+      var(--tint),
+      var(--tint) 1px,
+      transparent 1px,
+      transparent 12px
+    ),
+    var(--paper);
+  border-radius: 8px;
+  overflow: hidden;
+  color: var(--mint);
+}
+.landscape img {
+  width: 100%;
+  height: 86px;
+  object-fit: cover;
+}
+.campaignSummary {
+  display: grid;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+}
+.campaignSummary strong {
+  font-size: 18px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.campaignSummary small {
+  font-size: 13px;
+  font-weight: 500;
+}
+.appearance {
+  font-weight: 700;
+  margin: 48px 0 18px;
+  border-top: 1px solid var(--line);
+  padding-top: 26px;
+}
+.themes {
+  flex-wrap: wrap;
+}
+.themes button {
+  font-size: 13px;
+  border: 1px solid var(--line);
+  padding: 0 13px;
+}
+.themes button[aria-pressed="true"] {
+  background: var(--tint);
+  border-color: var(--mint);
+  color: var(--mint);
+}
+.themes i {
+  width: 27px;
+  height: 18px;
+  border: 1px solid #8888;
+  border-radius: 4px;
+}
+#packageList label {
+  padding: 8px;
+  background: var(--hover);
+  margin-bottom: 4px;
+  border-radius: 6px;
+}
+#scenePicker {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  width: min(334px, 96vw);
+  border: 1px solid;
+  border-radius: 12px;
+  padding: 10px;
+  box-shadow: 0 12px 40px #0006;
+  overflow: auto;
+}
+#scenePicker:popover-open {
+  display: flex;
+  flex-direction: column;
+}
+.sceneLine input {
+  flex: 1;
+}
+.sceneLine:last-child {
+  border-top: 1px solid var(--line);
+  justify-content: space-between;
+}
+.sceneList {
+  margin: 9px 0;
+  overflow: auto;
+  min-height: 36px;
+}
+.sceneList small {
+  display: block;
+  padding: 8px;
+}
+.sceneList button {
+  width: 100%;
+  justify-content: start;
+  font-weight: 500;
+}
+.sceneList button span,
+#sidebar #pins button span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sceneList button[aria-current] {
+  color: var(--mint);
+  background: var(--tint);
+}
+#pins {
+  overflow: auto;
+  max-height: 55%;
+  border-top: 1px solid var(--line);
+}
+#sidebar #pins button:first-child {
+  justify-content: start;
+  color: var(--ink);
+  flex: 1;
+  min-width: 0;
+}
+.pinBody {
+  white-space: pre-wrap;
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--dim);
+  padding: 4px 8px 14px;
+  overflow-wrap: anywhere;
+}
+.playing #bar :is(#prev, #next) {
+  display: none;
+}
+#workspace.playing header #boards svg:last-child {
+  display: block;
+}
+@media (max-width: 550px) {
+  .campaignRow {
+    padding: 5px;
+    gap: 2px;
+  }
+  .campaignRow .enter {
+    gap: 9px;
+  }
+  .campaignRow .enter > svg,
+  .homeBar small {
+    display: none;
+  }
+  .campaignSummary strong {
+    font-size: 15px;
+  }
+  .campaignSummary small {
+    font-size: 11px;
+  }
+  .shelfHead button {
+    font-size: 12px;
+    padding: 0 10px;
+  }
+  .landscape,
+  .landscape img {
+    height: 60px;
+  }
+  #bar {
+    padding: 0 4px;
+  }
+  #bar #perspective {
+    margin-right: 0;
+  }
+  .themes {
+    gap: 5px;
+  }
+}
+body[data-theme]
+  :is(
+    dialog,
+    output,
+    .entityDrawer select,
+    .entityDrawer input,
+    .sheet input,
+    .sheet select
+  ) {
+  --mint: inherit;
+  color-scheme: inherit;
+}
+body.light .tabletop .panel button:not(.active):not(.accent),
+body.light #scenePicker button {
+  color: var(--ink);
+}
+body.light .tabletop .panel button:hover {
+  background: var(--tint);
+}
+body.light .tabletop .panel .face {
+  color: white;
+}
+body.light #scenePicker button[aria-current] {
+  color: var(--mint);
+}

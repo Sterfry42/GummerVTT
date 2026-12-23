@@ -6,7 +6,8 @@
     <title>Gummer · Tabletop</title>
   </head>
   <body>
-    <div id="workspace">
+    <main id="home" hidden></main>
+    <div id="workspace" hidden>
       <a href="#content" class="skip">Skip to page</a>
       <button id="shade" tabindex="-1" aria-label="Dismiss sidebar"></button>
       <section id="sidebar" role="navigation" aria-label="Workspace">
@@ -39,6 +40,7 @@
           </button>
         </div>
         <div id="tree"></div>
+        <div id="pins" hidden></div>
         <div class="foot">
           <button id="new"><i data-lucide="plus"></i>New page</button
           ><button id="theme" title="Change appearance">
@@ -49,7 +51,9 @@
       <section id="desk" role="main">
         <h1 id="pageHeading" class="sr"></h1>
         <div id="bar">
-          <button id="reveal" title="Open sidebar">
+          <button id="campaigns" title="Campaigns" aria-label="Campaigns">
+            <i data-lucide="house"></i></button
+          ><button id="reveal" title="Open sidebar">
             <i data-lucide="panel-left"></i>
           </button>
           <div id="perspective" role="group" aria-label="Workspace mode"></div>
@@ -80,7 +84,9 @@
           <div id="crumbs"></div>
           <div class="spacer"></div>
           <div id="modes" role="group" aria-label="Page view"></div>
-          <button id="more" title="Page actions">
+          <button id="pinPage" title="Pin to Tabletop">
+            <i data-lucide="pin"></i></button
+          ><button id="more" title="Page actions">
             <i data-lucide="ellipsis"></i>
           </button>
         </div>
@@ -89,24 +95,20 @@
     </div>
     <template id="tabletop"
       ><header>
-        <button id="boards">
+        <button id="boards" aria-expanded="false" title="Switch scene">
           <i data-lucide="map"></i><b id="name"></b
           ><i data-lucide="chevron-down"></i>
         </button>
 
+        <button id="sceneSettings" title="Scene settings">
+          <i data-lucide="settings"></i>
+        </button>
         <div class="spacer"></div>
         <button id="undo" title="Undo (Ctrl Z)">
           <i data-lucide="undo-2"></i>
         </button>
         <button id="redo" title="Redo (Ctrl Shift Z)">
           <i data-lucide="redo-2"></i>
-        </button>
-        <span class="divider"></span>
-        <button id="grid" title="Grid settings">
-          <i data-lucide="grid-2x2"></i><span>Grid</span>
-        </button>
-        <button id="export" title="Export board" class="accent">
-          <i data-lucide="download"></i><span>Export</span>
         </button>
       </header>
       <div class="playfield">
@@ -121,11 +123,6 @@
           <button data-tool="measure" title="Measure (M)">
             <i data-lucide="ruler"></i>
           </button>
-          <hr />
-          <button id="map" title="Upload map">
-            <i data-lucide="image-plus"></i>
-          </button>
-
           <hr />
           <button id="snap" title="Snap to grid (S)">
             <i data-lucide="magnet"></i>
