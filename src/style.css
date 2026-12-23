@@ -142,7 +142,7 @@ svg.lucide {
 #export {
   margin-left: 10px;
 }
-main {
+.playfield {
   position: relative;
   flex: 1;
   min-height: 0;

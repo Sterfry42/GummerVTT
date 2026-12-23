@@ -3,6 +3,8 @@ import { collection, details, saveType } from "./collections";
 import { search } from "./catalog";
 import "./style.css";
 import "./workspace.css";
+import "./access.css";
+import { brand } from "./brand";
 import {
   createIcons,
   PanelLeft,
@@ -90,6 +92,7 @@ function toggleSidebar() {
   ws.layout.collapsed = !ws.layout.collapsed;
   ws.commit();
   chromeUI();
+  $(ws.layout.collapsed ? "reveal" : "hide").focus();
 }
 function open(p: Page, view?: View, record = true) {
   dialog.close();
@@ -106,6 +109,7 @@ function open(p: Page, view?: View, record = true) {
   if (innerWidth < 760) l.collapsed = true;
   ws.commit();
   render();
+  if (mode(p) !== "board") $("content").focus({ preventScroll: true });
 }
 function historyMove(from: string[], to: string[]) {
   while (from.length) {
@@ -231,7 +235,7 @@ function follow(page: Page, id?: string) {
 function find() {
   modal(
     "Search workspace",
-    '<input id="search" placeholder="Pages, notes, properties…" autocomplete="off"><select id="searchScope" aria-label="Search scope"><option value="">Entire workspace</option></select><div id="results"></div>',
+    '<input id="search" aria-label="Search workspace" placeholder="Pages, notes, properties…" autocomplete="off"><select id="searchScope" aria-label="Search scope"><option value="">Entire workspace</option></select><div id="results"></div>',
     () => document.querySelector<HTMLButtonElement>("#results button")?.click(),
   );
   const scope = $("searchScope") as HTMLSelectElement;
@@ -256,11 +260,22 @@ function find() {
       note.textContent =
         h.label + (h.context !== h.page.title ? " · " + h.context : "");
       b.append(note);
+      b.removeAttribute("aria-label");
     }
     if (!results.childElementCount) results.textContent = "No matches";
     icons();
   };
   input("search").oninput = scope.onchange = fill;
+  const navigate = (e: KeyboardEvent) => {
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+    e.preventDefault();
+    const list = Array.from($("results").querySelectorAll("button"));
+    const index = list.findIndex((b) => b === e.target);
+    const next = index + (e.key === "ArrowDown" ? 1 : -1);
+    if (next < 0) input("search").focus();
+    else list[Math.min(next, list.length - 1)]?.focus();
+  };
+  input("search").onkeydown = $("results").onkeydown = navigate;
   input("search").focus();
   fill();
 }
@@ -273,6 +288,9 @@ function chromeUI() {
   const l = ws.layout,
     active = ws.active;
   document.body.classList.toggle("light", l.light);
+  $("pageHeading").textContent = active.title + " · " + mode(active);
+  $("desk").inert = innerWidth < 760 && !l.collapsed;
+  $("reveal").setAttribute("aria-expanded", String(!l.collapsed));
   document.title = active.title + " · Gummer";
   $("workspace").classList.toggle("collapsed", l.collapsed);
   $("theme").innerHTML = l.light
@@ -293,11 +311,25 @@ function chromeUI() {
           : [...l.closed, p.id];
         ws.commit();
         chromeUI();
+        document.getElementById("branch-" + p.id)?.focus();
       });
+      arrow.id = "branch-" + p.id;
+      arrow.setAttribute("aria-expanded", String(!closed));
+      arrow.setAttribute(
+        "aria-label",
+        (closed ? "Expand " : "Collapse ") + p.title,
+      );
       arrow.className = closed ? "" : "down";
       if (!ws.list.some((c) => c.parentId === p.id))
         arrow.style.visibility = "hidden";
-      button(row, p.title, definition(p).icon, () => open(p), p.title);
+      const link = button(
+        row,
+        p.title,
+        definition(p).icon,
+        () => open(p),
+        p.title,
+      );
+      if (p === active) link.setAttribute("aria-current", "page");
       button(row, "Page actions for " + p.title, "ellipsis", () => manage(p));
       button(row, "Add inside " + p.title, "plus", () => create(p.id));
       $("tree").append(row);
@@ -310,7 +342,14 @@ function chromeUI() {
     if (!p) continue;
     const tab = document.createElement("div");
     tab.className = "tab" + (p === active ? " selected" : "");
-    button(tab, p.title, definition(p).icon, () => open(p), p.title);
+    const link = button(
+      tab,
+      p.title,
+      definition(p).icon,
+      () => open(p),
+      p.title,
+    );
+    if (p === active) link.setAttribute("aria-current", "page");
     if (l.tabs.length > 1)
       button(tab, "Close " + p.title, "x", () => closeTab(p));
     $("tabs").append(tab);
@@ -332,13 +371,15 @@ function chromeUI() {
     ] as const) {
       const label =
         v === "board" ? "Board" : v === "database" ? "Database" : "Document";
-      button(
+      const toggle = button(
         $("modes"),
         label,
         v === "board" ? "map" : v === "database" ? "database" : "file-text",
         () => open(active, v),
         label,
-      ).classList.toggle("on", mode(active) === v);
+      );
+      toggle.classList.toggle("on", mode(active) === v);
+      toggle.setAttribute("aria-pressed", String(mode(active) === v));
     }
   icons();
   $("tabs")
@@ -401,6 +442,9 @@ async function start() {
   };
   try {
     await ws.open();
+    brand();
+    if (!/Mac|iPhone|iPad/.test(navigator.platform))
+      $("find").querySelector("kbd")!.textContent = "Ctrl K";
   } catch (e) {
     console.error(e);
     document.body.innerHTML =
@@ -433,6 +477,7 @@ async function start() {
   });
   click("prev", () => historyMove(back, forward));
   click("next", () => historyMove(forward, back));
+  click("shade", toggleSidebar);
   click("hide", toggleSidebar);
   click("reveal", toggleSidebar);
   click("new", () => create());
@@ -448,6 +493,11 @@ async function start() {
   window.addEventListener(
     "keydown",
     (e) => {
+      if (e.key === "Escape" && !dialog.open && $("desk").inert) {
+        e.preventDefault();
+        toggleSidebar();
+        return;
+      }
       if (
         (e.metaKey || e.ctrlKey) &&
         e.key.toLowerCase() === "k" &&
@@ -463,6 +513,7 @@ async function start() {
   window.addEventListener("refresh-page", render);
   matchMedia("(max-width:759px)").addEventListener("change", (e) => {
     if (e.matches && !ws.layout.collapsed) toggleSidebar();
+    else $("desk").inert = false;
   });
   window.addEventListener("beforeunload", (e) => {
     if (ws.unsaved) e.preventDefault();

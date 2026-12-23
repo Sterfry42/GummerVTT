@@ -7,15 +7,23 @@
   </head>
   <body>
     <div id="workspace">
-      <section id="sidebar">
+      <a href="#content" class="skip">Skip to page</a>
+      <button id="shade" tabindex="-1" aria-label="Dismiss sidebar"></button>
+      <section id="sidebar" role="navigation" aria-label="Workspace">
         <div class="brandline">
-          <div class="brand">
-            <svg viewBox="0 0 32 32" width="32" height="32" fill="currentColor">
+          <button class="brand" id="brand" aria-label="Gummer, preview logos">
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              viewBox="0 0 32 32"
+              width="32"
+              height="32"
+              fill="currentColor"
+            >
               <path
                 d="M16 1 29 8 23 11.5 16 8 8 12.5 8 20 16 24.5 23 20.5 23 18 16 22 11 19 11 15 16 18 29 11 29 24 16 31 2 23 2 9Z"
               /></svg
             >Gummer
-          </div>
+          </button>
           <button id="hide" title="Close sidebar">
             <i data-lucide="panel-left-close"></i>
           </button>
@@ -36,7 +44,8 @@
           </button>
         </div>
       </section>
-      <section id="desk">
+      <section id="desk" role="main">
+        <h1 id="pageHeading" class="sr"></h1>
         <div id="bar">
           <button id="reveal" title="Open sidebar">
             <i data-lucide="panel-left"></i>
@@ -46,7 +55,7 @@
           ><button id="next" title="Forward">
             <i data-lucide="arrow-right"></i>
           </button>
-          <div id="tabs"></div>
+          <div id="tabs" role="group" aria-label="Open pages"></div>
           <button id="plusPage" title="Add page">
             <i data-lucide="plus"></i>
           </button>
@@ -56,12 +65,12 @@
         <div id="sub">
           <div id="crumbs"></div>
           <div class="spacer"></div>
-          <div id="modes"></div>
+          <div id="modes" role="group" aria-label="Page view"></div>
           <button id="more" title="Page actions">
             <i data-lucide="ellipsis"></i>
           </button>
         </div>
-        <div id="content"></div>
+        <div id="content" tabindex="-1"></div>
       </section>
     </div>
     <template id="tabletop"
@@ -86,9 +95,9 @@
           <i data-lucide="download"></i><span>Export</span>
         </button>
       </header>
-      <main>
+      <div class="playfield">
         <div id="surface"></div>
-        <nav class="panel">
+        <nav aria-label="Board tools" class="panel">
           <button data-tool="select" title="Select & move (V)">
             <i data-lucide="mouse-pointer-2"></i>
           </button>
@@ -110,7 +119,7 @@
             <i data-lucide="magnet"></i>
           </button>
         </nav>
-        <aside class="panel">
+        <aside aria-label="Tokens" class="panel">
           <div class="heading">
             <b>Tokens</b><small id="count"></small>
             <div class="spacer"></div>
@@ -136,10 +145,10 @@
             <i data-lucide="scan"></i>
           </button>
         </div>
-      </main>
+      </div>
     </template>
     <output hidden></output>
-    <dialog><form></form></dialog>
+    <dialog aria-labelledby="modalTitle"><form></form></dialog>
     <input hidden type="file" id="file" />
     <script type="module" src="/src/main.ts"></script>
   </body>

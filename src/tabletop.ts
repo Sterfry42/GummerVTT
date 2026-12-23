@@ -71,7 +71,7 @@ export function notify(message: string) {
 }
 export function modal(title: string, body: string, submit?: () => void) {
   form.innerHTML =
-    '<div class="heading"><b>' +
+    '<div class="heading"><b id="modalTitle">' +
     title +
     '</b><div class="spacer"></div><button type="button" id="close" title="Close"><i data-lucide="x"></i></button></div>' +
     body;
@@ -133,6 +133,37 @@ export function mountBoard(
   const shell = document.createElement("div");
   shell.className = "tabletop" + (inline ? " inline" : "");
   shell.tabIndex = 0;
+  shell.setAttribute("role", "group");
+  shell.setAttribute(
+    "aria-label",
+    page.title +
+      " board. Use brackets to select a token, arrows to move, Enter to edit, Escape to deselect.",
+  );
+  const live = document.createElement("span");
+  live.className = "sr";
+  live.setAttribute("role", "status");
+  shell.append(live);
+  function announce(t: Token) {
+    const { step, offsetX, offsetY } = board.data.grid;
+    live.textContent = [
+      t.name,
+      t.properties?.status,
+      "column " +
+        Math.floor((t.x - offsetX) / step) +
+        ", row " +
+        Math.floor((t.y - offsetY) / step),
+    ]
+      .filter(Boolean)
+      .join(", ");
+  }
+  function locate(t: Token) {
+    table.cancel();
+    table.selected = t.id;
+    table.center = { x: t.x, y: t.y };
+    render();
+    shell.focus({ preventScroll: true });
+    announce(t);
+  }
   shell.append(
     (
       document.getElementById("tabletop") as HTMLTemplateElement
@@ -212,11 +243,10 @@ export function mountBoard(
       avatar(row.querySelector("span")!, t);
       const [edit, focus] = row.querySelectorAll("button");
       edit.onclick = () => editor(t);
-      focus.onclick = () => {
-        table.selected = t.id;
-        table.center = { x: t.x, y: t.y };
-        render();
-      };
+      edit.setAttribute("aria-label", "Edit token " + t.name);
+      focus.setAttribute("aria-label", "Locate token " + t.name);
+      focus.setAttribute("aria-pressed", String(t.id === table.selected));
+      focus.onclick = () => locate(t);
       $("items").append(row);
     }
     icons(shell);
@@ -386,9 +416,11 @@ export function mountBoard(
     notify(board.data.grid.snap ? "Snap enabled" : "Free movement");
   });
   const aside = shell.querySelector("aside")!;
+  $("collapse").setAttribute("aria-expanded", "true");
   function compact() {
     if (inline || innerWidth < 800) {
       aside.classList.add("closed");
+      $("collapse").setAttribute("aria-expanded", "false");
       $("collapse").title = "Show tokens";
     }
   }
@@ -396,6 +428,7 @@ export function mountBoard(
   window.addEventListener("resize", compact);
   click("collapse", () => {
     const closed = aside.classList.toggle("closed");
+    $("collapse").setAttribute("aria-expanded", String(!closed));
     $("collapse").title = closed ? "Show tokens" : "Collapse tokens";
   });
   click("minus", () => table.scaleAt(table.zoom / 1.2));
@@ -405,7 +438,7 @@ export function mountBoard(
   click("help", () =>
     modal(
       "Controls",
-      "<label>Move token<b>Drag</b></label><label>Edit token<b>Double-click or list</b></label><label>Pan<b>Drag empty space</b></label><label>Zoom<b>Scroll or pinch</b></label><label>Select / Pan / Measure<b>V / H / M</b></label><label>Add token<b>T</b></label><label>Duplicate<b>Ctrl / ⌘ D</b></label><label>Delete selected<b>Delete</b></label><label>Toggle snap<b>S</b></label><label>Ignore snap<b>Alt + drag</b></label><label>Recenter<b>F</b></label><label>Board files<b>Click board name</b></label>",
+      "<label>Cycle tokens<b>[ / ]</b></label><label>Move token<b>Drag or arrows</b></label><label>Edit / deselect<b>Enter / Esc</b></label><label>Pan without selection<b>Arrows</b></label><label>Zoom<b>+ / −</b></label><label>Edit token<b>Double-click or list</b></label><label>Pan<b>Drag empty space</b></label><label>Zoom<b>Scroll or pinch</b></label><label>Select / Pan / Measure<b>V / H / M</b></label><label>Add token<b>T</b></label><label>Duplicate<b>Ctrl / ⌘ D</b></label><label>Delete selected<b>Delete</b></label><label>Toggle snap<b>S</b></label><label>Ignore snap<b>Alt + drag</b></label><label>Recenter<b>F</b></label><label>Board files<b>Click board name</b></label>",
     ),
   );
   const tools = shell.querySelectorAll<HTMLButtonElement>("[data-tool]");
@@ -425,7 +458,8 @@ export function mountBoard(
   );
   shell.onkeydown = (e) => {
     e.stopPropagation();
-    if (dialog.open || e.repeat) return;
+    if (dialog.open || e.altKey || (e.repeat && !e.key.startsWith("Arrow")))
+      return;
     const key = e.key.toLowerCase(),
       t = board.find(table.selected);
     if (e.ctrlKey || e.metaKey) {
@@ -439,7 +473,62 @@ export function mountBoard(
       }
       return;
     }
+    if (e.target === shell) {
+      const { tokens, grid } = board.data;
+      if (key === "[" || key === "]") {
+        e.preventDefault();
+        if (!tokens.length) {
+          live.textContent = "No tokens";
+          return;
+        }
+        const start = t ? tokens.indexOf(t) : key === "]" ? -1 : 0;
+        locate(
+          tokens[
+            (start + (key === "]" ? 1 : -1) + tokens.length) % tokens.length
+          ],
+        );
+        return;
+      }
+      if (key === "enter" && t) {
+        e.preventDefault();
+        editor(t);
+        return;
+      }
+      if (["+", "=", "-"].includes(key)) {
+        e.preventDefault();
+        $(key === "-" ? "minus" : "plus").click();
+        return;
+      }
+      const dx = Number(key === "arrowright") - Number(key === "arrowleft");
+      const dy = Number(key === "arrowdown") - Number(key === "arrowup");
+      if (dx || dy) {
+        e.preventDefault();
+        table.cancel();
+        const target = t ?? table.center;
+        const point = {
+          x: target.x + grid.step * dx,
+          y: target.y + grid.step * dy,
+        };
+        if (t) {
+          board.place(t, point, true);
+          if (
+            Math.abs(t.x - table.center.x) * table.zoom >
+              table.scale.width * 0.4 ||
+            Math.abs(t.y - table.center.y) * table.zoom >
+              table.scale.height * 0.4
+          )
+            table.center = point;
+          commit();
+          announce(t);
+        } else {
+          table.center = point;
+          table.invalidate();
+        }
+        return;
+      }
+    }
     if (key === "escape") {
+      live.textContent = "Selection cleared";
       table.cancel();
       table.selected = "";
       select("select");

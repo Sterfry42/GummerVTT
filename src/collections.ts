@@ -87,7 +87,10 @@ function btn(
   const b = el(host, "button", "", "");
   b.type = "button";
   b.title = title;
-  b.setAttribute("aria-label", title);
+  b.setAttribute(
+    "aria-label",
+    label && label !== title ? label + " · " + title : title,
+  );
   if (icon) b.append(createElement(glyph[icon], { width: 16, height: 16 }));
   if (label) el(b, "span", "", label);
   b.onclick = fn;
@@ -366,6 +369,7 @@ function propertyCell(
   } else if (editable) {
     const b = btn(wrap, "Edit " + f.name, edit, undefined, "");
     chips(w, b, p, f, open);
+    b.setAttribute("aria-label", "Edit " + f.name + " · " + b.textContent);
   } else el(wrap, "span", "", display(w, p, f.id));
 }
 export function details(root: HTMLElement, w: Workspace, p: Page, open: Open) {
@@ -657,6 +661,7 @@ export function collection(
       w.commit();
     }
     draw();
+    host.querySelector<HTMLButtonElement>(".viewTabs .picked")?.focus();
   }
   function draw() {
     host.replaceChildren();
@@ -664,13 +669,16 @@ export function collection(
     const v = data.views.find((item) => item.id === current) ?? data.views[0];
     const tabs = el(host, "div", "viewTabs");
     if (inline) btn(tabs, db.title, () => open(db), "Database");
-    for (const view of data.views)
-      btn(
+    for (const view of data.views) {
+      const tab = btn(
         tabs,
         view.name,
         () => choose(view),
         view.layout === "gallery" ? "LayoutGrid" : "Table2",
-      ).classList.toggle("picked", view === v);
+      );
+      tab.classList.toggle("picked", view === v);
+      tab.setAttribute("aria-pressed", String(view === v));
+    }
     btn(
       tabs,
       "New view",
@@ -712,6 +720,7 @@ export function collection(
     const tools = el(host, "div", "dbTools");
     const search = el(tools, "input");
     search.placeholder = "Search rows";
+    search.setAttribute("aria-label", "Search rows");
     search.value = query;
     btn(
       tools,

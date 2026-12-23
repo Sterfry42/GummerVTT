@@ -448,7 +448,11 @@ export function editDocument(
       }),
     ],
     editorProps: {
-      attributes: { class: "prose", "aria-label": "Page content" },
+      attributes: {
+        class: "prose",
+        role: "group",
+        "aria-label": "Page content",
+      },
       handleTextInput(view, from, to, text) {
         if (text !== "]" || from !== to) return false;
         const pos = view.state.doc.resolve(from);
@@ -533,6 +537,30 @@ export function editDocument(
     const b = document.createElement("button");
     b.textContent = label;
     b.title = title;
+    b.setAttribute(
+      "aria-label",
+      label === "H2"
+        ? "H2 heading"
+        : title.includes(label)
+          ? title
+          : title + " (" + label + ")",
+    );
+    const mark = (
+      {
+        Bold: "bold",
+        Italic: "italic",
+        Underline: "underline",
+        Strikethrough: "strike",
+        "Inline code": "code",
+        Link: "link",
+      } as Record<string, string>
+    )[title];
+    if (mark) {
+      const sync = () =>
+        b.setAttribute("aria-pressed", String(ed.isActive(mark)));
+      sync();
+      ed.on("transaction", sync);
+    }
     b.onmousedown = (e) => e.preventDefault();
     b.onclick = run;
     parent.append(b);
@@ -558,7 +586,7 @@ export function editDocument(
           : chain().unsetLink().run();
     });
   }
-  action(tools, "H₂", "Heading", () =>
+  action(tools, "H2", "Heading", () =>
     chain().toggleHeading({ level: 2 }).run(),
   );
   action(tools, "☑", "Checklist", () => chain().toggleTaskList().run());

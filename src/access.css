@@ -1,0 +1,157 @@
+.sr,
+.skip:not(:focus) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.skip:focus {
+  position: fixed;
+  top: 4px;
+  left: 4px;
+  padding: 12px;
+  background: var(--paper);
+  color: var(--ink);
+  z-index: 30;
+}
+body :focus-visible {
+  outline: 2px solid var(--mint) !important;
+  outline-offset: -2px;
+}
+body .tabletop:focus-visible {
+  outline-offset: -3px;
+  z-index: 1;
+}
+.format button[aria-pressed="true"],
+.bubble button[aria-pressed="true"] {
+  background: var(--tint);
+  color: var(--mint);
+}
+.prose li[data-checked] input[type="checkbox"] {
+  width: 24px;
+  height: 24px;
+  margin: 0 8px 0 0;
+  cursor: pointer;
+}
+form button.accent:not(.heading button) {
+  background: var(--mint);
+  color: #11221e;
+}
+#shade {
+  display: none;
+}
+@media (max-width: 759px) {
+  #workspace:not(.collapsed) #shade {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 19;
+    background: transparent;
+    width: 100%;
+    height: 100%;
+  }
+  #sidebar button,
+  #sidebar #tree button,
+  #sub button,
+  #bar button,
+  .format button {
+    min-height: 36px;
+    min-width: 32px;
+  }
+  #sidebar #tree button:nth-child(2) {
+    min-width: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
+#sidebar #brand {
+  color: var(--ink);
+  font-size: 20px;
+  height: 40px;
+  padding: 0 4px;
+}
+#sidebar #brand svg,
+.lockup svg {
+  width: 30px;
+  height: 30px;
+}
+dialog:has(#logos) {
+  width: min(540px, 96vw);
+  padding: 22px;
+}
+#logos {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+#logos button {
+  flex-direction: column;
+  height: auto;
+  padding: 20px 4px 13px;
+  gap: 14px;
+  border-radius: 14px;
+  color: #fff;
+}
+#logos button:hover {
+  background: #ffffff10;
+}
+#logos button[aria-pressed="true"] {
+  border-color: var(--mint);
+  background: #85efcd0b;
+  box-shadow: inset 0 0 0 1px var(--mint);
+}
+#logos button[aria-pressed="true"] .markTiny:after {
+  content: "✓";
+  color: var(--mint);
+}
+#logos span {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+#logos svg {
+  color: var(--mint);
+}
+.markLarge svg {
+  width: clamp(56px, 10vh, 94px);
+  height: auto;
+}
+.lockup {
+  font-size: 19px;
+  font-weight: 800;
+  letter-spacing: -0.8px;
+}
+.markTiny {
+  font-size: 13px;
+  color: #c4cbd5;
+}
+.markTiny svg {
+  width: 16px;
+  height: 16px;
+}
+@media (max-width: 420px) {
+  dialog:has(#logos) {
+    padding: 12px;
+  }
+  .lockup {
+    font-size: 16px;
+  }
+  .lockup svg {
+    width: 24px;
+    height: 24px;
+  }
+}
+@media (max-width: 759px) {
+  #workspace:not(.collapsed) .skip {
+    display: none;
+  }
+}
