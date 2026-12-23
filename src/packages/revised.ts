@@ -1,0 +1,134 @@
+import { register, types, type Page, type PageType } from "./registry.ts";
+import type { Sheet } from "./sheets.ts";
+import type { Workspace } from "../storage.ts";
+import { writeSheet, readSheet } from "../sections.ts";
+export type Record5 = {
+  id: string;
+  name: string;
+  group: string;
+  kind: string;
+  fields: Record<string, string | number>;
+  text: string;
+  grants: [number, string][];
+};
+export const abilities = ["str", "dex", "con", "int", "wis", "cha"];
+export const key = (k: string) =>
+  ["str", "int", "dex", "hp", "max", "ac", "weight", "description"].includes(k)
+    ? "standard." + k
+    : "five." + k;
+const labels: Record<string, string> = {
+  con: "Constitution",
+  wis: "Wisdom",
+  cha: "Charisma",
+  cr: "Challenge rating",
+  hitDie: "Hit die",
+  race: "Species",
+  npc: "Monster",
+  feat: "Feature or feat",
+  pc: "Player Character",
+  success: "Death saves • successes",
+  failure: "Death saves • failures",
+};
+const title = (k: string) => labels[k] ?? k[0].toUpperCase() + k.slice(1);
+const templates: Record<string, PageType> = {};
+function extend(kind: string, base: string, columns: string) {
+  const parent = types.get("core." + base)!;
+  const sheet: Sheet = {
+    ...parent.sheet,
+    document: true,
+    group: "5e · " + title(kind),
+    fields: [
+      ...(parent.sheet?.fields ?? [
+        {
+          id: key("description"),
+          name: "Description",
+          options: [],
+          kind: "text" as const,
+        },
+      ]),
+    ],
+  };
+  for (const name of columns.split(" ").filter(Boolean)) {
+    const stat = abilities.includes(name);
+    const number =
+      stat || ["level", "success", "failure", "speed", "cr"].includes(name);
+    sheet.fields.push({
+      name: title(name),
+      kind: number ? "number" : "text",
+      id: key(name),
+      options: [],
+      section: stat ? "Attributes" : "5e • " + title(kind),
+      initial: stat
+        ? 10
+        : name === "level" && kind === "pc"
+          ? 1
+          : number
+            ? 0
+            : "",
+    });
+  }
+  templates["five." + kind] = { ...parent, label: sheet.group, sheet };
+}
+extend(
+  "pc",
+  "pc",
+  "con wis cha class subclass race background level speed success failure skills saves slots resources spells",
+);
+extend("npc", "generic", "con wis cha speed cr");
+extend(
+  "spell",
+  "page",
+  "level school casting range duration components materials damage",
+);
+for (const k of ["equipment", "weapon", "tool", "loot", "consumable"])
+  extend(k, "item", "price damage");
+for (const k of ["class", "subclass", "feat", "race", "background", "rule"])
+  extend(
+    k,
+    "page",
+    k === "class" ? "hitDie" : k === "subclass" ? "parent" : "",
+  );
+export const pkg = "five.revised";
+register({
+  id: pkg,
+  version: "6.1.2",
+  types: templates,
+  views: ["document", "database"],
+  blocks: [],
+});
+export function materialize(
+  w: Workspace,
+  r: Record5,
+  parent = w.scope ?? null,
+) {
+  const p = w.create("five." + r.kind, r.name, parent);
+  p.semanticKey = r.id;
+  const data = readSheet(w, p);
+  for (const [k, v] of Object.entries(r.fields))
+    data.properties[key(k)] = k === "weight" ? parseFloat(String(v)) : v;
+  data.properties[key("description")] = r.text;
+  writeSheet(w, p, data);
+  return p;
+}
+export const proficiency = (level: number) =>
+  2 + Math.floor((Math.max(1, Math.min(20, level)) - 1) / 4);
+export const modifier = (score: number) => Math.floor((score - 10) / 2);
+export function features(rows: Record5[], p: Page) {
+  const get = (k: string) => p.properties[key(k)];
+  const level = Number(get("level"));
+  const ids = new Set(
+    rows
+      .filter(
+        (r) =>
+          ["class", "subclass", "race", "background"].includes(r.kind) &&
+          r.name === get(r.kind) &&
+          (r.kind !== "subclass" ||
+            (level >= 3 &&
+              r.fields.parent === String(get("class")).toLowerCase())),
+      )
+      .flatMap((r) =>
+        r.grants.filter(([at]) => at <= level).map(([, id]) => id),
+      ),
+  );
+  return rows.filter((r) => ids.has(r.id));
+}

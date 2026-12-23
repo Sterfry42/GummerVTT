@@ -1,3 +1,5 @@
+import { browse, builder, checks } from "./fiveUI";
+import { pkg } from "./packages/revised";
 import "./collections.css";
 import { collection, details, saveType } from "./collections";
 import { search, creationTypes, defaultType } from "./catalog";
@@ -10,7 +12,7 @@ import "./access.css";
 import "./play.css";
 import "./studio.css";
 import { landing, appearance, chooseTheme } from "./home";
-import { section, words } from "./sections";
+import { section, words, readSheet } from "./sections";
 
 import { companion } from "./companion";
 import { diceTray } from "./tray";
@@ -29,6 +31,8 @@ import {
   FileText,
   Map as MapIcon,
   ChevronRight,
+  ChevronDown,
+  ArrowUp,
   Plus,
   ArrowLeft,
   ArrowRight,
@@ -70,6 +74,8 @@ const icons = () => {
         FileText,
         Map: MapIcon,
         ChevronRight,
+        ChevronDown,
+        ArrowUp,
         Plus,
         ArrowLeft,
         ArrowRight,
@@ -206,7 +212,8 @@ function pinPage() {
         };
       ws.commit();
       dialog.close();
-      notify("Pinned to the Tabletop sidebar");
+      chromeUI();
+      notify("Pinned to sidebar");
     },
   );
   const select = $("sectionChoice") as HTMLSelectElement;
@@ -219,12 +226,11 @@ function drawPins() {
   const host = $("pins");
   host.replaceChildren();
   host.hidden = true;
-  if (!ws.layout.tabletop) return;
   const pages = new Set(ws.list.map((p) => p.id));
   for (const pin of ws.layout.pins ?? []) {
     if (!pages.has(pin.page)) continue;
     if (host.hidden)
-      host.innerHTML = '<div class="sectionlabel">Pinned notes</div>';
+      host.innerHTML = '<div class="sectionlabel">Pinned panels</div>';
     host.hidden = false;
     const p = ws.pages.get(pin.page)!;
     const doc = ws.docs.get(p.id)!;
@@ -239,6 +245,23 @@ function drawPins() {
       () => follow(p, part?.heading.attrs?.id),
       title,
     );
+    if (ws.layout.tabletop && sheetFor(ws, p.typeId))
+      button(row, "Open sheet", "user", () => revealEntity(p));
+    button(row, "Move to top", "arrow-up", () => {
+      ws.layout.pins = [pin, ...ws.layout.pins!.filter((x) => x !== pin)];
+      ws.commit();
+      chromeUI();
+    });
+    button(
+      row,
+      pin.folded ? "Expand" : "Collapse",
+      pin.folded ? "chevron-right" : "chevron-down",
+      () => {
+        pin.folded = !pin.folded;
+        ws.commit();
+        chromeUI();
+      },
+    );
     button(row, "Unpin " + title, "x", () => {
       ws.layout.pins = ws.layout.pins!.filter((x) => x !== pin);
       ws.commit();
@@ -246,6 +269,14 @@ function drawPins() {
     });
     const body = document.createElement("div");
     body.className = "pinBody";
+    body.hidden = !!pin.folded;
+    if (pin.height) body.style.height = pin.height;
+    body.onpointerup = () => {
+      if (body.style.height && pin.height !== body.style.height) {
+        pin.height = body.style.height;
+        ws.commit();
+      }
+    };
     body.textContent =
       nodes
         ?.map((n) =>
@@ -482,7 +513,7 @@ function manage(p: Page) {
     const wrap = document.createElement("label");
     wrap.textContent = "Page type";
     const kind = document.createElement("select");
-    for (const [id, type] of types)
+    for (const [id, type] of creationTypes(ws))
       if (!["core.campaign", "table.scene", "core.database"].includes(id))
         kind.add(new Option(type.label, id));
     kind.value = p.typeId;
@@ -591,6 +622,18 @@ function palette(commands = false) {
     ...dialog.querySelectorAll<HTMLButtonElement>("[data-mode]"),
   ];
   const extra: Command[] = [
+    ...(ws.enabled(pkg)
+      ? [
+          {
+            label: "Browse 5e compendium",
+            run: () => void browse(ws, revealEntity),
+          },
+          {
+            label: "Build 5e character",
+            run: () => void builder(ws, revealEntity),
+          },
+        ]
+      : []),
     { label: "Go to Campaigns", run: home },
     {
       label: "Create New Campaign",
@@ -816,6 +859,12 @@ function chromeUI() {
   for (const b of $("perspective").querySelectorAll("button"))
     b.setAttribute("aria-pressed", String((b.id === "playMode") === table));
   $("perspective").hidden = !ws.tabletopEnabled;
+  $("five").hidden = !ws.enabled(pkg);
+  $("five").onclick = () =>
+    void browse(ws, (p) => {
+      chromeUI();
+      revealEntity(p);
+    });
   $("pinPage").hidden = !ws.tabletopEnabled;
   drawPins();
   $("pageHeading").textContent = active.title + " · " + mode(active);
@@ -1015,6 +1064,23 @@ function render() {
     refreshTags();
     extra.prepend(tags);
   }
+  if (p.typeId === "five.pc" && ws.enabled(pkg)) {
+    const panel = document.createElement("details");
+    const summary = document.createElement("summary");
+    summary.textContent = "Character • Checks & features";
+    panel.append(summary);
+    panel.ontoggle = () => {
+      if (panel.open) {
+        panel.replaceChildren(summary);
+        void checks(
+          panel,
+          readSheet(ws, p),
+          () => void builder(ws, () => render(), p),
+        );
+      }
+    };
+    extra.append(panel);
+  }
   details(host, ws, p, follow);
   try {
     const closeEditor = editDocument($("editor"), ws, p, open, (q) =>
@@ -1106,6 +1172,15 @@ async function start() {
   click("find", find);
   click("theme", () => chooseTheme(ws));
   click("campaigns", home);
+  window.addEventListener("pin-entity", (e) => {
+    const page = (e as CustomEvent<string>).detail;
+    const pins = (ws.layout.pins ??= []);
+    if (!pins.some((x) => x.page === page && !x.heading))
+      pins.unshift({ page });
+    ws.layout.collapsed = false;
+    ws.commit();
+    chromeUI();
+  });
   click("pinPage", pinPage);
   window.addEventListener("scene-picker", scenePicker);
   window.addEventListener(

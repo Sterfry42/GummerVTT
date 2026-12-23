@@ -1,3 +1,5 @@
+import { checks, builder } from "./fiveUI";
+import { creationTypes } from "./catalog";
 import {
   readSheet,
   writeSheet,
@@ -6,7 +8,7 @@ import {
   section as findSection,
   words,
 } from "./sections";
-import { type Page, types, definition } from "./packages/registry";
+import { type Page, definition } from "./packages/registry";
 import { assetId, type Workspace } from "./storage";
 import type { Board, Point, Token } from "./model";
 import { url, type Table } from "./view";
@@ -125,7 +127,7 @@ export function entities(
   filter.ariaLabel = "Entity type";
   filter.add(new Option("All entities", ""));
   filter.add(new Option("Recently used", "recent"));
-  const options = Array.from(types).filter(([id]) => sheetFor(w, id));
+  const options = creationTypes(w).filter(([id]) => sheetFor(w, id));
   for (const [id] of options)
     filter.add(new Option(sheetFor(w, id)!.group, id));
   if (Array.from(filter.options).some((o) => o.value === rememberedFilter))
@@ -426,6 +428,10 @@ export function entities(
     win.style.maxHeight = "calc(100% - " + (20 + offset) + "px)";
     const grip = el(win, "div", "", "entityLine gripSheet");
     el(grip, "b", t ? "Encounter · " + p.title : definition(p).label);
+    if (!t)
+      btn(grip, "Pin", () =>
+        window.dispatchEvent(new CustomEvent("pin-entity", { detail: p.id })),
+      );
     btn(grip, "×", () => close(key)).ariaLabel = "Close sheet";
     movable(win, grip, area);
     win.onpointerdown = () => {
@@ -526,6 +532,25 @@ export function entities(
         btn(row, "+", () => adjust(1));
         update();
       }
+      if (
+        w.enabled("five.revised") &&
+        ["five.pc", "five.npc"].includes(p.typeId)
+      )
+        void checks(
+          body,
+          data,
+          p.typeId === "five.pc"
+            ? () =>
+                void builder(
+                  w,
+                  () => {
+                    changed(p);
+                    draw();
+                  },
+                  p,
+                )
+            : undefined,
+        );
       for (const f of spec.fields) {
         if (spec.health?.includes(f.id) || spec.inventory === f.id) continue;
         if (spec.document && !Object.hasOwn(data.properties, f.id)) continue;
@@ -583,6 +608,7 @@ export function entities(
                   ? input.checked
                   : input.value;
             save();
+            if (p.typeId === "five.pc" || p.typeId === "five.npc") draw();
           };
         }
       }

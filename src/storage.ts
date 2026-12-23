@@ -74,7 +74,12 @@ export type Layout = Navigation & {
   light: boolean;
   theme?: string;
   disabled?: Record<string, string[]>;
-  pins?: { page: string; heading?: string }[];
+  pins?: {
+    page: string;
+    heading?: string;
+    folded?: boolean;
+    height?: string;
+  }[];
   sessions?: Record<
     string,
     Navigation & { tabletop?: boolean; other?: Navigation }
@@ -135,6 +140,9 @@ export class Workspace {
         p = this.pages.get(p.parentId)!;
       return !roots.has(p.id);
     });
+  }
+  enabled(pkg: string) {
+    return !this.layout.disabled?.[this.scope ?? ""]?.includes(pkg);
   }
   get tabletopEnabled() {
     return !this.layout.disabled?.[this.scope ?? ""]?.includes(

@@ -133,3 +133,23 @@ A heading includes everything until the next heading at the same level or higher
 Use the Portrait and Token blocks to change artwork. Inventory is a specialized embedded database of item references, quantities and equipped flags. Player Notes embeds the character’s own child database. Notes have no access controls in local play. Existing standard sheets migrate on first open. Back up valuable browser data before trying development builds.
 
 T opens Entities. Drag an image to the board to place a standalone marker without a dialog. Choose Create character or Assign on a selected marker, or leave it standalone. For a plain marker open Entities → On scene → New marker.
+
+## 5e Revised preview
+
+Open **5e · Compendium** in either workspace. Search by name or type, select a category, and choose **Customize in campaign** to make an editable standalone page. Package records load on demand in a separate in-memory workspace. Campaign settings can hide the browser and new 5e types without deleting existing pages. Pins are sidebar previews with open, reorder, resize and collapse controls.
+
+Use **New character** in the compendium to start a 5e page. Open **Character • Checks & features** in Notebook or the entity sheet in Tabletop. Advance updates single-class features from Foundry ItemGrant records. Enter final scores and comma-separated trained skills and save abbreviations. Check HP, AC, equipment, resources and spell slots manually. The builder uses the fixed hit-die average for starting levels above one. Subsequent advancement preserves edited HP. Spell learning records names without enforcing class restrictions. Readied attacks, optional feature selection, multiclassing and effect automation are outside this preview.
+
+### Updating the bundled data
+
+Use Python 3 with PyYAML (LibYAML enabled) and the source archive of [foundryvtt/dnd5e release-6.1.2](https://github.com/foundryvtt/dnd5e/tree/release-6.1.2). From this repository run
+
+```sh
+python scripts/foundry.py /path/to/dnd5e-release-6.1.2/packs/_source
+npm test
+npm run offline
+```
+
+The build-time importer reads unpacked YAML, resolves journal and item references, and emits a compressed JSON snapshot. It cannot open installed LevelDB packs, live worlds, purchased modules or arbitrary systems. Record IDs retain the source pack and ID. Item and actor imports require explicit CC-BY-4.0 metadata. Only the system's public reference journals are used. No art or executable macros are bundled. See THIRD-PARTY.txt for credits.
+
+Descriptions come from source markup with formatting flattened, secrets removed and selected references expanded. Review unresolved references, inline commands and actor actions against the source before play. Damage buttons roll individual dice terms without applying situational modifiers. The snapshot is a subset of the system, not a verbatim edition of the SRD. Regeneration replaces the bundled data only. Customized copies do not receive automatic updates.

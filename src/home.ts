@@ -116,6 +116,7 @@ export function landing(w: Workspace, enter: (id: string) => void) {
           {
             "gummer.standard": "Standard · required",
             "gummer.tabletop": "Tabletop",
+            "five.revised": "5e Revised · SRD 5.2",
           } as Record<string, string>
         )[pkg.id] ?? pkg.id,
         check,

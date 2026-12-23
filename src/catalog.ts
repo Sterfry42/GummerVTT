@@ -303,7 +303,9 @@ export function remapLinks(
 export function creationTypes(w: Workspace) {
   return [...types].filter(
     ([id]) =>
-      id !== "core.campaign" && (w.tabletopEnabled || id !== "table.scene"),
+      w.enabled(types.get(id)?.packageId ?? "") &&
+      id !== "core.campaign" &&
+      (w.tabletopEnabled || id !== "table.scene"),
   );
 }
 export function defaultType(w: Workspace, db?: Page, view?: SavedView) {

@@ -27,6 +27,7 @@ export interface Page extends Identity {
 export type Doc = JSONContent;
 export type View = "document" | "board" | "database";
 export type PageType = {
+  packageId?: string;
   sheet?: Sheet;
   label: string;
   icon: string;
@@ -49,7 +50,7 @@ export function register(pkg: Package) {
   if (packages.has(pkg.id)) throw Error("Duplicate package");
   for (const [key, type] of Object.entries(pkg.types)) {
     if (types.has(key)) throw Error("Duplicate type");
-    types.set(key, type);
+    types.set(key, { ...type, packageId: pkg.id });
   }
   for (const [id, sheet] of Object.entries(pkg.presentations ?? {})) {
     const type = types.get(id);
