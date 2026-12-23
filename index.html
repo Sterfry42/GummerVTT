@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Gummer · Tabletop</title>
+  </head>
+  <body>
+    <header>
+      <strong
+        ><svg viewBox="0 0 32 32" width="32" height="32" fill="currentColor">
+          <path
+            d="M16 1 29 8 23 11.5 16 8 8 12.5 8 20 16 24.5 23 20.5 23 18 16 22 11 19 11 15 16 18 29 11 29 24 16 31 2 23 2 9Z"
+          /></svg
+        >Gummer</strong
+      >
+      <span class="divider"></span>
+      <button id="boards">
+        <i data-lucide="map"></i><b id="name"></b
+        ><i data-lucide="chevron-down"></i>
+      </button>
+      <small id="saved">Local</small>
+      <div class="spacer"></div>
+      <button id="undo" title="Undo (Ctrl Z)">
+        <i data-lucide="undo-2"></i>
+      </button>
+      <button id="redo" title="Redo (Ctrl Shift Z)">
+        <i data-lucide="redo-2"></i>
+      </button>
+      <span class="divider"></span>
+      <button id="grid" title="Grid settings">
+        <i data-lucide="grid-2x2"></i><span>Grid</span>
+      </button>
+      <button id="export" title="Export board" class="accent">
+        <i data-lucide="download"></i><span>Export</span>
+      </button>
+    </header>
+    <main>
+      <div id="surface"></div>
+      <nav class="panel">
+        <button data-tool="select" title="Select & move (V)">
+          <i data-lucide="mouse-pointer-2"></i>
+        </button>
+        <button data-tool="hand" title="Pan (H)">
+          <i data-lucide="hand"></i>
+        </button>
+        <button data-tool="measure" title="Measure (M)">
+          <i data-lucide="ruler"></i>
+        </button>
+        <hr />
+        <button id="map" title="Upload map">
+          <i data-lucide="image-plus"></i>
+        </button>
+        <button id="create" title="Add token (T)">
+          <i data-lucide="user-round-plus"></i>
+        </button>
+        <hr />
+        <button id="snap" title="Snap to grid (S)">
+          <i data-lucide="magnet"></i>
+        </button>
+      </nav>
+      <aside class="panel">
+        <div class="heading">
+          <b>Tokens</b><small id="count"></small>
+          <div class="spacer"></div>
+          <button id="collapse" title="Collapse tokens">
+            <i data-lucide="chevron-up"></i>
+          </button>
+        </div>
+        <div id="body">
+          <div id="items"></div>
+          <button id="add"><i data-lucide="plus"></i>Add token</button>
+        </div>
+      </aside>
+      <button class="panel" id="help" title="Controls">
+        <i data-lucide="keyboard"></i><span>Controls</span>
+      </button>
+      <div class="panel" id="zoom">
+        <button id="minus" title="Zoom out"><i data-lucide="minus"></i></button
+        ><button id="percent" title="Reset zoom"></button
+        ><button id="plus" title="Zoom in"><i data-lucide="plus"></i></button
+        ><span class="divider"></span
+        ><button id="fit" title="Recenter board (F)">
+          <i data-lucide="scan"></i>
+        </button>
+      </div>
+      <output hidden></output>
+    </main>
+    <dialog><form></form></dialog>
+    <input hidden type="file" id="file" />
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

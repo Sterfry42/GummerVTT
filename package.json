@@ -1,0 +1,23 @@
+{
+  "name": "gummer",
+  "version": "0.1.0",
+  "scripts": {
+    "test": "node --experimental-strip-types --test tests/*.test.mjs",
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "preview": "vite preview",
+    "offline": "npm run build && node scripts/offline.mjs"
+  },
+  "type": "module",
+  "dependencies": {
+    "@fontsource-variable/manrope": "^5.3.2",
+    "lucide": "^1.95.0",
+    "phaser": "^3.90.0",
+    "typescript": "5.9",
+    "vite": "^6.4.6"
+  },
+  "devDependencies": {
+    "prettier": "^3.10.3"
+  },
+  "private": true
+}
