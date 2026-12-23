@@ -1,3 +1,11 @@
+import {
+  newView,
+  install,
+  fresh,
+  remapLinks,
+  builtins,
+  type Schema,
+} from "./catalog.ts";
 import { newBoard, parseBoard, type BoardData } from "./model.ts";
 import {
   uid,
@@ -51,6 +59,7 @@ export function portable(b: BoardData) {
   return copy;
 }
 export type Layout = {
+  selected?: Record<string, string>;
   active: string;
   tabs: string[];
   closed: string[];
@@ -59,6 +68,13 @@ export type Layout = {
   light: boolean;
 };
 export class Workspace {
+  schema: Schema = { fields: [], templates: [] };
+  field(key: string) {
+    return [...builtins, ...this.schema.fields].find((f) => f.id === key);
+  }
+  saveSchema() {
+    this.pending.push(["definitions", "catalog", structuredClone(this.schema)]);
+  }
   db!: IDBDatabase;
   user = uid();
   pages = new Map<string, Page>();
@@ -82,6 +98,7 @@ export class Workspace {
   snapshot() {
     return JSON.stringify({
       version: 2,
+      schema: this.schema,
       pages: this.list,
       documents: [...this.docs],
       boards: [...this.boards],
@@ -108,7 +125,7 @@ export class Workspace {
     const tx = this.db.transaction([...stores]);
     const read = (s: Store, k: string) => request(tx.objectStore(s).get(k));
     const all = (s: Store) => request(tx.objectStore(s).getAll());
-    const [meta, layout, pages, docs, boards, images, legacy] =
+    const [meta, layout, pages, docs, boards, images, legacy, schema] =
       await Promise.all([
         read("settings", "workspace"),
         read("settings", "layout"),
@@ -117,6 +134,7 @@ export class Workspace {
         all("boards"),
         all("assets"),
         read("boards", "current"),
+        read("definitions", "catalog"),
       ]);
     if (!meta) {
       if (
@@ -134,6 +152,10 @@ export class Workspace {
       await this.flush();
       if (this.failed) throw Error("Could not migrate workspace");
       return;
+    }
+    if (schema) {
+      this.schema = schema;
+      for (const t of schema.templates) install(t);
     }
     this.revision = meta.revision;
     this.user = meta.user;
@@ -203,7 +225,59 @@ export class Workspace {
         ],
       });
       board.tokens[1].target = { objectId: smith.id };
-      this.layout.tabs = [scene.id, notes.id];
+      const cards = this.create("core.database", "Campaign Cards", root.id);
+      const role = uid(),
+        location = uid(),
+        tag = uid();
+      this.schema.fields.push(
+        {
+          id: role,
+          name: "Role",
+          kind: "select",
+          options: ["Player", "NPC", "Creature"],
+        },
+        { id: location, name: "Location", kind: "relation", options: [] },
+        {
+          id: tag,
+          name: "Tags",
+          kind: "tags",
+          options: ["Party", "Ally", "Hostile", "Crafter"],
+        },
+      );
+      this.saveSchema();
+      for (const [i, t] of board.tokens.entries()) {
+        const character =
+          i === 1 ? smith : this.create("core.page", t.name, party.id);
+        character.cover = t.art;
+        character.properties = {
+          [role]: ["Player", "Player", "NPC", "Creature"][i],
+          [location]: [scene.id],
+          [tag]: [["Party"], ["Party", "Crafter"], ["Ally"], ["Hostile"]][i],
+        };
+        t.target = { objectId: character.id };
+      }
+      const all = newView("Everyone", party.id);
+      all.columns = [role, location, tag];
+      const gallery = {
+        ...all,
+        id: uid(),
+        name: "Portraits",
+        layout: "gallery" as const,
+      };
+      const players = {
+        ...all,
+        id: uid(),
+        name: "Players",
+        rules: [{ key: role, op: "eq", value: "Player" }],
+      };
+      cards.database!.views = [gallery, all, players];
+      this.docs
+        .get(root.id)!
+        .content!.unshift(
+          block("databaseView", "", { objectId: cards.id, viewId: gallery.id }),
+        );
+      this.layout.closed = [party.id];
+      this.layout.tabs = [scene.id, cards.id, notes.id];
     } else {
       this.layout.tabs = [scene.id];
       this.layout.views[scene.id] = "board";
@@ -237,8 +311,12 @@ export class Workspace {
       p.boardId = b.id;
       this.setBoard(b);
     }
+    if (typeId === "core.database")
+      p.database = { views: [newView()], members: [] };
+    const custom = this.schema.templates.find((t) => t.id === typeId);
+    for (const key of custom?.fields ?? []) p.properties[key] = null;
     this.pages.set(p.id, p);
-    this.docs.set(p.id, template(p));
+    this.docs.set(p.id, custom ? fresh(custom.doc) : template(p));
     this.dirty.add(p.id);
     return p;
   }
@@ -256,6 +334,7 @@ export class Workspace {
     for (const { original, page, doc, remap } of copies) {
       if (page.id === remap(root.id))
         page.title = page.title.slice(0, 55) + " copy";
+      remapLinks(this, page, remap);
       page.createdBy = this.user;
       page.createdAt = Date.now();
       page.revision = 0;
@@ -287,6 +366,7 @@ export class Workspace {
         ["pages", p.id],
         ["documents", p.id],
         ["references", p.id],
+        ["relations", p.id],
       );
       if (p.boardId) {
         this.boards.delete(p.boardId);
@@ -311,6 +391,17 @@ export class Workspace {
         ["pages", id, structuredClone(p)],
         ["documents", id, { id, doc: structuredClone(doc) }],
         ["references", id, links],
+        [
+          "relations",
+          id,
+          this.schema.fields
+            .filter((f) => f.kind === "relation" && p.properties[f.id])
+            .map((f) => ({
+              field: f.id,
+              quantities: structuredClone(p.quantities?.[f.id]),
+              targets: structuredClone(p.properties[f.id]),
+            })),
+        ],
       );
     }
     this.dirty.clear();

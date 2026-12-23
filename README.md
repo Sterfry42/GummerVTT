@@ -57,3 +57,16 @@ Type / at the start of a line for blocks or @ to insert a page link. Select text
 - src/editor.ts mounts the editor, custom blocks, links and board views.
 - src/tabletop.ts owns board tools, scoped shortcuts, view disposal, undo and redo.
 - src/storage.ts migrates records and commits workspace edits using an optimistic revision check.
+
+## Phase 2C and 2D — Campaign Cards
+
+Fresh sample workspaces include Campaign Cards. Older workspaces keep their pages. Use **New page → Database** for a new collection. Switch to Document to write alongside it.
+
+- **Views.** The default source includes descendants of the database and pages you explicitly link with New → Save existing page links. Filter & sort can instead target all workspace pages or descendants of another page, such as a campaign. Add named views with +. Each has its own layout, source, filters, sort and columns. Filters match together. Removing a view preserves its pages. Deleting a database page deletes its nested pages as usual.
+- **Editing.** Open a row by name, or click a value to edit it in place via the property dialog. On galleries, use Add cover on the page to set a portrait. A page image or the scene background is the fallback.
+- **Properties.** Add a workspace property or reuse one by name. Text, number, date, checkbox, select, multi-select and relations are supported. A property definition is shared, so renaming it affects every view. Relation fields can track a positive quantity per target page. Each character owns their counts independently.
+- **Navigation.** Ctrl/Cmd+K searches titles, page text and property values. Narrow results to a campaign. Use @ or [[ to choose a page. Typing a complete double-bracket link can create a missing page. Backlinks include mentions, database and board embeds, token references and relations. Click a text hit to jump to the source paragraph.
+- **Types.** Page settings → Save as page type creates a workspace template from the current document and its property keys. New pages get fresh block IDs, empty properties and references to the same embedded resources. Retyping an existing note preserves its content.
+- **Inline views.** Type /database to create and embed a collection. Use /link followed by a database or view name to insert a saved view of an existing collection. /table remains a plain text table.
+
+The schema and templates persist in IndexedDB. Page properties store authored relation targets by ID. Backlinks and search are derived locally from the current records. There is no server, external content import or full-workspace .gum export in this release.

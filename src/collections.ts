@@ -1,0 +1,917 @@
+import {
+  quantity,
+  backlinks,
+  display,
+  builtins,
+  install,
+  kinds,
+  newView,
+  rows,
+  type Field,
+  type Rule,
+  type SavedView,
+} from "./catalog";
+import {
+  uid,
+  types,
+  definition,
+  walk,
+  type Page,
+  type Doc,
+} from "./packages/registry";
+import { assetId, type Workspace } from "./storage";
+import { url } from "./view";
+import {
+  modal,
+  $,
+  input,
+  click,
+  dialog,
+  notify,
+  formats,
+  pick,
+  readImage,
+} from "./tabletop";
+import {
+  createElement,
+  Columns3,
+  ArrowUpDown,
+  Filter,
+  PanelsTopLeft,
+  Settings2,
+  LayoutGrid,
+  Table2,
+  Plus,
+  Link2,
+  ImagePlus,
+  Database,
+  Ellipsis,
+  ChevronRight,
+} from "lucide";
+
+const glyph = {
+  Columns3,
+  ArrowUpDown,
+  Filter,
+  PanelsTopLeft,
+  Settings2,
+  LayoutGrid,
+  Table2,
+  Plus,
+  Link2,
+  ImagePlus,
+  Database,
+  Ellipsis,
+  ChevronRight,
+};
+type Open = (p: Page, blockId?: string) => void;
+function el<K extends keyof HTMLElementTagNameMap>(
+  host: HTMLElement,
+  tag: K,
+  cls = "",
+  text = "",
+) {
+  const node = document.createElement(tag);
+  node.className = cls;
+  node.textContent = text;
+  host.append(node);
+  return node;
+}
+function btn(
+  host: HTMLElement,
+  title: string,
+  fn: () => void,
+  icon?: keyof typeof glyph,
+  label = title,
+) {
+  const b = el(host, "button", "", "");
+  b.type = "button";
+  b.title = title;
+  b.setAttribute("aria-label", title);
+  if (icon) b.append(createElement(glyph[icon], { width: 16, height: 16 }));
+  if (label) el(b, "span", "", label);
+  b.onclick = fn;
+  return b;
+}
+function options(
+  parent: HTMLElement,
+  name: string,
+  pairs: string[][],
+  value = "",
+) {
+  const s = el(parent, "select");
+  s.setAttribute("aria-label", name);
+  for (const [key, text] of pairs) s.add(new Option(text, key));
+  if ([...s.options].some((o) => o.value === value)) s.value = value;
+  return s;
+}
+const choices = (items: string[]) => items.map((i) => [i, i]);
+function box(title: string, save: () => void, submit = "Save") {
+  modal(
+    title,
+    '<div id="inputs"></div><button id="apply" class="accent"></button>',
+    save,
+  );
+  $("apply").textContent = submit;
+  return $("inputs");
+}
+function label(root: HTMLElement, text: string) {
+  return el(root, "label", "fieldLabel", text);
+}
+function fieldName(root: HTMLElement, name: string, value = "") {
+  const s = el(label(root, name), "input");
+  s.value = value;
+  s.required = true;
+  s.pattern = ".*\\S.*";
+  s.maxLength = 60;
+  return s;
+}
+const pageOptions = (w: Workspace) => w.list.map((p) => [p.id, p.title]);
+function makeField(w: Workspace, use: (f: Field) => void, existing?: Field) {
+  const root = box(existing ? "Edit property" : "New property", () => {
+    const title = name.value.trim();
+    if (
+      w.schema.fields.some(
+        (f) => f !== existing && f.name.toLowerCase() === title.toLowerCase(),
+      )
+    ) {
+      name.setCustomValidity("Use a unique property name");
+      name.reportValidity();
+      return;
+    }
+    const opts = Array.from(
+      new Set(
+        values.value
+          .split(",")
+          .map((v) => v.trim())
+          .filter(Boolean),
+      ),
+    );
+    const f: Field = existing ?? {
+      id: uid(),
+      name: title,
+      kind: kind.value as Field["kind"],
+      options: [],
+    };
+    f.name = title;
+    f.options = opts;
+    f.counted = kind.value === "relation" && count.checked;
+    if (!existing) w.schema.fields.push(f);
+    w.saveSchema();
+    w.commit();
+    dialog.close();
+    use(f);
+  });
+  const name = fieldName(root, "Property name", existing?.name);
+  name.oninput = () => name.setCustomValidity("");
+  const kind = options(
+    label(root, "Format"),
+    "Format",
+    Object.entries(kinds),
+    existing?.kind,
+  );
+  kind.disabled = !!existing;
+  const countLabel = label(root, "Track quantity for each linked page");
+  const count = el(countLabel, "input");
+  count.type = "checkbox";
+  count.checked = !!existing?.counted;
+  const wrap = label(root, "Choices, separated by commas");
+  const values = el(wrap, "input");
+  values.value = existing?.options.join(", ") ?? "";
+  const change = () => {
+    countLabel.hidden = kind.value !== "relation";
+    wrap.hidden = !["select", "tags"].includes(kind.value);
+    values.required = !wrap.hidden;
+    values.pattern = ".*[^,\\s].*";
+  };
+  kind.onchange = change;
+  change();
+  name.focus();
+}
+function attachField(w: Workspace, add: (f: Field) => void) {
+  if (!w.schema.fields.length) {
+    makeField(w, add);
+    return;
+  }
+  modal("Add property", '<div id="pickField"></div>');
+  const host = $("pickField");
+  btn(host, "New property", () => makeField(w, add), "Plus");
+  for (const f of w.schema.fields)
+    btn(host, f.name + " · " + kinds[f.kind], () => {
+      dialog.close();
+      add(f);
+    });
+}
+function editValue(w: Workspace, p: Page, f: Field, refresh: () => void) {
+  const prior = p.properties[f.id];
+  const root = box("Edit property", () => {
+    p.properties[f.id] = get();
+    done();
+  });
+  const done = () => {
+    dialog.close();
+    w.commit(p);
+    refresh();
+    window.dispatchEvent(new Event("property-update"));
+  };
+  el(root, "b", "", p.title + " · " + f.name);
+  let get: () => unknown;
+  if (f.kind === "tags" || f.kind === "relation") {
+    const pairs =
+      f.kind === "relation"
+        ? pageOptions(w).filter(([id]) => id !== p.id)
+        : choices(f.options);
+    const selected = new Set<string>(Array.isArray(prior) ? prior : []);
+    const counts = new Map<string, HTMLInputElement>();
+    const search = el(root, "input");
+    search.placeholder = "Filter choices";
+    const list = el(root, "div", "choices");
+    for (const id of selected)
+      if (!pairs.some(([k]) => k === id))
+        pairs.push([id, f.kind === "tags" ? id : "Missing page"]);
+    for (const [key, title] of pairs) {
+      const group = el(list, "div", "choice");
+      const line = el(group, "label", "", title);
+      const cb = el(line, "input");
+      cb.type = "checkbox";
+      cb.checked = selected.has(key);
+      if (f.counted) {
+        const count = el(group, "input");
+        count.type = "number";
+        count.min = "1";
+        count.required = true;
+        count.disabled = !cb.checked;
+        count.value = String(p.quantities?.[f.id]?.[key] ?? 1);
+        count.setAttribute("aria-label", "Quantity of " + title);
+        counts.set(key, count);
+      }
+      cb.onchange = () => {
+        if (cb.checked) selected.add(key);
+        else selected.delete(key);
+        const n = counts.get(key);
+        if (n) n.disabled = !cb.checked;
+      };
+    }
+    search.oninput = () => {
+      for (const item of list.querySelectorAll<HTMLElement>(".choice"))
+        item.hidden = !item.textContent
+          ?.toLowerCase()
+          .includes(search.value.toLowerCase());
+    };
+    get = () => {
+      if (f.counted) {
+        p.quantities ??= {};
+        p.quantities[f.id] = Object.fromEntries(
+          Array.from(selected).map((id) => [id, counts.get(id)!.valueAsNumber]),
+        );
+      }
+      return Array.from(selected);
+    };
+  } else if (f.kind === "select") {
+    const select = options(
+      root,
+      f.name,
+      [["", "No selection"], ...choices(f.options)],
+      String(prior),
+    );
+    get = () => select.value || null;
+  } else {
+    const control = el(root, "input");
+    control.setAttribute("aria-label", f.name);
+    control.type = f.kind === "check" ? "checkbox" : f.kind;
+    control.step = "any";
+    if (f.kind === "check") control.checked = prior === true;
+    else control.value = String(prior ?? "");
+    control.focus();
+    get = () =>
+      f.kind === "check"
+        ? control.checked
+        : !control.value
+          ? null
+          : f.kind === "number"
+            ? control.valueAsNumber
+            : control.value;
+  }
+  btn(root, "Remove from page", () => {
+    delete p.properties[f.id];
+    if (p.quantities) delete p.quantities[f.id];
+    done();
+  }).className = "danger";
+  btn(
+    root,
+    "Edit property definition",
+    () =>
+      makeField(
+        w,
+        () => {
+          w.commit();
+          refresh();
+        },
+        f,
+      ),
+    "Settings2",
+  );
+}
+function chips(w: Workspace, host: HTMLElement, p: Page, f: Field, open: Open) {
+  const value = p.properties[f.id];
+  if (
+    value == null ||
+    value === "" ||
+    (Array.isArray(value) && !value.length)
+  ) {
+    el(host, "span", "emptyCell", "—");
+    return;
+  }
+  if (f.kind === "relation" && Array.isArray(value)) {
+    for (const key of value) {
+      const other = w.pages.get(key);
+      if (other)
+        btn(
+          host,
+          other.title,
+          () => open(other),
+          "Link2",
+          other.title + quantity(p, f, key),
+        ).className = "relation";
+      else el(host, "span", "emptyCell", "Missing page");
+    }
+  } else if (["select", "tags"].includes(f.kind)) {
+    for (const text of Array.isArray(value) ? value : [value])
+      el(
+        host,
+        "span",
+        "tag t" + (Math.max(0, f.options.indexOf(String(text))) % 5),
+        String(text),
+      );
+  } else el(host, "span", "", display(w, p, f.id));
+}
+function propertyCell(
+  w: Workspace,
+  root: HTMLElement,
+  p: Page,
+  f: Field,
+  open: Open,
+  refresh: () => void,
+) {
+  const editable = w.schema.fields.includes(f);
+  const wrap = el(root, "div", "cell");
+  const edit = () => editValue(w, p, f, refresh);
+  if (
+    f.kind === "relation" &&
+    Array.isArray(p.properties[f.id]) &&
+    (p.properties[f.id] as string[]).length
+  ) {
+    chips(w, wrap, p, f, open);
+    btn(wrap, "Edit " + f.name, edit, "Ellipsis", "");
+  } else if (editable) {
+    const b = btn(wrap, "Edit " + f.name, edit, undefined, "");
+    chips(w, b, p, f, open);
+  } else el(wrap, "span", "", display(w, p, f.id));
+}
+export function details(root: HTMLElement, w: Workspace, p: Page, open: Open) {
+  const draw = () => {
+    root.replaceChildren();
+    const bar = el(root, "div", "infoBar");
+    const hits = backlinks(w, p.id);
+    const links = el(root, "div", "inbound");
+    links.hidden = true;
+    btn(
+      bar,
+      "Add property",
+      () => attachField(w, (f) => editValue(w, p, f, draw)),
+      "Plus",
+    );
+    btn(
+      bar,
+      hits.length + " backlink" + (hits.length === 1 ? "" : "s"),
+      () => (links.hidden = !links.hidden),
+      "Link2",
+    );
+    btn(
+      bar,
+      p.cover ? "Change cover" : "Add cover",
+      () =>
+        pick(formats, async (file) => {
+          const image = await readImage(file);
+          p.cover = assetId(image);
+          w.commit(p);
+          draw();
+        }),
+      "ImagePlus",
+    );
+    if (p.cover) {
+      const img = el(root, "img", "cover");
+      img.src = url(p.cover);
+      img.alt = "Page cover";
+      root.prepend(img);
+      btn(
+        bar,
+        "Remove cover",
+        () => {
+          delete p.cover;
+          w.commit(p);
+          draw();
+        },
+        undefined,
+        "×",
+      );
+    }
+    if (!hits.length)
+      el(
+        links,
+        "div",
+        "emptyCell",
+        "Mention this page with @ to create a backlink.",
+      );
+    for (const hit of hits) {
+      const row = btn(links, hit.page.title, () => open(hit.page, hit.blockId));
+      el(row, "small", "", hit.label + " · " + hit.context);
+    }
+    for (const f of w.schema.fields)
+      if (f.id in p.properties) {
+        const row = el(root, "div", "propertyRow");
+        btn(row, f.name, () => editValue(w, p, f, draw));
+        propertyCell(w, row, p, f, open, draw);
+      }
+  };
+  draw();
+}
+export function saveType(w: Workspace, page: Page) {
+  const root = box(
+    "Save as page type",
+    () => {
+      if (
+        [...types.values()].some(
+          (t) => t.label.toLowerCase() === name.value.trim().toLowerCase(),
+        )
+      ) {
+        name.setCustomValidity("Choose a unique type name");
+        name.reportValidity();
+        return;
+      }
+      const t = {
+        id: "custom." + uid(),
+        name: name.value.trim(),
+        doc: structuredClone(w.docs.get(page.id)!),
+        fields: Object.keys(page.properties),
+      };
+      w.schema.templates.push(t);
+      install(t);
+      w.saveSchema();
+      if (apply.checked) page.typeId = t.id;
+      w.commit(page);
+      dialog.close();
+      window.dispatchEvent(new Event("refresh-page"));
+      notify("Type available in New page");
+    },
+    "Save type",
+  );
+  const name = fieldName(root, "Type name");
+  el(
+    root,
+    "small",
+    "",
+    "New pages get independent blocks and empty properties. Embedded pages, databases and boards stay linked.",
+  );
+  const apply = el(label(root, "Apply to this page"), "input");
+  apply.type = "checkbox";
+  apply.checked =
+    !page.database && !page.boardId && page.typeId !== "core.campaign";
+  apply.disabled = !apply.checked;
+  name.oninput = () => name.setCustomValidity("");
+  name.focus();
+}
+function viewSettings(
+  w: Workspace,
+  db: Page,
+  v: SavedView,
+  refresh: () => void,
+) {
+  const views = db.database!.views,
+    draft = structuredClone(v);
+  const root = box(
+    "View settings",
+    () => {
+      draft.name = name.value.trim();
+      draft.scope = scope.value;
+      draft.sort = sort.value;
+      draft.desc = direction.value === "desc";
+      Object.assign(v, draft);
+      w.commit(db);
+      dialog.close();
+      refresh();
+    },
+    "Save view",
+  );
+  const name = fieldName(root, "View name", draft.name);
+  const scope = options(
+    label(root, "Pages from"),
+    "Source",
+    [
+      ["children", "Database children & added pages"],
+      ["workspace", "Entire workspace"],
+      ...pageOptions(w)
+        .filter(([id]) => id !== db.id)
+        .map(([k, t]) => [k, "Inside " + t]),
+    ],
+    draft.scope,
+  );
+  const fields = [...builtins, ...w.schema.fields];
+  const all = fields.map((f) => [f.id, f.name]);
+  const sort = options(label(root, "Sort by"), "Sort by", all, v.sort);
+  const direction = options(
+    root,
+    "Direction",
+    [
+      ["asc", "Ascending"],
+      ["desc", "Descending"],
+    ],
+    v.desc ? "desc" : "asc",
+  );
+  el(root, "b", "", "Filters · match all");
+  const group = el(root, "div", "rules");
+  function draw() {
+    group.replaceChildren();
+    draft.rules.forEach((rule, i) => {
+      const row = el(group, "div", "criterion");
+      const f = w.field(rule.key)!;
+      const prop = options(row, "Filter property", all, rule.key);
+      prop.onchange = () => {
+        rule.key = prop.value;
+        rule.op = "eq";
+        rule.value = "";
+        draw();
+      };
+      const ops = [
+        ["eq", "Is"],
+        ["neq", "Is not"],
+        ["contains", "Contains"],
+        ["empty", "Is empty"],
+        ["filled", "Has value"],
+      ];
+      if (["date", "number"].includes(f.kind))
+        ops.push(["gt", "Greater than"], ["lt", "Less than"]);
+      const op = options(row, "Operator", ops, rule.op);
+      op.onchange = () => {
+        rule.op = op.value;
+        rule.value = "";
+        draw();
+      };
+      if (!["empty", "filled"].includes(rule.op)) {
+        const pairs =
+          f.id === "type"
+            ? [...types].map(([id, t]) => [id, t.label])
+            : f.kind === "relation"
+              ? pageOptions(w)
+              : f.kind === "check"
+                ? [
+                    ["true", "Yes"],
+                    ["false", "No"],
+                  ]
+                : choices(f.options);
+        const val =
+          pairs.length && rule.op !== "contains"
+            ? options(row, "Filter value", pairs, rule.value)
+            : el(row, "input");
+        if (val instanceof HTMLInputElement) {
+          val.type =
+            ["number", "date"].includes(f.kind) && rule.op !== "contains"
+              ? f.kind
+              : "text";
+          val.value = rule.value;
+          val.step = "any";
+          val.placeholder = "Value";
+        }
+        val.required = true;
+        val.setAttribute("aria-label", "Filter value");
+        rule.value = val.value;
+        val.oninput = () => (rule.value = val.value);
+      }
+      btn(
+        row,
+        "Remove filter",
+        () => {
+          draft.rules.splice(i, 1);
+          draw();
+        },
+        undefined,
+        "×",
+      );
+    });
+  }
+  draw();
+  btn(
+    root,
+    "Add filter",
+    () => {
+      draft.rules.push({ key: "type", op: "eq", value: "" });
+      draw();
+    },
+    "Plus",
+  );
+  el(root, "b", "", "Visible properties");
+  const cols = el(root, "div", "choices");
+  for (const f of fields.slice(1)) {
+    const cb = el(el(cols, "label", "", f.name), "input");
+    cb.type = "checkbox";
+    cb.checked = draft.columns.includes(f.id);
+    cb.onchange = () =>
+      (draft.columns = cb.checked
+        ? [...draft.columns, f.id]
+        : draft.columns.filter((id) => id !== f.id));
+  }
+  if (views.length > 1)
+    btn(root, "Delete view only", () => {
+      if (!confirm("Remove this view? Its pages will stay in the workspace."))
+        return;
+      views.splice(views.indexOf(v), 1);
+      w.commit(db);
+      dialog.close();
+      refresh();
+    }).className = "danger";
+}
+function cover(w: Workspace, p: Page) {
+  if (p.cover) return url(p.cover);
+  let image = "";
+  walk(w.docs.get(p.id)!, (n) => {
+    if (!image && n.type === "image" && n.attrs?.src) image = url(n.attrs.src);
+  });
+  return image || url(w.boards.get(p.boardId ?? "")?.background ?? "");
+}
+export function collection(
+  host: HTMLElement,
+  w: Workspace,
+  db: Page,
+  open: Open,
+  inline = false,
+  pinned?: string,
+) {
+  const data = db.database!;
+  let current = pinned ?? w.layout.selected?.[db.id],
+    query = "";
+  function choose(v: SavedView) {
+    current = v.id;
+    if (!inline) {
+      w.layout.selected ??= {};
+      w.layout.selected[db.id] = current;
+      w.commit();
+    }
+    draw();
+  }
+  function draw() {
+    host.replaceChildren();
+    host.classList.add("collection");
+    const v = data.views.find((item) => item.id === current) ?? data.views[0];
+    const tabs = el(host, "div", "viewTabs");
+    if (inline) btn(tabs, db.title, () => open(db), "Database");
+    for (const view of data.views)
+      btn(
+        tabs,
+        view.name,
+        () => choose(view),
+        view.layout === "gallery" ? "LayoutGrid" : "Table2",
+      ).classList.toggle("picked", view === v);
+    btn(
+      tabs,
+      "New view",
+      () => {
+        const root = box(
+          "New view",
+          () => {
+            const copy = {
+              ...structuredClone(v),
+              name: name.value.trim(),
+              id: uid(),
+              layout: layout.value as SavedView["layout"],
+            };
+            if (!keep.checked) copy.rules = [];
+            data.views.push(copy);
+            w.commit(db);
+            dialog.close();
+            choose(copy);
+          },
+          "Create view",
+        );
+        const name = fieldName(root, "View name");
+        const layout = options(
+          label(root, "Layout"),
+          "Layout",
+          [
+            ["table", "Table"],
+            ["gallery", "Gallery"],
+          ],
+          v.layout,
+        );
+        const keep = el(label(root, "Copy current filters"), "input");
+        keep.type = "checkbox";
+        name.focus();
+      },
+      "Plus",
+      "",
+    );
+    const tools = el(host, "div", "dbTools");
+    const search = el(tools, "input");
+    search.placeholder = "Search rows";
+    search.value = query;
+    btn(
+      tools,
+      "View settings",
+      () => viewSettings(w, db, v, draw),
+      "Filter",
+      v.rules.length ? "Filter · " + v.rules.length : "Filter & sort",
+    );
+    btn(
+      tools,
+      "Switch layout",
+      () => {
+        v.layout = v.layout === "table" ? "gallery" : "table";
+        w.commit(db);
+        draw();
+      },
+      v.layout === "table" ? "LayoutGrid" : "Table2",
+      "",
+    );
+    btn(
+      tools,
+      "Add column",
+      () =>
+        attachField(w, (f) => {
+          if (!v.columns.includes(f.id)) v.columns.push(f.id);
+          w.commit(db);
+          draw();
+        }),
+      "Columns3",
+      "",
+    );
+    btn(
+      tools,
+      "Add page",
+      () => {
+        const root = box(
+          "Add page",
+          () => {
+            const parent =
+              v.scope === "children" || v.scope === "workspace"
+                ? db.id
+                : v.scope;
+            if (!w.pages.has(parent)) {
+              notify("Select an existing source first");
+              return;
+            }
+            const p = w.create(type.value, name.value.trim(), parent);
+            for (const id of v.columns)
+              if (w.schema.fields.some((f) => f.id === id))
+                p.properties[id] = null;
+            for (const r of v.rules)
+              if (r.op === "eq") {
+                const f = w.schema.fields.find((f) => f.id === r.key);
+                if (f)
+                  p.properties[r.key] = ["relation", "tags"].includes(f.kind)
+                    ? [r.value]
+                    : f.kind === "check"
+                      ? r.value === "true"
+                      : f.kind === "number"
+                        ? Number(r.value)
+                        : r.value;
+              }
+            w.commit(p);
+            dialog.close();
+            draw();
+            window.dispatchEvent(new Event("page-tree"));
+            open(p);
+          },
+          "Create page",
+        );
+        const name = fieldName(root, "Page title");
+        const type = options(
+          label(root, "Type"),
+          "Type",
+          [...types].map(([k, t]) => [k, t.label]),
+          v.rules.find((r) => r.key === "type" && r.op === "eq")?.value,
+        );
+        if (v.scope === "children") {
+          const linked = el(root, "div", "choices");
+          el(
+            root,
+            "small",
+            "",
+            "Checked pages appear here without moving in the sidebar.",
+          ).before(linked);
+          const selected = new Set(data.members);
+          for (const p of w.list)
+            if (p.id !== db.id && p.parentId !== db.id) {
+              const cb = el(el(linked, "label", "", p.title), "input");
+              cb.type = "checkbox";
+              cb.checked = selected.has(p.id);
+              cb.onchange = () => {
+                if (cb.checked) selected.add(p.id);
+                else selected.delete(p.id);
+              };
+            }
+          btn(root, "Save existing page links", () => {
+            data.members = [...selected];
+            w.commit(db);
+            dialog.close();
+            draw();
+          });
+        }
+        name.focus();
+      },
+      "Plus",
+      "New",
+    ).className = "mint";
+    const info = el(host, "div", "summary");
+    const boxRows = el(host, "div", "resultRows");
+    function update() {
+      const matches = rows(w, db, v).filter((p) =>
+        [p.title, ...v.columns.map((k) => display(w, p, k))]
+          .join(" ")
+          .toLowerCase()
+          .includes(query.toLowerCase()),
+      );
+      const src =
+        v.scope === "children"
+          ? "Database pages"
+          : v.scope === "workspace"
+            ? "Workspace"
+            : (w.pages.get(v.scope)?.title ?? "Missing source");
+      info.textContent =
+        src +
+        "   /   " +
+        matches.length +
+        " page" +
+        (matches.length === 1 ? "" : "s") +
+        "   ·   " +
+        w.field(v.sort)?.name +
+        (v.desc ? " ↓" : " ↑");
+      boxRows.replaceChildren();
+      const fields = v.columns.map((k) => w.field(k)!).filter(Boolean);
+      if (v.layout === "gallery") {
+        const grid = el(boxRows, "div", "cardGrid");
+        for (const p of matches) {
+          const card = el(grid, "div", "card");
+          const art = cover(w, p);
+          const top = btn(
+            card,
+            "Open " + p.title,
+            () => open(p),
+            undefined,
+            art ? "" : p.title[0],
+          );
+          top.className = "portrait";
+          if (art) {
+            const img = el(top, "img");
+            img.src = art;
+            img.alt = p.title;
+          }
+          btn(card, p.title, () => open(p)).className = "cardName";
+          for (const f of fields) propertyCell(w, card, p, f, open, draw);
+        }
+      } else {
+        const table = el(boxRows, "table", "records");
+        const header = el(el(table, "thead"), "tr");
+        for (const f of [builtins[0], ...fields])
+          btn(
+            el(header, "th"),
+            f.name,
+            () => {
+              v.desc = v.sort === f.id && !v.desc;
+              v.sort = f.id;
+              w.commit(db);
+              draw();
+            },
+            undefined,
+            f.name + (v.sort === f.id ? (v.desc ? " ↓" : " ↑") : ""),
+          );
+        const body = el(table, "tbody");
+        for (const p of matches) {
+          const tr = el(body, "tr");
+          const link = btn(el(tr, "td"), p.title, () => open(p));
+          const image = cover(w, p);
+          if (image) {
+            const img = document.createElement("img");
+            img.src = image;
+            link.prepend(img);
+          }
+          for (const f of fields)
+            propertyCell(w, el(tr, "td"), p, f, open, draw);
+        }
+      }
+      if (!matches.length)
+        el(
+          boxRows,
+          "div",
+          "emptyRows",
+          "No matching pages. Add a page or change the filters.",
+        );
+    }
+    search.oninput = () => {
+      query = search.value;
+      update();
+    };
+    update();
+  }
+  draw();
+  if (inline) window.addEventListener("property-update", draw);
+  return () => window.removeEventListener("property-update", draw);
+}

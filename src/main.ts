@@ -1,3 +1,6 @@
+import "./collections.css";
+import { collection, details, saveType } from "./collections";
+import { search } from "./catalog";
 import "./style.css";
 import "./workspace.css";
 import {
@@ -17,6 +20,7 @@ import {
   Sun,
   Moon,
   Search,
+  Database,
 } from "lucide";
 import { Workspace } from "./storage";
 import {
@@ -50,6 +54,7 @@ const icons = () => {
         Sun,
         Moon,
         Search,
+        Database,
       },
     });
 };
@@ -152,11 +157,18 @@ function create(parent: string | null = ws.active.parentId) {
 function manage(p: Page) {
   modal(
     "Page settings",
-    '<input id="ptitle" aria-label="Page title" maxlength="60" required><label>Move to<select id="parent"></select></label><button class="accent">Save changes</button><button type="button" id="child">Add child page</button><button type="button" id="copyPage">Duplicate with children</button><button type="button" class="danger" id="removePage">Delete page</button>',
+    '<input id="ptitle" aria-label="Page title" maxlength="60" required><label>Move to<select id="parent"></select></label><button class="accent">Save changes</button><button type="button" id="asType">Save as page type</button><button type="button" id="child">Add child page</button><button type="button" id="copyPage">Duplicate with children</button><button type="button" class="danger" id="removePage">Delete page</button>',
     () => {
       const title = input("ptitle").value.trim();
       if (!title) return;
       p.title = title;
+      const type = input("retype")?.value;
+      if (type && type !== p.typeId) {
+        p.typeId = type;
+        for (const key of ws.schema.templates.find((t) => t.id === type)
+          ?.fields ?? [])
+          p.properties[key] ??= null;
+      }
       p.parentId = input("parent").value || null;
       ws.commit(p);
       open(p);
@@ -164,6 +176,19 @@ function manage(p: Page) {
   );
   input("ptitle").value = p.title;
   parentSelect(p.parentId, p);
+  if (!p.boardId && !p.database) {
+    const wrap = document.createElement("label");
+    wrap.textContent = "Page type";
+    const kind = document.createElement("select");
+    for (const [id, type] of types)
+      if (!["table.scene", "core.database"].includes(id))
+        kind.add(new Option(type.label, id));
+    kind.value = p.typeId;
+    kind.id = "retype";
+    wrap.append(kind);
+    input("ptitle").after(wrap);
+  }
+  click("asType", () => saveType(ws, p));
   click("child", () => create(p.id));
   click("copyPage", () => open(ws.duplicate(p)));
   click("removePage", () => {
@@ -184,32 +209,63 @@ function manage(p: Page) {
     });
   });
 }
+function follow(page: Page, id?: string) {
+  open(page, id ? "document" : undefined);
+  if (id)
+    requestAnimationFrame(() => {
+      const node = document.querySelector<HTMLElement>(
+        '.prose [data-id="' + CSS.escape(id) + '"]',
+      );
+      if (node) {
+        node.scrollIntoView({ block: "center" });
+        node.animate(
+          [
+            { backgroundColor: "#56dbb453" },
+            { backgroundColor: "transparent" },
+          ],
+          1600,
+        );
+      }
+    });
+}
 function find() {
   modal(
-    "Find a page",
-    '<input id="search" placeholder="Search by title" autocomplete="off"><div id="results"></div>',
+    "Search workspace",
+    '<input id="search" placeholder="Pages, notes, properties…" autocomplete="off"><select id="searchScope" aria-label="Search scope"><option value="">Entire workspace</option></select><div id="results"></div>',
+    () => document.querySelector<HTMLButtonElement>("#results button")?.click(),
   );
+  const scope = $("searchScope") as HTMLSelectElement;
+  for (const p of ws.list)
+    if (p.typeId === "core.campaign") scope.add(new Option(p.title, p.id));
   const fill = () => {
     const results = $("results");
     results.replaceChildren();
-    for (const p of ws.list)
-      if (p.title.toLowerCase().includes(input("search").value.toLowerCase()))
-        button(
-          results,
-          p.title,
-          definition(p).icon,
-          () => open(p),
-          p.title,
-        ).type = "button";
-    if (!results.childElementCount) results.textContent = "No pages found";
+    for (const h of search(ws, input("search").value, scope.value).slice(
+      0,
+      100,
+    )) {
+      const b = button(
+        results,
+        h.page.title,
+        definition(h.page).icon,
+        () => follow(h.page, h.blockId),
+        h.page.title,
+      );
+      b.type = "button";
+      const note = document.createElement("small");
+      note.textContent =
+        h.label + (h.context !== h.page.title ? " · " + h.context : "");
+      b.append(note);
+    }
+    if (!results.childElementCount) results.textContent = "No matches";
     icons();
   };
-  input("search").oninput = fill;
+  input("search").oninput = scope.onchange = fill;
   input("search").focus();
   fill();
 }
 function mode(p: Page) {
-  return p.boardId
+  return p.boardId || p.database
     ? (ws.layout.views[p.id] ?? definition(p).defaultView)
     : "document";
 }
@@ -269,13 +325,17 @@ function chromeUI() {
     if (p !== path[0]) $("crumbs").append(" / ");
     button($("crumbs"), p.title, "", () => open(p), p.title);
   }
-  if (active.boardId)
-    for (const v of ["document", "board"] as const) {
-      const label = v === "board" ? "Board" : "Document";
+  if (active.boardId || active.database)
+    for (const v of [
+      "document",
+      active.database ? "database" : "board",
+    ] as const) {
+      const label =
+        v === "board" ? "Board" : v === "database" ? "Database" : "Document";
       button(
         $("modes"),
         label,
-        v === "board" ? "map" : "file-text",
+        v === "board" ? "map" : v === "database" ? "database" : "file-text",
         () => open(active, v),
         label,
       ).classList.toggle("on", mode(active) === v);
@@ -318,6 +378,14 @@ function render() {
       $("editor").querySelector<HTMLElement>(".prose")?.focus();
   };
   icons();
+  const extra = document.createElement("div");
+  title.after(extra);
+  if (mode(p) === "database") {
+    article.classList.add("databasePage");
+    collection(extra, ws, p, follow);
+    return;
+  }
+  details(extra, ws, p, follow);
   try {
     dispose = editDocument($("editor"), ws, p, open, (q) => open(q, "board"));
   } catch (e) {
@@ -392,6 +460,7 @@ async function start() {
     true,
   );
   window.addEventListener("page-tree", chromeUI);
+  window.addEventListener("refresh-page", render);
   matchMedia("(max-width:759px)").addEventListener("change", (e) => {
     if (e.matches && !ws.layout.collapsed) toggleSidebar();
   });

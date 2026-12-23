@@ -1,3 +1,4 @@
+import { collection } from "./collections";
 import {
   Editor,
   type AnyExtension,
@@ -130,6 +131,47 @@ export function editDocument(
   const menu = floating("slash"),
     bar = floating("bubble"),
     handle = floating("grip");
+  const database = TipNode.create({
+    name: "databaseView",
+    group: "block",
+    atom: true,
+    addAttributes: () => ({
+      objectId: { default: "" },
+      viewId: { default: null },
+    }),
+    renderHTML: ({ node }) => [
+      "div",
+      { "data-db": node.attrs.objectId, "data-view": node.attrs.viewId },
+      "Database",
+    ],
+    parseHTML: () => [
+      {
+        tag: "div[data-db]",
+        getAttrs: (el) => ({
+          objectId: el.getAttribute("data-db"),
+          viewId: el.getAttribute("data-view"),
+        }),
+      },
+    ],
+    addNodeView() {
+      return ({ node }) => {
+        const dom = document.createElement("div");
+        dom.dataset.id = node.attrs.id;
+        dom.contentEditable = "false";
+        const db = ws.pages.get(node.attrs.objectId);
+        let dispose: (() => void) | undefined;
+        if (db?.database)
+          dispose = collection(dom, ws, db, open, true, node.attrs.viewId);
+        else dom.textContent = "Database unavailable";
+        return {
+          dom,
+          stopEvent: () => true,
+          ignoreMutation: () => true,
+          destroy: () => dispose?.(),
+        };
+      };
+    },
+  });
   const embedded = TipNode.create({
     name: "board",
     atom: true,
@@ -151,6 +193,7 @@ export function editDocument(
       return ({ node }) => {
         const host = document.createElement("div");
         host.className = "embed";
+        host.dataset.id = node.attrs.id;
         host.contentEditable = "false";
         const owner = ws.list.find((p) => p.boardId === node.attrs.boardId);
         if (!owner) {
@@ -265,6 +308,20 @@ export function editDocument(
       chain().insertContent("@").run();
       queueMicrotask(popup);
     });
+    const embedDB = (p: Page, viewId?: string) =>
+      chain()
+        .insertContent(block("databaseView", "", { objectId: p.id, viewId }))
+        .run();
+    add("▦", "Database", () => {
+      const db = ws.create("core.database", "New database", page.id);
+      ws.commit();
+      embedDB(db);
+      window.dispatchEvent(new Event("page-tree"));
+    });
+    for (const p of ws.list)
+      if (p.database)
+        for (const v of p.database.views)
+          add("▦", "Link " + p.title + " · " + v.name, () => embedDB(p, v.id));
     add("▤", "Board", () => {
       const p = page.boardId
         ? page
@@ -299,10 +356,10 @@ export function editDocument(
       return;
     const match = $from.parent
       .textBetween(0, $from.parentOffset, undefined, " ")
-      .match(/(?:^|\s)([/@][^/@]{0,55})$/);
+      .match(/(?:^|\s)((?:[/@]|\[\[)[^/@\]]{0,60})$/);
     if (!match) return;
     const part = match[1],
-      q = part.slice(1).toLowerCase();
+      q = part.slice(part.startsWith("[[") ? 2 : 1).toLowerCase();
     start = from - part.length;
     rangeEnd = from;
     const items =
@@ -322,6 +379,29 @@ export function editDocument(
                 .run(),
           }));
     choices = items.filter((c) => c.name.toLowerCase().includes(q));
+    if (
+      part[0] !== "/" &&
+      q.trim() &&
+      !ws.list.some((p) => p.title.toLowerCase() === q.trim())
+    ) {
+      const name = part.slice(part[0] === "[" ? 2 : 1).trim();
+      choices.push({
+        name: "Create “" + name + "”",
+        icon: "+",
+        run: () => {
+          const added = ws.create("core.page", name, page.parentId);
+          ed.chain()
+            .focus()
+            .insertContent([
+              { type: "pageLink", attrs: { objectId: added.id } },
+              { type: "text", text: " " },
+            ])
+            .run();
+          ws.commit();
+          window.dispatchEvent(new Event("page-tree"));
+        },
+      });
+    }
     cursor = 0;
     if (!choices.length) return;
     menu.replaceChildren();
@@ -358,6 +438,7 @@ export function editDocument(
       callout,
       link,
       embedded,
+      database,
       unknown,
       meta,
       ...[...factories.values()].flatMap((create) => create()),
@@ -368,6 +449,31 @@ export function editDocument(
     ],
     editorProps: {
       attributes: { class: "prose", "aria-label": "Page content" },
+      handleTextInput(view, from, to, text) {
+        if (text !== "]" || from !== to) return false;
+        const pos = view.state.doc.resolve(from);
+        if (pos.parent.type.name === "codeBlock") return false;
+        const match = pos.parent
+          .textBetween(0, pos.parentOffset, undefined, " ")
+          .match(/\[\[([^\[\]]{1,60})\]$/);
+        if (!match || !match[1].trim()) return false;
+        const name = match[1].trim();
+        const existing = ws.list.filter(
+          (p) => p.title.toLowerCase() === name.toLowerCase(),
+        );
+        if (existing.length > 1) {
+          notify("More than one match. Choose a page using @.");
+          return false;
+        }
+        const target =
+          existing[0] ?? ws.create("core.page", name, page.parentId);
+        ed.chain()
+          .deleteRange({ from: from - match[0].length, to })
+          .insertContent({ type: "pageLink", attrs: { objectId: target.id } })
+          .run();
+        if (!existing.length) window.dispatchEvent(new Event("page-tree"));
+        return true;
+      },
       handleKeyDown(_, e) {
         if (menu.hidden) return false;
         if (e.key === "Escape") {

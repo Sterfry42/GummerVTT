@@ -10,6 +10,9 @@ export interface Identity {
 }
 export interface Page extends Identity {
   parentId: string | null;
+  database?: import("../catalog.ts").Database;
+  cover?: string;
+  quantities?: Record<string, Record<string, number>>;
   boardId?: string;
   createdBy: string;
   updatedBy: string;
@@ -18,7 +21,7 @@ export interface Page extends Identity {
   revision: number;
 }
 export type Doc = JSONContent;
-export type View = "document" | "board";
+export type View = "document" | "board" | "database";
 export type PageType = {
   label: string;
   icon: string;
@@ -50,9 +53,13 @@ function note(label: string, icon: string, suggested: string[] = []): PageType {
 register({
   id: "gummer.standard",
   version: "1",
-  views: ["document"],
+  views: ["document", "database"],
   types: {
     "core.page": note("Page", "file-text"),
+    "core.database": {
+      ...note("Database", "database"),
+      defaultView: "database",
+    },
     "core.campaign": note("Campaign", "book-open"),
     "core.session": note("Session", "notebook-pen", [
       "Recap",
@@ -81,6 +88,7 @@ register({
     "callout",
     "image",
     "pageLink",
+    "databaseView",
     "unknownBlock",
   ],
 });
