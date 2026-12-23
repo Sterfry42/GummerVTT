@@ -1,6 +1,9 @@
 import "./collections.css";
 import { collection, details, saveType } from "./collections";
-import { search } from "./catalog";
+import { search, creationTypes, defaultType } from "./catalog";
+import { matchesFor, commandsFor, type Command } from "./palette";
+import { sheetFor } from "./entities";
+import "./palette.css";
 import "./style.css";
 import "./workspace.css";
 import "./access.css";
@@ -385,6 +388,7 @@ function parentSelect(selected: string | null, exclude?: Page) {
 function create(
   parent: string | null = ws.active.parentId,
   scene = ws.layout.tabletop,
+  requested?: string,
 ) {
   modal(
     scene ? "New scene" : "New page",
@@ -392,15 +396,31 @@ function create(
     () => {
       const title = input("ptitle").value.trim();
       if (!title) return;
-      open(
-        ws.create(input("kind").value, title, input("parent").value || null),
+      const p = ws.create(
+        input("kind").value,
+        title,
+        input("parent").value || null,
       );
+      if (requested && ws.layout.tabletop && sheetFor(ws, p.typeId)) {
+        ws.commit(p);
+        chromeUI();
+        dialog.close();
+        revealEntity(p);
+      } else open(p);
     },
   );
-  for (const [k, t] of types)
-    if (k !== "core.campaign" && (ws.tabletopEnabled || k !== "table.scene"))
-      ($("kind") as HTMLSelectElement).add(new Option(t.label, k));
-  input("kind").value = "core.page";
+  for (const [k, t] of creationTypes(ws))
+    ($("kind") as HTMLSelectElement).add(new Option(t.label, k));
+  input("kind").value =
+    requested ?? defaultType(ws, ws.pages.get(parent ?? ""));
+  if (requested) {
+    const updateLabel = () => {
+      dialog.querySelector(".accent")!.textContent =
+        "Create " + types.get(input("kind").value)!.label;
+    };
+    input("kind").onchange = updateLabel;
+    updateLabel();
+  }
   if (scene) {
     input("kind").value = "table.scene";
     $("kind").parentElement!.hidden = true;
@@ -408,6 +428,13 @@ function create(
     dialog.querySelector(".accent")!.textContent = "Create scene";
   }
   parentSelect(parent);
+  input("parent").onchange = () => {
+    if (!requested && !scene)
+      input("kind").value = defaultType(
+        ws,
+        ws.pages.get(input("parent").value),
+      );
+  };
   input("ptitle").focus();
 }
 function manage(p: Page) {
@@ -430,6 +457,24 @@ function manage(p: Page) {
   input("ptitle").value = p.title;
   parentSelect(p.parentId, p);
   if (p.id === ws.scope) {
+    const add = button(
+      dialog.querySelector("form")!,
+      "Add campaign outline",
+      "",
+      () => {
+        if (
+          !confirm(
+            "Append Summary and three new databases to this campaign? Existing pages will stay where they are.",
+          )
+        )
+          return;
+        ws.addCampaignOutline(p);
+        ws.commit(p);
+        open(p, "document");
+      },
+      "Add campaign outline",
+    );
+    add.type = "button";
     $("parent").parentElement!.style.display = "none";
     $("removePage").hidden = $("copyPage").hidden = true;
   }
@@ -444,6 +489,21 @@ function manage(p: Page) {
     kind.id = "retype";
     wrap.append(kind);
     input("ptitle").after(wrap);
+  }
+  if (p.templateUnlocked) {
+    const protect = button(
+      dialog.querySelector("form")!,
+      "Restore template warnings",
+      "",
+      () => {
+        delete p.templateUnlocked;
+        ws.commit(p);
+        dialog.close();
+        notify("Template warnings restored");
+      },
+      "Restore template warnings",
+    );
+    protect.type = "button";
   }
   click("asType", () => saveType(ws, p));
   click("child", () => create(p.id));
@@ -494,6 +554,168 @@ function follow(page: Page, id?: string) {
       }
     });
 }
+function revealEntity(p: Page) {
+  const shell = document.querySelector("#content.full .tabletop:not(.inline)");
+  if (ws.layout.tabletop && shell && sheetFor(ws, p.typeId)) {
+    if (innerWidth < 760 && !ws.layout.collapsed) toggleSidebar();
+    shell.dispatchEvent(new CustomEvent("open-entity", { detail: p }));
+    return;
+  }
+  open(p);
+}
+
+function palette(commands = false) {
+  let selected = 0;
+  let options: Command[] = [];
+  const run = (index: number) => {
+    const action = options[index];
+    if (action) {
+      dialog.close();
+      action.run();
+    }
+  };
+  modal(
+    "Quick open",
+    `
+ <div id="palette">
+ <div class="scopes"><button type="button" data-mode="pages">Pages</button><button type="button" data-mode="entities">Entities</button><button type="button" data-mode="commands">Commands</button></div>
+ <input id="paletteQuery" role="combobox" aria-autocomplete="list" aria-controls="suggestions" aria-expanded="true" autocomplete="off" spellcheck="false">
+ <div id="suggestions" role="listbox" aria-label="Results"></div>
+ <small>↑ ↓ Navigate　 Enter Choose　 Esc Close</small></div>`,
+    () => run(selected),
+  );
+  const field = input("paletteQuery"),
+    list = $("suggestions");
+  let mode = commands ? "commands" : ws.layout.tabletop ? "entities" : "pages";
+  const buttons = [
+    ...dialog.querySelectorAll<HTMLButtonElement>("[data-mode]"),
+  ];
+  const extra: Command[] = [
+    { label: "Go to Campaigns", run: home },
+    {
+      label: "Create New Campaign",
+      run: () => {
+        home();
+        $("newCampaign").click();
+      },
+    },
+    { label: "Change appearance", run: () => chooseTheme(ws) },
+    { label: "Toggle sidebar", run: toggleSidebar },
+    { label: "Call McGummer", run: () => $("summon").click() },
+    { label: "Search workspace", run: find },
+    { label: "Page settings", run: () => manage(ws.active) },
+  ];
+  if (ws.tabletopEnabled) {
+    extra.push({
+      label: ws.layout.tabletop ? "Switch to Notebook" : "Switch to Tabletop",
+      run: () => switchMode(!ws.layout.tabletop),
+    });
+    if (ws.layout.tabletop && ws.active.boardId)
+      extra.push(
+        { label: "Scene settings", run: () => $("sceneSettings").click() },
+        { label: "Switch scene", run: scenePicker },
+      );
+    if (!ws.layout.tabletop)
+      extra.push({ label: "Pin to Tabletop", run: pinPage });
+  }
+  function highlight() {
+    for (const [i, b] of [...list.children].entries())
+      b.setAttribute("aria-selected", String(i === selected));
+    const row = list.children[selected];
+    if (row) {
+      field.setAttribute("aria-activedescendant", row.id);
+      row.scrollIntoView({ block: "nearest" });
+    } else field.removeAttribute("aria-activedescendant");
+  }
+  function draw() {
+    selected = 0;
+    list.replaceChildren();
+    for (const b of buttons)
+      b.setAttribute("aria-pressed", String(mode === b.dataset.mode));
+    const cmd = mode === "commands";
+    $("modalTitle").textContent = cmd ? "Command palette" : "Quick open";
+    field.placeholder = cmd
+      ? "Type a command or dice expression…"
+      : mode === "entities"
+        ? "Find an entity…"
+        : "Find a page…";
+    field.setAttribute("aria-label", field.placeholder);
+    options = cmd
+      ? commandsFor(
+          ws,
+          field.value,
+          (id) => {
+            const inside = ws.active.database ? ws.active.id : ws.scope || null;
+            create(inside, id === "table.scene", id);
+          },
+          diceTray,
+          extra,
+        )
+      : matchesFor(ws, field.value, mode === "entities").map(
+          ({ page, hint, blockId }) => ({
+            label: page.title,
+            hint: [hint, ws.pages.get(page.parentId ?? "")?.title]
+              .filter(Boolean)
+              .join(" · "),
+            run: () =>
+              mode === "entities"
+                ? revealEntity(page)
+                : page.boardId
+                  ? open(page, "document")
+                  : follow(page, blockId),
+          }),
+        );
+    if (!options.length) list.textContent = "No matches";
+    options.forEach(({ label, hint }, i) => {
+      const el = document.createElement("button");
+      el.type = "button";
+      el.tabIndex = -1;
+      el.id = "suggestion-" + i;
+      el.setAttribute("role", "option");
+      const title = document.createElement("span");
+      title.textContent = label;
+      el.append(title);
+      if (hint) {
+        const info = document.createElement("small");
+        info.textContent = hint;
+        el.append(info);
+      }
+      el.onclick = () => run(i);
+      list.append(el);
+    });
+    list.scrollTop = 0;
+    highlight();
+  }
+  for (const b of buttons)
+    b.onclick = () => {
+      mode = b.dataset.mode!;
+      draw();
+      field.focus();
+    };
+  field.oninput = () => {
+    if (mode !== "commands" && field.value.startsWith(">")) {
+      mode = "commands";
+      field.value = field.value.slice(1);
+    }
+    draw();
+  };
+  field.onkeydown = (e) => {
+    if (e.isComposing) return;
+    if (e.key === "Enter") {
+      e.preventDefault();
+      if (!e.repeat) run(selected);
+    } else if (options.length && ["ArrowUp", "ArrowDown"].includes(e.key)) {
+      e.preventDefault();
+      selected =
+        (selected + options.length + (e.key === "ArrowDown" ? 1 : -1)) %
+        options.length;
+      highlight();
+    }
+  };
+  draw();
+  field.focus();
+}
+
 function find() {
   modal(
     "Search workspace",
@@ -845,7 +1067,8 @@ async function start() {
     () => switchMode(true),
     "Tabletop",
   ).id = "playMode";
-  click("dice", diceTray);
+  click("dice", () => diceTray());
+  click("quickOpen", () => palette());
   companion($("summon"));
   click("saved", () => {
     if (ws.failed) {
@@ -874,7 +1097,9 @@ async function start() {
   click("shade", toggleSidebar);
   click("hide", toggleSidebar);
   click("reveal", toggleSidebar);
-  click("new", () => create());
+  click("new", () =>
+    create(ws.active.database ? ws.active.id : ws.active.parentId),
+  );
   click("plusPage", () => create());
   click("newroot", () => create(null));
   click("more", () => manage(ws.active));
@@ -887,6 +1112,15 @@ async function start() {
     "keydown",
     (e) => {
       if (!$("home").hidden) return;
+      const quick =
+        (e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "p";
+      if (quick || e.key === "F1") {
+        if (dialog.open && !dialog.querySelector("#palette")) return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (!e.repeat) palette(e.shiftKey || e.key === "F1");
+        return;
+      }
       if (e.key === "Escape" && !dialog.open && $("desk").inert) {
         e.preventDefault();
         toggleSidebar();

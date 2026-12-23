@@ -1,0 +1,74 @@
+dialog:has(#palette) {
+  width: min(580px, 96vw);
+  margin: min(12dvh, 112px) auto auto;
+  max-height: 84dvh;
+}
+#palette {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+form:has(#palette) {
+  grid-template-columns: minmax(0, 1fr);
+}
+#palette .scopes {
+  display: flex;
+  gap: 5px;
+}
+#palette .scopes button {
+  font-size: 13px;
+  height: 31px;
+  padding: 0 10px;
+}
+#palette .scopes [aria-pressed="true"],
+#suggestions [aria-selected="true"] {
+  background: var(--tint);
+  border-color: var(--mint);
+  color: var(--mint);
+}
+#paletteQuery {
+  font-size: 16px;
+  padding: 12px;
+}
+#suggestions {
+  overflow: auto;
+  max-height: min(45dvh, 400px);
+  scroll-padding: 4px;
+}
+#suggestions button {
+  width: 100%;
+  justify-content: space-between;
+  border: 1px solid transparent;
+  background: transparent;
+  margin: 2px 0;
+  color: var(--ink);
+  height: 40px;
+}
+#suggestions button:hover {
+  background: var(--hover);
+  border-color: var(--line);
+}
+#suggestions span,
+#suggestions small {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#suggestions small {
+  max-width: 50%;
+  font-weight: 500;
+}
+@media (max-width: 420px) {
+  #bar {
+    gap: 0;
+  }
+  #palette .scopes button {
+    padding: 0 7px;
+  }
+  #bar button {
+    padding-inline: 4px;
+  }
+  #bar #summon {
+    margin-right: 0;
+  }
+}

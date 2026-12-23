@@ -53,6 +53,8 @@ export interface SavedView {
   desc: boolean;
 }
 export interface Database {
+  defaultType?: string;
+  directOnly?: boolean;
   views: SavedView[];
   members: string[];
 }
@@ -162,7 +164,9 @@ export function rows(w: Workspace, db: Page, v: SavedView) {
   const candidates =
     v.scope === "workspace"
       ? w.list
-      : descendants(w.list, source).filter((p) => p.id !== source);
+      : v.scope === "children" && db.database?.directOnly
+        ? w.list.filter((p) => p.parentId === db.id)
+        : descendants(w.list, source).filter((p) => p.id !== source);
   if (v.scope === "children") for (const p of candidates) included.add(p.id);
   const pages =
     v.scope === "children"
@@ -294,4 +298,19 @@ export function remapLinks(
         if (w.field(r.key)?.kind === "relation") r.value = remap(r.value);
     }
   }
+}
+
+export function creationTypes(w: Workspace) {
+  return [...types].filter(
+    ([id]) =>
+      id !== "core.campaign" && (w.tabletopEnabled || id !== "table.scene"),
+  );
+}
+export function defaultType(w: Workspace, db?: Page, view?: SavedView) {
+  const preferred =
+    db?.database?.defaultType ??
+    view?.rules.find((r) => r.key === "type" && r.op === "eq")?.value;
+  return preferred && creationTypes(w).some(([id]) => id === preferred)
+    ? preferred
+    : "core.page";
 }

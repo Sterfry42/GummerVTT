@@ -1,5 +1,7 @@
-import { captureSheet } from "./sections";
+import { allowCustomization, captureSheet } from "./sections";
 import {
+  defaultType,
+  creationTypes,
   quantity,
   backlinks,
   display,
@@ -297,6 +299,14 @@ function editValue(w: Workspace, p: Page, f: Field, refresh: () => void) {
             : control.value;
   }
   btn(root, "Remove from page", () => {
+    const required =
+      definition(p).sheet?.fields.some((field) => field.id === f.id) ||
+      w.schema.templates.find((t) => t.id === p.typeId)?.fields.includes(f.id);
+    if (
+      required &&
+      !allowCustomization(p, f.name, (message) => window.confirm(message))
+    )
+      return;
     delete p.properties[f.id];
     if (p.quantities) delete p.quantities[f.id];
     done();
@@ -502,6 +512,8 @@ function viewSettings(
   const root = box(
     "View settings",
     () => {
+      db.database!.defaultType = defaultChoice.value || undefined;
+      db.database!.directOnly = !nested.checked;
       draft.name = name.value.trim();
       draft.scope = scope.value;
       draft.sort = sort.value;
@@ -514,6 +526,26 @@ function viewSettings(
     "Save view",
   );
   const name = fieldName(root, "View name", draft.name);
+  const defaultChoice = options(
+    label(root, "Default new page"),
+    "Default new page",
+    [["", "Automatic"], ...creationTypes(w).map(([id, t]) => [id, t.label])],
+    db.database!.defaultType,
+  );
+  if (db.database!.defaultType === "table.scene" && !w.tabletopEnabled)
+    defaultChoice.add(
+      new Option("Scene (disabled)", "table.scene", true, true),
+    );
+  const nested = el(label(root, "Include nested pages"), "input");
+  nested.type = "checkbox";
+  nested.checked = !db.database!.directOnly;
+  el(
+    root,
+    "small",
+    "",
+    "Creation defaults and nested membership apply to the entire database.",
+  );
+
   const scope = options(
     label(root, "Pages from"),
     "Source",
@@ -733,7 +765,7 @@ export function collection(
       "View settings",
       () => viewSettings(w, db, v, draw),
       "Filter",
-      v.rules.length ? "Filter · " + v.rules.length : "Filter & sort",
+      v.rules.length ? "Settings · " + v.rules.length : "Settings",
     );
     btn(
       tools,
@@ -801,14 +833,8 @@ export function collection(
         const type = options(
           label(root, "Type"),
           "Type",
-          [...types]
-            .filter(
-              ([k]) =>
-                k !== "core.campaign" &&
-                (w.tabletopEnabled || k !== "table.scene"),
-            )
-            .map(([k, t]) => [k, t.label]),
-          v.rules.find((r) => r.key === "type" && r.op === "eq")?.value,
+          creationTypes(w).map(([id, t]) => [id, t.label]),
+          defaultType(w, db, v),
         );
         if (v.scope === "children") {
           const linked = el(root, "div", "choices");
@@ -923,7 +949,9 @@ export function collection(
           boxRows,
           "div",
           "emptyRows",
-          "No matching pages. Add a page or change the filters.",
+          query || v.rules.length
+            ? "No matching pages. Try a different search or filter."
+            : "Use New to add a page or link an existing one.",
         );
     }
     search.oninput = () => {

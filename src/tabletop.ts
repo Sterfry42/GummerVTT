@@ -246,6 +246,14 @@ export function mountBoard(
   const library = inline
     ? undefined
     : entities(shell, ws, page, board, table, commit, render, open);
+  if (library)
+    shell.addEventListener("open-entity", (event) => {
+      const target = (event as CustomEvent<Page>).detail;
+      if (ws.list.includes(target) && sheetFor(ws, target.typeId)) {
+        library.sync();
+        library.inspect(target);
+      }
+    });
   function inspect(t: Token) {
     const linked = ws.pages.get(t.target?.objectId ?? "");
     if (library && linked && sheetFor(ws, linked.typeId))

@@ -16,7 +16,7 @@
   color: var(--ink);
   z-index: 30;
 }
-body :focus-visible {
+body :focus-visible:not(.prose, #content) {
   outline: 2px solid var(--mint) !important;
   outline-offset: -2px;
 }
@@ -154,4 +154,11 @@ dialog:has(#logos) {
   #workspace:not(.collapsed) .skip {
     display: none;
   }
+}
+
+.prose:focus {
+  caret-color: var(--mint);
+}
+.format:has(+ #editor:focus-within) {
+  border-bottom-color: color-mix(in srgb, var(--mint) 45%, transparent);
 }

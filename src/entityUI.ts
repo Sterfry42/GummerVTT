@@ -587,8 +587,15 @@ export function entities(
         }
       }
       const inv = spec.inventory;
-      const story = findSection(w.docs.get(p.id)!, "Backstory");
-      if (story?.body.some((n) => words(n))) {
+      if (!spec.document) {
+        for (const node of w.docs.get(p.id)?.content ?? []) {
+          const text = words(node).trim();
+          if (text) el(body, node.type === "heading" ? "h4" : "p", text);
+        }
+      }
+      const story =
+        spec.document && findSection(w.docs.get(p.id)!, "Backstory");
+      if (story && story.body.some((n) => words(n))) {
         const bio = el(body, "details");
         el(bio, "summary", "Backstory");
         for (const n of story.body)

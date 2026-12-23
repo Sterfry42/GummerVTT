@@ -186,6 +186,13 @@ export function seedDocument(
       heading("Inventory"),
       block("inventory", "", { rows: rowsOf(p) }),
     );
+  if (
+    spec.notes &&
+    !legacy &&
+    !section(doc, "Backstory") &&
+    !doc.content?.some((n) => n.type !== "paragraph" || words(n))
+  )
+    added.push(heading("Backstory"), block("paragraph"));
   if (notes)
     added.push(
       heading("Player Notes"),
@@ -305,4 +312,56 @@ export function captureSheet(doc: Doc, base: Sheet, group: string): Sheet {
   }
   const { render, ...serializable } = base;
   return { ...serializable, group, fields };
+}
+
+// Compare only the structure the current sheet actually reads. Edits to cell
+// values, image sources and prose never require unlocking the page.
+export function lostBinding(before: Doc, after: Doc, spec: Sheet) {
+  if (!spec.document) return;
+  for (const field of spec.fields) {
+    if (
+      field.section &&
+      cell(before, field.section, field.name) &&
+      !cell(after, field.section, field.name)
+    )
+      return field.section + " / " + field.name;
+  }
+  const sources = [
+    ["Portrait", "image"],
+    ["Description", "paragraph"],
+    ["Backstory", ""],
+  ];
+  if (spec.placeable) sources.push(["Token", "image"]);
+  if (spec.notes) sources.push(["Player Notes", "databaseView"]);
+  if (spec.inventory) sources.push(["Inventory", "inventory"]);
+  for (const [title, type] of sources) {
+    const from = section(before, title);
+    if (!from) continue;
+    const to = section(after, title);
+    if (
+      !to ||
+      (type &&
+        from.direct.some((n) => n.type === type) &&
+        !to.direct.some((n) => n.type === type))
+    )
+      return title;
+  }
+}
+
+export function allowCustomization(
+  p: Page,
+  field: string,
+  ask: (text: string) => boolean,
+) {
+  if (p.templateUnlocked) return true;
+  if (
+    !ask(
+      "Unlock this page?\n\nThe entity sheet uses “" +
+        field +
+        "”. Changing the template may affect what the sheet displays. Confirm to allow this edit and future changes on this page.",
+    )
+  )
+    return false;
+  p.templateUnlocked = true;
+  return true;
 }

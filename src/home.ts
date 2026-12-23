@@ -73,13 +73,15 @@ export function landing(w: Workspace, enter: (id: string) => void) {
       p ? "Campaign settings" : "New campaign",
       `
     <input id="campaignName" required maxlength="60" placeholder="Campaign name" aria-label="Campaign name">
+    ${p ? "" : '<label>Start with<select id="starter"><option value="standard">Standard campaign</option><option value="blank">Blank campaign</option></select></label><small id="starterHint">Summary, Player Characters, Campaign Pages and Sessions</small>'}
     <strong>Packages</strong><div id="packageList"></div>
     <small>Standard provides pages, characters and items. Turning off Tabletop keeps scene data and hides the map tools.</small>
     <button class="accent">${p ? "Save changes" : "Create campaign"}</button>`,
       () => {
         const name = input("campaignName").value.trim();
         if (!name) return;
-        const root = p ?? w.create("core.campaign", name, null);
+        const root =
+          p ?? w.createCampaign(name, input("starter").value === "standard");
         root.title = name;
         const disabled = [
           ...document.querySelectorAll<HTMLInputElement>(
@@ -93,6 +95,13 @@ export function landing(w: Workspace, enter: (id: string) => void) {
         else enter(root.id);
       },
     );
+    if (!p)
+      input("starter").onchange = () => {
+        $("starterHint").textContent =
+          input("starter").value === "blank"
+            ? "An empty campaign page. Add your own structure."
+            : "Summary, Player Characters, Campaign Pages and Sessions";
+      };
     input("campaignName").value = p?.title ?? "";
     for (const pkg of packages.values()) {
       const row = document.createElement("label");

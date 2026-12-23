@@ -1,7 +1,7 @@
 import { $, input, modal } from "./tabletop";
 import { roll } from "./dice";
 const history: ReturnType<typeof roll>[] = [];
-export function diceTray() {
+export function diceTray(expression?: string) {
   modal(
     "Roll dice",
     `<div class="quick"></div><div class="row"><input id="formula" aria-label="Dice expression" maxlength="24" autocomplete="off" spellcheck="false"><button class="accent">Roll</button></div><small>d20 or 2d6 + 3 · Last 20 rolls on this device until reload</small><div id="outcome" role="status"></div><div id="recent"></div>`,
@@ -45,5 +45,9 @@ export function diceTray() {
       shortcut($("recent"), h.label + " → " + h.total, h.label);
   }
   draw();
+  if (expression) {
+    field.value = expression;
+    field.form!.requestSubmit();
+  }
   field.select();
 }

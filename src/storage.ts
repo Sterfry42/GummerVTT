@@ -157,8 +157,8 @@ export class Workspace {
       last && ids.has(last.active)
         ? clean(last)
         : {
-            active: pages[0].id,
-            tabs: [pages[0].id],
+            active: id || pages[0].id,
+            tabs: [id || pages[0].id],
             closed: [],
             collapsed: false,
           };
@@ -306,7 +306,6 @@ export class Workspace {
         ),
       );
       doc.content!.push(
-        block("heading", "Scene notes", { level: 2 }),
         block(
           "taskList",
           "",
@@ -402,6 +401,48 @@ export class Workspace {
     this.layout.views[scene.id] ??= "document";
     this.commit();
   }
+  createCampaign(title: string, standard = true) {
+    const root = this.create("core.campaign", title, null);
+    if (standard) this.addCampaignOutline(root);
+    return root;
+  }
+  // A one-time scaffold. Nothing depends on these names or locations after creation.
+  addCampaignOutline(root: Page) {
+    if (root.typeId !== "core.campaign") throw Error("Expected a campaign");
+    const doc = this.docs.get(root.id)!;
+    const body = (doc.content ??= []);
+    if (
+      body.length === 1 &&
+      body[0].type === "paragraph" &&
+      !body[0].content?.length
+    )
+      body.pop();
+    body.push(block("heading", "Summary", { level: 2 }), block("paragraph"));
+    for (const [title, defaultType] of [
+      ["Player Characters", "core.pc"],
+      ["Campaign Pages", "core.page"],
+      ["Sessions", "core.session"],
+    ]) {
+      const db = this.create("core.database", title, root.id);
+      const view = db.database!.views[0];
+      db.database!.defaultType = defaultType;
+      if (defaultType === "core.pc") {
+        view.layout = "gallery";
+        view.columns = [];
+      }
+      if (defaultType === "core.session") {
+        view.sort = "created";
+        view.desc = true;
+        view.columns = ["created"];
+      }
+      body.push(
+        block("heading", title, { level: 2 }),
+        block("databaseView", "", { objectId: db.id, viewId: view.id }),
+      );
+    }
+    body.push(block("paragraph"));
+    this.dirty.add(root.id);
+  }
   create(
     typeId: string,
     title: string,
@@ -430,7 +471,7 @@ export class Workspace {
       this.setBoard(b);
     }
     if (typeId === "core.database")
-      p.database = { views: [newView()], members: [] };
+      p.database = { views: [newView()], members: [], directOnly: true };
     const custom = this.schema.templates.find((t) => t.id === typeId);
     this.pages.set(p.id, p);
     this.docs.set(p.id, custom ? fresh(custom.doc) : template(p));

@@ -13,6 +13,7 @@ export interface Page extends Identity {
   parentId: string | null;
   database?: import("../catalog.ts").Database;
   documentVersion?: number;
+  templateUnlocked?: boolean;
   cover?: string;
   tokenStyle?: { art?: string; size?: number; color?: string };
   quantities?: Record<string, Record<string, number>>;
@@ -60,6 +61,14 @@ export function register(pkg: Package) {
 function note(label: string, icon: string, suggested: string[] = []): PageType {
   return { label, icon, defaultView: "document", expected: [], suggested };
 }
+function reference(
+  label: string,
+  group: string,
+  icon: string,
+  sections: string[],
+): PageType {
+  return { ...note(label, icon, sections), sheet: { group, fields: [] } };
+}
 register({
   id: "gummer.standard",
   version: "1",
@@ -80,11 +89,26 @@ register({
       ...note("Database", "database"),
       defaultView: "database",
     },
+    "core.location": reference("Location", "Locations", "map", [
+      "Description",
+      "Characters",
+      "Points of Interest",
+    ]),
+    "core.faction": reference("Faction", "Factions", "users", [
+      "Description",
+      "Members",
+      "Relationships",
+    ]),
+    "core.rule": reference("Rule", "Rules", "book-open", [
+      "Description",
+      "Examples",
+      "Related Rules",
+    ]),
     "core.campaign": note("Campaign", "book-open"),
     "core.session": note("Session", "notebook-pen", [
       "Recap",
-      "Strong start",
-      "Secrets and clues",
+      "Notes",
+      "Next Session",
     ]),
   },
   blocks: [
@@ -146,11 +170,13 @@ export function template(page: Page): Doc {
   const content: Doc[] = [];
   if (page.boardId)
     content.push(
+      block("heading", "Board", { level: 2 }),
       block("board", "", { boardId: page.boardId, title: page.title }),
+      block("heading", "Notes", { level: 2 }),
     );
   for (const title of definition(page).suggested)
     content.push(block("heading", title, { level: 2 }), block("paragraph"));
-  content.push(block("paragraph"));
+  if (content.at(-1)?.type !== "paragraph") content.push(block("paragraph"));
   return { type: "doc", content };
 }
 export function walk(doc: Doc, fn: (node: Doc) => void) {
@@ -158,9 +184,16 @@ export function walk(doc: Doc, fn: (node: Doc) => void) {
   for (const node of doc.content ?? []) walk(node, fn);
 }
 export function descendants(pages: Page[], root: string): Page[] {
+  const children = new Map<string, string[]>();
+  for (const p of pages)
+    if (p.parentId) {
+      const siblings = children.get(p.parentId);
+      if (siblings) siblings.push(p.id);
+      else children.set(p.parentId, [p.id]);
+    }
   const found = new Set([root]);
   for (const id of found)
-    for (const page of pages) if (page.parentId === id) found.add(page.id);
+    for (const child of children.get(id) ?? []) found.add(child);
   return pages.filter((p) => found.has(p.id));
 }
 // Copy owned IDs together, but leave targets outside the copied subtree alone.

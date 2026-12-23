@@ -1,6 +1,7 @@
 import { url } from "./view";
 import { campaign } from "./entities";
-import type { Entry } from "./sections";
+import { lostBinding, allowCustomization, type Entry } from "./sections";
+import { Plugin } from "@tiptap/pm/state";
 import { collection } from "./collections";
 import {
   Editor,
@@ -24,6 +25,7 @@ import UniqueID from "@tiptap/extension-unique-id";
 import { assetId, type Workspace } from "./storage";
 import {
   block,
+  definition,
   packages,
   uid,
   walk,
@@ -565,6 +567,31 @@ export function editDocument(
     content: decode(ws.docs.get(page.id)!),
     enableContentCheck: true,
     extensions: [
+      Extension.create({
+        name: "templateProtection",
+        addProseMirrorPlugins() {
+          return [
+            new Plugin({
+              filterTransaction(tr, state) {
+                const spec = definition(page).sheet;
+                if (!tr.docChanged || page.templateUnlocked || !spec?.document)
+                  return true;
+                const lost = lostBinding(
+                  state.doc.toJSON(),
+                  tr.doc.toJSON(),
+                  spec,
+                );
+                return (
+                  !lost ||
+                  allowCustomization(page, lost, (message) =>
+                    window.confirm(message),
+                  )
+                );
+              },
+            }),
+          ];
+        },
+      }),
       StarterKit.configure({ link: { openOnClick: false } }),
       TableKit,
       TaskList,
