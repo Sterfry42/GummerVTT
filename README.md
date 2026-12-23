@@ -1,6 +1,6 @@
 # Gummer VTT
 
-A single-browser, local-first tabletop. Start on Emberfall Crossing or choose **New blank board** from the board title menu in Board view. No account or server required.
+A single-browser, local-first tabletop. Start on Emberfall Crossing or choose **New blank board** from the board title menu in Tabletop. No account or server required.
 
 ## Run
 
@@ -45,13 +45,13 @@ Sample environment and portraits generated for Gummer. UI uses Lucide and Manrop
 
 ## Phase 2 workspace
 
-Open the sample scene in Document to edit notes and move tokens inline. Board opens the same scene with all tabletop controls. Use the sidebar plus to create a campaign, session, note or scene. The ellipsis menu moves, duplicates or deletes a subtree. Ctrl/Cmd+K searches titles. The workspace stores tabs, view choice and appearance locally.
+Open the sample scene in Document to edit notes and move tokens inline. Open scene takes that board to Tabletop with all controls. Use the sidebar plus to create a campaign, session, note or scene. The ellipsis menu moves, duplicates or deletes a subtree. Ctrl/Cmd+K searches titles. The workspace stores tabs, view choice and appearance locally.
 
 Type / at the start of a line for blocks or @ to insert a page link. Select text for formatting. Drag the grip beside a top-level block to reorder. Use /board to embed the scene board or create a new child scene from a note, or /embed to reference an existing board. Ctrl/Cmd-click opens web links.
 
 **Persistence.** Use one editing window per origin. The first launch upgrades the old IndexedDB store without removing the v1 current record. The new database stores pages, structured Tiptap documents, board records, derived links, assets and local layout separately. Failed reads never initialize the sample. A stale writer stops instead of overwriting a newer workspace. Save options provide a raw recovery JSON download for manual recovery. The app has no recovery JSON importer yet.
 
-**Scope.** The .gum export in Board view contains that board and its images only. It does not include notes or linked pages. Keep the same browser and origin for the notebook. Asset references are stored independently and loaded into memory at startup. This release has local editing only. The two built-in package manifests in src/packages/registry.ts define the initial types and block names. Runtime package installation, gameplay rules, multiplayer and authorization are future work.
+**Scope.** The .gum export in Tabletop contains that board and its images only. It does not include notes or linked pages. Keep the same browser and origin for the notebook. Asset references are stored independently and loaded into memory at startup. This release has local editing only. The two built-in package manifests in src/packages/registry.ts define the initial types and block names. Runtime package installation, gameplay rules, multiplayer and authorization are future work.
 
 - src/main.ts owns the workspace shell and navigation.
 - src/editor.ts mounts the editor, custom blocks, links and board views.
@@ -70,3 +70,12 @@ Fresh sample workspaces include Campaign Cards. Older workspaces keep their page
 - **Inline views.** Type /database to create and embed a collection. Use /link followed by a database or view name to insert a saved view of an existing collection. /table remains a plain text table.
 
 The schema and templates persist in IndexedDB. Page properties store authored relation targets by ID. Backlinks and search are derived locally from the current records. There is no server, external content import or full-workspace .gum export in this release.
+
+
+## Phase 2E · Notebook and Tabletop
+
+Switch workspaces from the top bar at any time. Notebook keeps the page tree, tabs and database views. Tabletop remembers the last scene. Expand its sidebar to browse scenes grouped by their parent pages. Ctrl/Cmd+K starts with scenes in Tabletop and can expand to the whole workspace. **Open scene** in Notebook jumps to that specific scene. Camera, selected token, tool and document scroll are remembered during the session.
+
+Select a token for Edit, Duplicate and, when linked, Notes. Expand Tokens for the full roster. The dice button works in either workspace. Tap a die for an immediate roll or enter a formula such as 2d6+3. Click a previous formula to reroll. The latest 20 rolls stay in memory until reload.
+
+The glasses summon or dismiss McGummer locally. Pet him with a click, drag to move, double-click to nap or right-click to walk across the window. He has no access to campaign data. Reduced motion follows the system preference.

@@ -4,8 +4,13 @@ import { search } from "./catalog";
 import "./style.css";
 import "./workspace.css";
 import "./access.css";
+import "./play.css";
+import { companion } from "./companion";
+import { diceTray } from "./tray";
 import { brand } from "./brand";
 import {
+  Dices,
+  Glasses,
   createIcons,
   PanelLeft,
   PanelLeftClose,
@@ -41,6 +46,8 @@ const icons = () => {
     createIcons({
       root,
       icons: {
+        Dices,
+        Glasses,
         PanelLeft,
         PanelLeftClose,
         FileText,
@@ -62,8 +69,29 @@ const icons = () => {
 };
 const ws = new Workspace();
 let dispose = () => {};
-const back: string[] = [],
-  forward: string[] = [];
+let back: string[] = [],
+  forward: string[] = [],
+  otherBack: string[] = [],
+  otherForward: string[] = [];
+const scroll = new Map<string, number>();
+let shown = "";
+function scenes() {
+  return ws.list.filter((p) => p.boardId);
+}
+function switchMode(tabletop: boolean, requested?: Page) {
+  const l = ws.layout;
+  if (!!l.tabletop === tabletop) return;
+  const target = ws.changePerspective(tabletop, innerWidth < 760, requested);
+  [back, otherBack] = [otherBack, back];
+  [forward, otherForward] = [otherForward, forward];
+
+  if (!target) {
+    ws.commit();
+    render();
+    return;
+  }
+  open(target, undefined, false);
+}
 function button(
   host: HTMLElement,
   title: string,
@@ -97,13 +125,18 @@ function toggleSidebar() {
 function open(p: Page, view?: View, record = true) {
   dialog.close();
   const l = ws.layout;
+  if (view === "board" && p.boardId && !l.tabletop) return switchMode(true, p);
+  if (l.tabletop && (!p.boardId || view === "document")) {
+    if (view === "document") l.views[p.id] = "document";
+    return switchMode(false, p);
+  }
   if (record && l.active !== p.id && ws.pages.has(l.active)) {
     back.push(l.active);
     forward.length = 0;
   }
   if (!l.tabs.includes(p.id)) l.tabs.push(p.id);
   l.active = p.id;
-  if (view) l.views[p.id] = view;
+  if (view && view !== "board") l.views[p.id] = view;
   for (let id = p.parentId; id; id = ws.pages.get(id)?.parentId ?? null)
     l.closed = l.closed.filter((c) => c !== id);
   if (innerWidth < 760) l.collapsed = true;
@@ -114,7 +147,7 @@ function open(p: Page, view?: View, record = true) {
 function historyMove(from: string[], to: string[]) {
   while (from.length) {
     const p = ws.pages.get(from.pop()!);
-    if (p) {
+    if (p && (!ws.layout.tabletop || p.boardId)) {
       to.push(ws.active.id);
       open(p, undefined, false);
       return;
@@ -141,9 +174,12 @@ function parentSelect(selected: string | null, exclude?: Page) {
     if (!skip.includes(page)) el.add(new Option(page.title, page.id));
   el.value = selected ?? "";
 }
-function create(parent: string | null = ws.active.parentId) {
+function create(
+  parent: string | null = ws.active.parentId,
+  scene = ws.layout.tabletop,
+) {
   modal(
-    "New page",
+    scene ? "New scene" : "New page",
     '<input id="ptitle" aria-label="Page title" maxlength="60" required placeholder="Untitled"><label>Type<select id="kind"></select></label><label>Inside<select id="parent"></select></label><button class="accent">Create page</button>',
     () => {
       const title = input("ptitle").value.trim();
@@ -155,6 +191,12 @@ function create(parent: string | null = ws.active.parentId) {
   );
   for (const [k, t] of types)
     ($("kind") as HTMLSelectElement).add(new Option(t.label, k));
+  if (scene) {
+    input("kind").value = "table.scene";
+    $("kind").parentElement!.hidden = true;
+    $("kind").parentElement!.style.display = "none";
+    dialog.querySelector(".accent")!.textContent = "Create scene";
+  }
   parentSelect(parent);
   input("ptitle").focus();
 }
@@ -209,7 +251,16 @@ function manage(p: Page) {
         ws.pages.get(p.parentId ?? "") ??
         ws.list[0] ??
         ws.create("core.page", "Untitled", null);
-      open(target);
+      if (ws.layout.tabletop && !target.boardId) {
+        const first = scenes()[0];
+        if (first) open(first);
+        else {
+          dialog.close();
+          ws.layout.active = target.id;
+          ws.commit();
+          render();
+        }
+      } else open(target);
     });
   });
 }
@@ -241,27 +292,51 @@ function find() {
   const scope = $("searchScope") as HTMLSelectElement;
   for (const p of ws.list)
     if (p.typeId === "core.campaign") scope.add(new Option(p.title, p.id));
+  if (ws.layout.tabletop) {
+    scope.add(new Option("Scenes only", "scenes", true, true), 0);
+    input("search").placeholder = "Find a scene…";
+  }
   const fill = () => {
+    const onlyScenes = scope.value === "scenes";
+    input("search").placeholder = onlyScenes
+      ? "Find a scene…"
+      : "Pages, notes, properties…";
+
     const results = $("results");
     results.replaceChildren();
-    for (const h of search(ws, input("search").value, scope.value).slice(
-      0,
-      100,
-    )) {
-      const b = button(
-        results,
-        h.page.title,
-        definition(h.page).icon,
-        () => follow(h.page, h.blockId),
-        h.page.title,
-      );
-      b.type = "button";
-      const note = document.createElement("small");
-      note.textContent =
-        h.label + (h.context !== h.page.title ? " · " + h.context : "");
-      b.append(note);
-      b.removeAttribute("aria-label");
-    }
+    if (onlyScenes) {
+      const term = input("search").value.trim().toLowerCase();
+      for (const scene of scenes().filter((p) =>
+        p.title.toLowerCase().includes(term),
+      )) {
+        const b = button(
+          results,
+          scene.title,
+          "map",
+          () => open(scene, "board"),
+          scene.title,
+        );
+        b.type = "button";
+      }
+    } else
+      for (const h of search(ws, input("search").value, scope.value).slice(
+        0,
+        100,
+      )) {
+        const b = button(
+          results,
+          h.page.title,
+          definition(h.page).icon,
+          () => follow(h.page, h.blockId),
+          h.page.title,
+        );
+        b.type = "button";
+        const note = document.createElement("small");
+        note.textContent =
+          h.label + (h.context !== h.page.title ? " · " + h.context : "");
+        b.append(note);
+        b.removeAttribute("aria-label");
+      }
     if (!results.childElementCount) results.textContent = "No matches";
     icons();
   };
@@ -280,13 +355,33 @@ function find() {
   fill();
 }
 function mode(p: Page) {
-  return p.boardId || p.database
+  if (ws.layout.tabletop && p.boardId) return "board";
+  return p.database
     ? (ws.layout.views[p.id] ?? definition(p).defaultView)
     : "document";
 }
 function chromeUI() {
   const l = ws.layout,
     active = ws.active;
+  const table = !!l.tabletop;
+  $("workspace").classList.toggle("playing", table);
+  $("findLabel").textContent = table ? "Find a scene" : "Find a page";
+  $("treeLabel").textContent = table ? "Scenes" : "Workspace";
+  $("new").lastChild!.textContent = table ? "New scene" : "New page";
+  $("newroot").title = table ? "New top-level scene" : "New top-level page";
+  $("plusPage").title = table ? "Add scene" : "Add page";
+  const visible = new Set<string>();
+  if (table)
+    for (const p of scenes()) {
+      for (
+        let node: Page | undefined = p;
+        node && !visible.has(node.id);
+        node = ws.pages.get(node.parentId ?? "")
+      )
+        visible.add(node.id);
+    }
+  for (const b of $("perspective").querySelectorAll("button"))
+    b.setAttribute("aria-pressed", String((b.id === "playMode") === table));
   document.body.classList.toggle("light", l.light);
   $("pageHeading").textContent = active.title + " · " + mode(active);
   $("desk").inert = innerWidth < 760 && !l.collapsed;
@@ -299,8 +394,9 @@ function chromeUI() {
   input("next").disabled = !forward.some((id) => ws.pages.has(id));
   input("prev").disabled = !back.some((id) => ws.pages.has(id));
   for (const id of ["tree", "tabs", "crumbs", "modes"]) $(id).replaceChildren();
+  const entries = ws.list.filter((p) => !table || visible.has(p.id));
   function tree(parent: string | null, depth = 0) {
-    for (const p of ws.list.filter((item) => item.parentId === parent)) {
+    for (const p of entries.filter((item) => item.parentId === parent)) {
       const row = document.createElement("div");
       row.className = "branch" + (active === p ? " chosen" : "");
       row.style.paddingLeft = depth * 14 + "px";
@@ -320,24 +416,29 @@ function chromeUI() {
         (closed ? "Expand " : "Collapse ") + p.title,
       );
       arrow.className = closed ? "" : "down";
-      if (!ws.list.some((c) => c.parentId === p.id))
+      if (!entries.some((c) => c.parentId === p.id))
         arrow.style.visibility = "hidden";
       const link = button(
         row,
         p.title,
         definition(p).icon,
-        () => open(p),
+        () => (table && !p.boardId ? arrow.click() : open(p)),
         p.title,
       );
       if (p === active) link.setAttribute("aria-current", "page");
       button(row, "Page actions for " + p.title, "ellipsis", () => manage(p));
-      button(row, "Add inside " + p.title, "plus", () => create(p.id));
+      button(
+        row,
+        (table ? "New scene in " : "Add inside ") + p.title,
+        "plus",
+        () => create(p.id),
+      );
       $("tree").append(row);
       if (!closed) tree(p.id, depth + 1);
     }
   }
   tree(null);
-  for (const id of l.tabs) {
+  for (const id of table ? [] : l.tabs) {
     const p = ws.pages.get(id);
     if (!p) continue;
     const tab = document.createElement("div");
@@ -364,17 +465,21 @@ function chromeUI() {
     if (p !== path[0]) $("crumbs").append(" / ");
     button($("crumbs"), p.title, "", () => open(p), p.title);
   }
-  if (active.boardId || active.database)
-    for (const v of [
-      "document",
-      active.database ? "database" : "board",
-    ] as const) {
-      const label =
-        v === "board" ? "Board" : v === "database" ? "Database" : "Document";
+  if (!table && active.boardId)
+    button(
+      $("modes"),
+      "Open this scene in Tabletop",
+      "map",
+      () => open(active, "board"),
+      "Open scene",
+    );
+  if (!table && active.database)
+    for (const v of ["document", "database"] as const) {
+      const label = v === "database" ? "Database" : "Document";
       const toggle = button(
         $("modes"),
         label,
-        v === "board" ? "map" : v === "database" ? "database" : "file-text",
+        v === "database" ? "database" : "file-text",
         () => open(active, v),
         label,
       );
@@ -387,14 +492,36 @@ function chromeUI() {
     ?.scrollIntoView({ block: "nearest", inline: "nearest" });
 }
 function render() {
+  if (shown) scroll.set(shown, $("content").scrollTop);
   dispose();
   dispose = () => {};
   const pane = $("content"),
     p = ws.active;
+  shown = ws.layout.tabletop ? "" : p.id + ":" + mode(p);
   pane.replaceChildren();
   pane.scrollTop = 0;
   chromeUI();
   pane.classList.toggle("full", mode(p) === "board");
+  if (ws.layout.tabletop && !p.boardId) {
+    const blank = document.createElement("article");
+    pane.append(blank);
+    blank.innerHTML =
+      "<h2>Your first scene</h2><p>Start with a blank grid, then add a map or tokens.</p>";
+    button(
+      blank,
+      "Create scene",
+      "",
+      () => create(null),
+      "Create scene",
+    ).className = "accent";
+    return;
+  }
+  if (shown) {
+    const key = shown;
+    requestAnimationFrame(() => {
+      if (shown === key) pane.scrollTop = scroll.get(key) ?? 0;
+    });
+  }
   if (mode(p) === "board") {
     dispose = mountBoard(pane, ws, p, open, false);
     return;
@@ -453,6 +580,24 @@ async function start() {
     return;
   }
   if (innerWidth < 760) ws.layout.collapsed = true;
+  ws.layout.tabletop ??=
+    !!ws.active.boardId && ws.layout.views[ws.active.id] === "board";
+  button(
+    $("perspective"),
+    "Notebook",
+    "book-open",
+    () => switchMode(false),
+    "Notebook",
+  ).id = "noteMode";
+  button(
+    $("perspective"),
+    "Tabletop",
+    "map",
+    () => switchMode(true),
+    "Tabletop",
+  ).id = "playMode";
+  click("dice", diceTray);
+  companion($("summon"));
   click("saved", () => {
     if (ws.failed) {
       modal(

@@ -58,13 +58,17 @@ export function portable(b: BoardData) {
   for (const t of copy.tokens) t.art = assets.get(t.art) ?? t.art;
   return copy;
 }
-export type Layout = {
-  selected?: Record<string, string>;
+export type Navigation = {
   active: string;
   tabs: string[];
   closed: string[];
-  views: Record<string, View>;
   collapsed: boolean;
+};
+export type Layout = Navigation & {
+  tabletop?: boolean;
+  other?: Navigation;
+  selected?: Record<string, string>;
+  views: Record<string, View>;
   light: boolean;
 };
 export class Workspace {
@@ -111,6 +115,40 @@ export class Workspace {
   }
   get active() {
     return this.pages.get(this.layout.active)!;
+  }
+  // Each perspective owns its navigation. Pages, board data and page views stay shared.
+  changePerspective(tabletop: boolean, compact: boolean, requested?: Page) {
+    const l = this.layout;
+    if (!!l.tabletop === tabletop) return this.active;
+    const last = l.other;
+    const restored = this.pages.get(last?.active ?? "");
+    const target =
+      requested ??
+      (tabletop
+        ? restored?.boardId
+          ? restored
+          : this.active?.boardId
+            ? this.active
+            : this.list.find((p) => p.boardId)
+        : (restored ?? this.active ?? this.list[0]));
+    l.other = {
+      active: l.active,
+      tabs: l.tabs,
+      closed: l.closed,
+      collapsed: l.collapsed,
+    };
+    l.tabletop = tabletop;
+    l.closed = last?.closed ?? [];
+    l.collapsed = compact || (last?.collapsed ?? tabletop);
+    l.tabs = (last?.tabs ?? []).filter(
+      (id) => this.pages.has(id) && (!tabletop || this.pages.get(id)?.boardId),
+    );
+
+    if (target) {
+      l.active = target.id;
+      if (!l.tabs.includes(target.id)) l.tabs.push(target.id);
+    }
+    return target;
   }
   async open() {
     const req = indexedDB.open("gummer", 2);

@@ -1,0 +1,123 @@
+#perspective {
+  display: flex;
+  flex: none;
+  padding: 3px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  margin-right: 6px;
+}
+#bar #perspective button[aria-pressed="true"],
+#bar #summon[aria-pressed="true"] {
+  background: var(--tint);
+  color: var(--mint);
+}
+#bar #summon {
+  margin-right: 4px;
+}
+.playing :is(#sub, #tabs, #plusPage) {
+  display: none;
+}
+.playing #desk #content.full header {
+  height: 44px;
+}
+.selectionBar {
+  display: flex;
+  align-items: center;
+  bottom: 70px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: calc(100% - 24px);
+  padding: 4px 8px;
+  gap: 2px;
+  overflow: auto;
+}
+.selectionBar:empty {
+  display: none;
+}
+.selectionBar b {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 150px;
+  margin: 0 10px;
+  color: var(--mint);
+}
+.selectionBar button {
+  font-size: 13px;
+  padding: 0 8px;
+  height: 32px;
+}
+.quick,
+#recent {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.quick button,
+#recent button {
+  background: #ffffff0c;
+  min-width: 36px;
+  padding: 0 8px;
+}
+.quick button:hover,
+#recent button:hover {
+  background: #ffffff1f;
+}
+#recent {
+  max-height: 130px;
+  overflow: auto;
+}
+#outcome:not(:empty) {
+  padding: 14px;
+  background: #85efcd10;
+  border-radius: 12px;
+  text-align: center;
+  color: #85efcd;
+  max-height: 155px;
+  overflow: auto;
+}
+#outcome strong {
+  display: block;
+  font-size: 34px;
+}
+@media (max-width: 1150px) {
+  #bar #saved:not(.danger) {
+    display: none;
+  }
+}
+@media (max-width: 960px) {
+  #bar #perspective button span {
+    display: none;
+  }
+}
+@media (max-width: 600px) {
+  #bar #prev,
+  #bar #next,
+  #bar #plusPage {
+    display: none;
+  }
+  #bar {
+    gap: 2px;
+  }
+  #bar #saved.danger {
+    position: fixed;
+    top: 48px;
+    right: 0;
+    background: var(--side);
+    z-index: 5;
+  }
+  .selectionBar {
+    bottom: 60px;
+    left: auto;
+    right: 6px;
+    transform: none;
+    max-width: calc(100% - 66px);
+  }
+  .selectionBar b {
+    display: none;
+  }
+  .selectionBar button {
+    padding: 0 5px;
+  }
+}

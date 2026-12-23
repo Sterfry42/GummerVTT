@@ -116,13 +116,14 @@ export async function readImage(f: File) {
 export const formats = "image/png,image/jpeg,image/webp";
 
 type Camera = { center: { x: number; y: number }; zoom: number };
+const toolsByScene = new Map<string, { tool: Tool; selected: string }>();
 const cameras = new Map<string, Camera>();
 const histories = new Map<string, { undo: BoardData[]; redo: BoardData[] }>();
 export function mountBoard(
   host: HTMLElement,
   ws: Workspace,
   page: Page,
-  open: (p: Page) => void,
+  open: (p: Page, view?: "document" | "board") => void,
   inline: boolean,
 ) {
   const id = page.boardId!;
@@ -217,15 +218,41 @@ export function mountBoard(
       for (const t of data.tokens) t.id = uid();
     }
     const p = ws.create("table.scene", data.name, page.parentId, data);
-    open(p);
+    open(p, "board");
   }
   function avatar(el: HTMLElement, t: Token) {
     el.style.borderColor = t.color;
     el.style.backgroundImage = t.art ? 'url("' + url(t.art) + '")' : "none";
     el.textContent = t.art ? "" : t.name.charAt(0);
   }
+  const actions = document.createElement("div");
+  actions.className = "selectionBar panel";
+  shell.querySelector(".playfield")!.append(actions);
   function render() {
     const b = board.data;
+    actions.replaceChildren();
+    const selected = board.find(table.selected);
+    if (selected && table.tool === "select") {
+      function action(label: string, fn: () => void) {
+        const el = document.createElement("button");
+        el.textContent = label;
+        el.onclick = fn;
+        actions.append(el);
+      }
+      const name = document.createElement("b");
+      name.textContent = selected.name;
+      actions.append(name);
+      action("Edit", () => editor(selected));
+      action("Duplicate", () => duplicate(selected));
+      const page = ws.pages.get(selected.target?.objectId ?? "");
+      if (page) action("Notes", () => open(page, "document"));
+      action("×", () => {
+        table.selected = "";
+        render();
+        shell.focus();
+      });
+      actions.lastElementChild!.setAttribute("aria-label", "Deselect token");
+    }
     $("name").textContent = b.name;
 
     input("undo").disabled = !undo.length;
@@ -370,11 +397,13 @@ export function mountBoard(
     );
     click("blank", () => switchBoard(newBoard()));
     click("demo", () => switchBoard(newBoard(true)));
-    click("clear", () => {
-      board.data.background = "";
-      dialog.close();
-      commit();
-    });
+    if (!board.data.background) $("clear").remove();
+    else
+      click("clear", () => {
+        board.data.background = "";
+        dialog.close();
+        commit();
+      });
   });
   click("grid", () => {
     const g = board.data.grid;
@@ -416,15 +445,15 @@ export function mountBoard(
     notify(board.data.grid.snap ? "Snap enabled" : "Free movement");
   });
   const aside = shell.querySelector("aside")!;
-  $("collapse").setAttribute("aria-expanded", "true");
-  function compact() {
-    if (inline || innerWidth < 800) {
+
+  function compact(initial?: boolean | Event) {
+    if (initial === true || inline || innerWidth < 800) {
       aside.classList.add("closed");
       $("collapse").setAttribute("aria-expanded", "false");
       $("collapse").title = "Show tokens";
     }
   }
-  compact();
+  compact(true);
   window.addEventListener("resize", compact);
   click("collapse", () => {
     const closed = aside.classList.toggle("closed");
@@ -443,14 +472,19 @@ export function mountBoard(
   );
   const tools = shell.querySelectorAll<HTMLButtonElement>("[data-tool]");
   function select(tool: Tool) {
-    table.tool = tool;
+    if (table.tool !== tool) {
+      table.tool = tool;
+      render();
+    }
     tools.forEach((el) => {
       el.classList.toggle("active", el.dataset.tool === tool);
       el.setAttribute("aria-pressed", String(el.dataset.tool === tool));
     });
   }
   tools.forEach((el) => (el.onclick = () => select(el.dataset.tool as Tool)));
-  select("select");
+  const previous = toolsByScene.get(key);
+  table.selected = previous?.selected ?? "";
+  select(previous?.tool ?? "select");
   shell.addEventListener(
     "pointerdown",
     () => shell.focus({ preventScroll: true }),
@@ -603,6 +637,7 @@ export function mountBoard(
     }
   });
   return () => {
+    toolsByScene.set(key, { tool: table.tool, selected: table.selected });
     disposed = true;
     if (game.canvas)
       cameras.set(key, { center: { ...table.center }, zoom: table.zoom });

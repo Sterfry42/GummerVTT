@@ -29,10 +29,12 @@
           </button>
         </div>
         <button id="find">
-          <i data-lucide="search"></i>Find a page <kbd>⌘ K</kbd>
+          <i data-lucide="search"></i><span id="findLabel">Find a page</span>
+          <kbd>⌘ K</kbd>
         </button>
         <div class="sectionlabel">
-          Workspace<button id="newroot" title="New top-level page">
+          <span id="treeLabel">Workspace</span
+          ><button id="newroot" title="New top-level page">
             <i data-lucide="plus"></i>
           </button>
         </div>
@@ -50,6 +52,7 @@
           <button id="reveal" title="Open sidebar">
             <i data-lucide="panel-left"></i>
           </button>
+          <div id="perspective" role="group" aria-label="Workspace mode"></div>
           <button id="prev" title="Back">
             <i data-lucide="arrow-left"></i></button
           ><button id="next" title="Forward">
@@ -60,6 +63,17 @@
             <i data-lucide="plus"></i>
           </button>
           <div class="spacer"></div>
+          <button id="dice" title="Roll dice" aria-label="Roll dice">
+            <i data-lucide="dices"></i>
+          </button>
+          <button
+            id="summon"
+            title="Call McGummer"
+            aria-label="Call McGummer"
+            aria-pressed="false"
+          >
+            <i data-lucide="glasses"></i>
+          </button>
           <button id="saved">Loading…</button>
         </div>
         <div id="sub">

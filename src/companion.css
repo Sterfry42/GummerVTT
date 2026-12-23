@@ -1,0 +1,135 @@
+#dorc {
+  position: fixed;
+  z-index: 12;
+  width: clamp(74px, 9vw, 108px);
+  height: auto;
+  aspect-ratio: 160/180;
+  padding: 0;
+  background: none;
+  border: none;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  filter: drop-shadow(0 3px 2px #0004);
+}
+#dorc[hidden],
+#dorc .squint,
+#dorc .gasp,
+#dorc:is(.nap, .loved) .look,
+#dorc.held .mouth {
+  display: none;
+}
+#dorc svg {
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+#dorc span:not(:empty) {
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #fff4d9;
+  color: #49271e;
+  font: bold 15px Georgia;
+  border-radius: 14px 14px 14px 3px;
+  padding: 6px 11px;
+  border: 2px solid #40251c;
+  white-space: nowrap;
+  pointer-events: none;
+}
+#dorc.loved span:not(:empty) {
+  color: #c53447;
+  font-size: 20px;
+}
+#dorc:is(.nap, .loved) .squint,
+#dorc.held .gasp {
+  display: inline;
+}
+#dorc :is(.left, .right, .torso, .noggin, .look, .whiskers, .sleeve) {
+  transform-box: fill-box;
+  transform-origin: 50% 10%;
+}
+#dorc .torso {
+  animation: dorcBob 2s ease-in-out infinite alternate;
+  transform-origin: bottom;
+}
+#dorc .look {
+  animation: dorcBlink 4s infinite;
+  transform-origin: center;
+}
+#dorc .noggin {
+  transform-origin: 50% 80%;
+}
+#dorc.walking .torso {
+  animation-duration: 0.15s;
+}
+#dorc:is(.walking, .held) .left,
+#dorc:is(.walking, .held) .right {
+  animation: dorcStep 0.45s linear infinite;
+}
+#dorc:is(.walking, .held) .right {
+  animation-delay: -0.225s;
+}
+#dorc.walking .whiskers,
+#dorc.loved .noggin {
+  animation: dorcRock 0.22s ease-in-out infinite alternate;
+}
+#dorc.held .sleeve {
+  transform: rotate(110deg);
+}
+#dorc.greeting .wave {
+  animation: dorcWave 0.24s infinite alternate;
+}
+#dorc.nap .noggin {
+  transform: rotate(12deg) translateY(6px);
+}
+@keyframes dorcBob {
+  to {
+    transform: translateY(-4px);
+  }
+}
+@keyframes dorcBlink {
+  0%,
+  46%,
+  50%,
+  100% {
+    transform: scaleY(1);
+  }
+  48% {
+    transform: scaleY(0.05);
+  }
+}
+@keyframes dorcStep {
+  0%,
+  100% {
+    transform: rotate(-22deg);
+  }
+  25% {
+    transform: translateY(-8px);
+  }
+  50% {
+    transform: rotate(22deg);
+  }
+}
+@keyframes dorcRock {
+  from {
+    transform: rotate(-6deg);
+  }
+  to {
+    transform: rotate(6deg);
+  }
+}
+@keyframes dorcWave {
+  from {
+    transform: rotate(124deg);
+  }
+  to {
+    transform: rotate(158deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #dorc * {
+    animation: none !important;
+  }
+}

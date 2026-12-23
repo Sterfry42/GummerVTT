@@ -1,0 +1,41 @@
+<svg viewBox="0 0 160 180" xmlns="http://www.w3.org/2000/svg" stroke="#37241e" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" fill="#a0b763">
+ <defs>
+  <g id="boot"><path fill="#e3b575" d="M47 134h29v26H46z"/><path fill="#784431" d="M46 153h29v19H36q-7-13 10-13Z"/><path d="M45 162l8 2m-3-6 7 2" stroke="#ffdda4" stroke-width="2.5"/></g>
+  <g id="arm"><path fill="#ad3729" d="M41 100Q19 105 17 133l20 3 14-25Z"/><path d="M18 130q-11 17 6 18 12 0 13-14Z"/><path fill="#e6a04b" d="M16 124l23 6-2 8-23-6Z"/><path fill="#a9aca6" d="M18 110Q24 89 46 99l-5 20Z"/><path stroke="#fff0c9" d="M26 107l6-4"/></g>
+  <g id="lens"><ellipse rx="21" ry="16" fill="#ffbd53"/><ellipse rx="14" ry="10" fill="#50bad0"/><path stroke="#f2fffb" d="M-7 0l5-5m2 8 6-6"/></g>
+  <g id="eye"><ellipse rx="12" ry="14" fill="#fff8db"/><g class="pupil" stroke="none"><ellipse rx="8" ry="11" fill="#382723"/><circle cx="-3" cy="-4" r="3.4" fill="white"/><circle cx="3" cy="5" r="1.6" fill="white"/></g></g>
+ </defs>
+ <g class="legs"><g class="left"><use href="#boot"/></g><g transform="translate(160) scale(-1 1)"><g class="right"><use href="#boot"/></g></g></g>
+ <g class="torso">
+ <path fill="#b53726" d="M44 95h72l7 49q-36 14-86 0Z"/>
+ <path fill="#673527" d="M37 130q43 10 86 0v12q-43 10-86 0Z"/><rect x="68" y="134" width="24" height="14" rx="4" fill="#f6bb50"/>
+ <g class="sleeve"><use href="#arm"/></g><g transform="translate(160) scale(-1 1)"><g class="sleeve wave"><use href="#arm"/></g></g>
+ <g class="noggin">
+ <path fill="#c74623" d="M25 79Q12 24 58 22Q83 6 113 23Q147 31 135 84Z"/>
+ <path d="M35 52Q16 58 6 46Q2 77 33 79M125 52Q144 58 154 46Q158 77 127 79"/>
+ <path d="M17 60l11 5m115-5-11 5" stroke="#64703b"/>
+ <circle cx="140" cy="76" r="5" fill="#ffbe55"/>
+ <path d="M29 59Q30 22 80 24Q131 22 131 59Q149 101 80 105Q11 101 29 59Z"/>
+ <g class="whiskers">
+ <path fill="#e55124" d="M28 73Q20 91 29 102l-4 7 15 1q-1 18 20 17 5 12 17 9l9 8q11-4 15-16 19 4 21-16l14-1-5-10q11-13 1-29Q117 94 80 87Q45 95 28 73Z"/>
+ <path fill="#fff1d3" d="M74 91q-11 14 3 27 9 8 6 21 20-18 7-32l-1-16Z" stroke-width="2.6"/>
+ <path d="M45 102l8 13m7-9 4 9m48-13-6 14" stroke="#a8311c"/>
+ <path fill="#ec5927" d="M31 90q-12 12 0 19-9 9 2 15l-2 9 12-3-2-8q9-9-1-15 7-12-9-17ZM129 90q12 12 0 19 9 9-2 15l2 9-12-3 2-8q-9-9 1-15-7-12 9-17Z"/>
+ <path stroke="#ffca55" stroke-width="6" d="M29 122l13-2m76 0 13 2"/>
+ </g>
+ <ellipse cx="80" cy="79" rx="40" ry="19" stroke="none"/>
+ <g class="look"><use href="#eye" x="58" y="62"/><use href="#eye" x="102" y="62"/></g>
+ <path class="squint" d="M47 65q10-14 21 0m24 0q10-14 21 0" fill="none" stroke-width="5"/>
+ <path class="brow" fill="#d94a26" d="M39 50q7-16 28-10l-1 7q-15-4-27 3Zm54-10q22-6 28 10-12-6-27-3Z"/>
+ <g fill="#f19570" stroke="none"><ellipse cx="40" cy="76" rx="10" ry="5"/><ellipse cx="120" cy="76" rx="10" ry="5"/></g>
+ <path fill="#da4824" d="M80 78Q65 71 44 91q13 7 36-4 22 11 36 4Q95 71 80 78Z"/>
+ <path fill="#c6c76c" d="M69 69Q57 83 80 84Q103 83 91 69"/>
+ <path stroke="#fff6b0" d="M74 73l5-1"/>
+ <path class="mouth" d="M69 91q11 6 22 0" fill="none"/>
+ <ellipse class="gasp" cx="80" cy="94" rx="5" ry="6" fill="#542824"/>
+ <path fill="#fff5dd" d="M55 95l3-12 10 13ZM105 95l-3-12-10 13Z"/>
+ <path d="M26 42L47 23H114L134 41" stroke-width="9" fill="none"/>
+ <path d="M26 42L47 23H114L134 41" stroke-width="3" stroke="#ffbe55" fill="none"/>
+ <use href="#lens" transform="translate(55 24) rotate(-11)"/><use href="#lens" transform="translate(105 22) rotate(8)"/>
+ </g></g>
+</svg>
