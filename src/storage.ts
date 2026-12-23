@@ -1,24 +1,366 @@
-import type { BoardData } from "./model";
-const database = new Promise<IDBDatabase>((resolve, reject) => {
-  const req = indexedDB.open("gummer", 1);
-  req.onupgradeneeded = () => req.result.createObjectStore("boards");
-  req.onsuccess = () => resolve(req.result);
-  req.onerror = () => reject(req.error);
-});
-export async function restore(): Promise<BoardData | undefined> {
-  const db = await database;
-  return new Promise((resolve, reject) => {
-    const req = db.transaction("boards").objectStore("boards").get("current");
+import { newBoard, parseBoard, type BoardData } from "./model.ts";
+import {
+  uid,
+  block,
+  template,
+  walk,
+  clonePages,
+  descendants,
+  type Doc,
+  type Page,
+  type View,
+} from "./packages/registry.ts";
+
+const stores = [
+  "pages",
+  "documents",
+  "boards",
+  "assets",
+  "references",
+  "settings",
+  "relations",
+  "definitions",
+] as const;
+type Store = (typeof stores)[number];
+type Write = [Store, string, unknown?];
+const request = <T>(req: IDBRequest<T>) =>
+  new Promise<T>((resolve, reject) => {
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
   });
+export const assets = new Map<string, string>();
+const reverse = new Map<string, string>();
+export function assetId(data: string) {
+  if (!data.startsWith("data:image/")) return data;
+  const existing = reverse.get(data);
+  if (existing) return existing;
+  const key = "asset:" + uid();
+  assets.set(key, data);
+  reverse.set(data, key);
+  return key;
 }
-export async function save(snapshot: BoardData) {
-  const db = await database;
-  return new Promise<void>((resolve, reject) => {
-    const tx = db.transaction("boards", "readwrite");
-    tx.objectStore("boards").put(snapshot, "current");
-    tx.oncomplete = () => resolve();
-    tx.onabort = () => reject(tx.error);
-  });
+function extract(b: BoardData) {
+  b.background = assetId(b.background);
+  for (const t of b.tokens) t.art = assetId(t.art);
+  return b;
+}
+export function portable(b: BoardData) {
+  const copy = structuredClone(b);
+  copy.background = assets.get(copy.background) ?? copy.background;
+  for (const t of copy.tokens) t.art = assets.get(t.art) ?? t.art;
+  return copy;
+}
+export type Layout = {
+  active: string;
+  tabs: string[];
+  closed: string[];
+  views: Record<string, View>;
+  collapsed: boolean;
+  light: boolean;
+};
+export class Workspace {
+  db!: IDBDatabase;
+  user = uid();
+  pages = new Map<string, Page>();
+  docs = new Map<string, Doc>();
+  boards = new Map<string, BoardData>();
+  layout: Layout = {
+    active: "",
+    tabs: [],
+    closed: [],
+    views: {},
+    collapsed: false,
+    light: false,
+  };
+  private dirty = new Set<string>();
+  private written = new Set<string>();
+  private pending: Write[] = [];
+  private revision = 0;
+  private writing = false;
+  failed = false;
+  status = (message: string) => {};
+  snapshot() {
+    return JSON.stringify({
+      version: 2,
+      pages: this.list,
+      documents: [...this.docs],
+      boards: [...this.boards],
+      assets: [...assets],
+      layout: this.layout,
+    });
+  }
+  get list() {
+    return Array.from(this.pages.values());
+  }
+  get active() {
+    return this.pages.get(this.layout.active)!;
+  }
+  async open() {
+    const req = indexedDB.open("gummer", 2);
+    req.onupgradeneeded = () => {
+      for (const store of stores)
+        if (!req.result.objectStoreNames.contains(store))
+          req.result.createObjectStore(store);
+    };
+    req.onblocked = () => this.status("Close older Gummer tabs");
+    this.db = await request(req);
+    this.db.onversionchange = () => this.db.close();
+    const tx = this.db.transaction([...stores]);
+    const read = (s: Store, k: string) => request(tx.objectStore(s).get(k));
+    const all = (s: Store) => request(tx.objectStore(s).getAll());
+    const [meta, layout, pages, docs, boards, images, legacy] =
+      await Promise.all([
+        read("settings", "workspace"),
+        read("settings", "layout"),
+        all("pages"),
+        all("documents"),
+        all("boards"),
+        all("assets"),
+        read("boards", "current"),
+      ]);
+    if (!meta) {
+      if (
+        pages.length ||
+        docs.length ||
+        boards.length > (legacy === undefined ? 0 : 1)
+      )
+        throw Error("Incomplete workspace");
+      const data =
+        legacy === undefined
+          ? newBoard(true)
+          : parseBoard(JSON.stringify(legacy));
+      if (data.id === "current") throw Error("Reserved board ID");
+      this.seed(data, legacy === undefined);
+      await this.flush();
+      if (this.failed) throw Error("Could not migrate workspace");
+      return;
+    }
+    this.revision = meta.revision;
+    this.user = meta.user;
+    for (const p of pages) this.pages.set(p.id, p);
+    for (const d of docs) this.docs.set(d.id, d.doc);
+    for (const b of boards) if (b?.data?.id) this.boards.set(b.data.id, b.data);
+    for (const a of images) {
+      assets.set(a.id, a.data);
+      reverse.set(a.data, a.id);
+      this.written.add(a.id);
+    }
+    this.layout = layout;
+    if (
+      !this.active ||
+      pages.some(
+        (p) =>
+          !this.docs.has(p.id) || (p.boardId && !this.boards.has(p.boardId)),
+      )
+    )
+      throw Error("Missing records");
+  }
+  private seed(board: BoardData, sample: boolean) {
+    const root = this.create(
+      "core.campaign",
+      sample ? "The Emberwilds" : "My campaign",
+      null,
+    );
+    const scene = this.create("table.scene", board.name, root.id, board);
+    if (sample) {
+      const notes = this.create(
+        "core.session",
+        "Session 01 · The Crossing",
+        root.id,
+      );
+      const party = this.create("core.page", "Party journal", root.id);
+      const smith = this.create("core.page", "McGummer", party.id);
+      const doc = this.docs.get(scene.id)!;
+      doc.content!.pop();
+      doc.content!.unshift(
+        block(
+          "paragraph",
+          "An old stone bridge spans the river. Beyond it, a lone wolf guards the road into the Emberwilds.",
+        ),
+      );
+      doc.content!.push(
+        block("heading", "Scene notes", { level: 2 }),
+        block(
+          "taskList",
+          "",
+          {},
+          [
+            "Find the tracks beneath the eastern arch",
+            "Decide who crosses first",
+          ].map((t) =>
+            block("taskItem", "", { checked: false }, [block("paragraph", t)]),
+          ),
+        ),
+        block("paragraph"),
+      );
+      this.docs.set(smith.id, {
+        type: "doc",
+        content: [
+          block(
+            "paragraph",
+            "A craftsman who swore off weapons fifty years ago. He has since given the wording of that vow considerable thought.",
+          ),
+        ],
+      });
+      board.tokens[1].target = { objectId: smith.id };
+      this.layout.tabs = [scene.id, notes.id];
+    } else {
+      this.layout.tabs = [scene.id];
+      this.layout.views[scene.id] = "board";
+    }
+    this.layout.active = scene.id;
+    this.layout.views[scene.id] ??= "document";
+    this.commit();
+  }
+  create(
+    typeId: string,
+    title: string,
+    parentId: string | null,
+    board?: BoardData,
+  ) {
+    const now = Date.now();
+    const p: Page = {
+      id: uid(),
+      title,
+      typeId,
+      parentId,
+      properties: {},
+      revision: 0,
+      createdBy: this.user,
+      updatedBy: this.user,
+      createdAt: now,
+      updatedAt: now,
+    };
+    if (typeId === "table.scene") {
+      const b = extract(board ?? newBoard());
+      b.name = title;
+      p.boardId = b.id;
+      this.setBoard(b);
+    }
+    this.pages.set(p.id, p);
+    this.docs.set(p.id, template(p));
+    this.dirty.add(p.id);
+    return p;
+  }
+  setBoard(b: BoardData) {
+    const data = extract(b);
+    this.boards.set(b.id, data);
+    this.pending.push([
+      "boards",
+      b.id,
+      { data, updatedBy: this.user, updatedAt: Date.now() },
+    ]);
+  }
+  duplicate(root: Page) {
+    const copies = clonePages(descendants(this.list, root.id), this.docs);
+    for (const { original, page, doc, remap } of copies) {
+      if (page.id === remap(root.id))
+        page.title = page.title.slice(0, 55) + " copy";
+      page.createdBy = this.user;
+      page.createdAt = Date.now();
+      page.revision = 0;
+      if (original.boardId) {
+        const b = structuredClone(this.boards.get(original.boardId)!);
+        b.id = page.boardId!;
+        b.name = page.title;
+        for (const t of b.tokens) {
+          t.id = uid();
+          if (t.target) {
+            t.target.objectId = remap(t.target.objectId);
+            if (t.target.blockId) t.target.blockId = remap(t.target.blockId);
+          }
+        }
+        this.setBoard(b);
+      }
+      this.pages.set(page.id, page);
+      this.docs.set(page.id, doc);
+      this.dirty.add(page.id);
+    }
+    return copies.find((c) => c.original === root)!.page;
+  }
+  remove(page: Page) {
+    for (const p of descendants(this.list, page.id)) {
+      this.pages.delete(p.id);
+      this.docs.delete(p.id);
+      this.dirty.delete(p.id);
+      this.pending.push(
+        ["pages", p.id],
+        ["documents", p.id],
+        ["references", p.id],
+      );
+      if (p.boardId) {
+        this.boards.delete(p.boardId);
+        this.pending.push(["boards", p.boardId]);
+      }
+    }
+  }
+  commit(page?: Page) {
+    if (page) this.dirty.add(page.id);
+    for (const id of this.dirty) {
+      const p = this.pages.get(id)!,
+        doc = this.docs.get(id)!;
+      p.revision++;
+      p.updatedAt = Date.now();
+      p.updatedBy = this.user;
+      const links: unknown[] = [];
+      walk(doc, (node) => {
+        if (node.attrs?.objectId || node.attrs?.boardId)
+          links.push({ ...node.attrs });
+      });
+      this.pending.push(
+        ["pages", id, structuredClone(p)],
+        ["documents", id, { id, doc: structuredClone(doc) }],
+        ["references", id, links],
+      );
+    }
+    this.dirty.clear();
+    this.pending.push(["settings", "layout", structuredClone(this.layout)]);
+    this.status("Saving…");
+    queueMicrotask(() => void this.flush());
+  }
+  get unsaved() {
+    return this.writing || this.pending.length > 0;
+  }
+  // A single transaction publishes references, assets, records and the revision together.
+  async flush() {
+    if (this.writing || !this.pending.length || this.failed) return;
+    this.writing = true;
+    const batch = this.pending.splice(0);
+    const fresh = [...assets].filter(([id]) => !this.written.has(id));
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const tx = this.db.transaction([...stores], "readwrite");
+        tx.oncomplete = () => resolve();
+        tx.onabort = () => reject(tx.error);
+        const settings = tx.objectStore("settings"),
+          check = settings.get("workspace");
+        check.onsuccess = () => {
+          if ((check.result?.revision ?? 0) !== this.revision) {
+            tx.abort();
+            return;
+          }
+          for (const [id, data] of fresh)
+            tx.objectStore("assets").put({ id, data }, id);
+          for (const [store, key, val] of batch) {
+            if (val === undefined) tx.objectStore(store).delete(key);
+            else tx.objectStore(store).put(val, key);
+          }
+          settings.put(
+            { user: this.user, revision: this.revision + 1 },
+            "workspace",
+          );
+        };
+      });
+      this.revision++;
+      for (const [id] of fresh) this.written.add(id);
+      if (!this.pending.length) this.status("Saved locally");
+    } catch {
+      this.failed = true;
+      this.pending.unshift(...batch);
+      this.status("Save stopped · retry");
+    } finally {
+      this.writing = false;
+    }
+    if (!this.failed) await this.flush();
+  }
 }

@@ -1,0 +1,167 @@
+import { type JSONContent } from "@tiptap/core";
+export type Ref = { objectId: string; blockId?: string };
+export type Fields = Record<string, unknown>;
+export interface Identity {
+  id: string;
+  title: string;
+  typeId: string;
+  properties: Fields;
+  semanticKey?: string;
+}
+export interface Page extends Identity {
+  parentId: string | null;
+  boardId?: string;
+  createdBy: string;
+  updatedBy: string;
+  createdAt: number;
+  updatedAt: number;
+  revision: number;
+}
+export type Doc = JSONContent;
+export type View = "document" | "board";
+export type PageType = {
+  label: string;
+  icon: string;
+  defaultView: View;
+  expected: string[];
+  suggested: string[];
+};
+interface Package {
+  id: string;
+  version: string;
+  types: Record<string, PageType>;
+  blocks: string[];
+  views: View[];
+  tokenProperties?: string[];
+}
+export const types = new Map<string, PageType>();
+export const packages = new Map<string, Package>();
+export function register(pkg: Package) {
+  if (packages.has(pkg.id)) throw Error("Duplicate package");
+  for (const [key, type] of Object.entries(pkg.types)) {
+    if (types.has(key)) throw Error("Duplicate type");
+    types.set(key, type);
+  }
+  packages.set(pkg.id, pkg);
+}
+function note(label: string, icon: string, suggested: string[] = []): PageType {
+  return { label, icon, defaultView: "document", expected: [], suggested };
+}
+register({
+  id: "gummer.standard",
+  version: "1",
+  views: ["document"],
+  types: {
+    "core.page": note("Page", "file-text"),
+    "core.campaign": note("Campaign", "book-open"),
+    "core.session": note("Session", "notebook-pen", [
+      "Recap",
+      "Strong start",
+      "Secrets and clues",
+    ]),
+  },
+  blocks: [
+    "paragraph",
+    "heading",
+    "bulletList",
+    "orderedList",
+    "listItem",
+    "horizontalRule",
+    "blockquote",
+    "codeBlock",
+    "taskList",
+    "taskItem",
+    "table",
+    "tableRow",
+    "tableCell",
+    "tableHeader",
+    "details",
+    "detailsContent",
+    "detailsSummary",
+    "callout",
+    "image",
+    "pageLink",
+    "unknownBlock",
+  ],
+});
+register({
+  id: "gummer.tabletop",
+  version: "1",
+  views: ["board"],
+  types: {
+    "table.scene": {
+      ...note("Scene", "map"),
+      defaultView: "board",
+      expected: ["board"],
+    },
+  },
+  blocks: ["board"],
+  tokenProperties: ["status"],
+});
+export const uid = () => crypto.randomUUID();
+export const definition = (page: Page) =>
+  types.get(page.typeId) ?? types.get("core.page")!;
+export function block(
+  type: string,
+  text = "",
+  attrs: Fields = {},
+  children?: Doc[],
+): Doc {
+  return {
+    type,
+    attrs: { id: uid(), title: type, ...attrs },
+    content: children ?? (text ? [{ type: "text", text }] : []),
+  };
+}
+export function template(page: Page): Doc {
+  const content: Doc[] = [];
+  if (page.boardId)
+    content.push(
+      block("board", "", { boardId: page.boardId, title: page.title }),
+    );
+  for (const title of definition(page).suggested)
+    content.push(block("heading", title, { level: 2 }), block("paragraph"));
+  content.push(block("paragraph"));
+  return { type: "doc", content };
+}
+export function walk(doc: Doc, fn: (node: Doc) => void) {
+  fn(doc);
+  for (const node of doc.content ?? []) walk(node, fn);
+}
+export function descendants(pages: Page[], root: string): Page[] {
+  const found = new Set([root]);
+  for (const id of found)
+    for (const page of pages) if (page.parentId === id) found.add(page.id);
+  return pages.filter((p) => found.has(p.id));
+}
+// Copy owned IDs together, but leave targets outside the copied subtree alone.
+export function clonePages(pages: Page[], docs: Map<string, Doc>) {
+  const keys = new Map<string, string>();
+  for (const page of pages) {
+    keys.set(page.id, uid());
+    if (page.boardId) keys.set(page.boardId, uid());
+    walk(docs.get(page.id)!, (n) => {
+      if (n.attrs?.id) keys.set(n.attrs.id, uid());
+    });
+  }
+  const remap = (key: string) => keys.get(key) ?? key;
+  return pages.map((page) => {
+    const doc = structuredClone(docs.get(page.id)!);
+    walk(doc, (n) => {
+      if (n.attrs)
+        for (const key of ["id", "boardId", "objectId", "blockId"])
+          if (n.attrs[key]) n.attrs[key] = remap(n.attrs[key]);
+    });
+    return {
+      original: page,
+      page: {
+        ...structuredClone(page),
+        id: remap(page.id),
+        parentId: page.parentId && remap(page.parentId),
+        boardId: page.boardId && remap(page.boardId),
+      },
+      doc,
+      remap,
+    };
+  });
+}

@@ -9,6 +9,8 @@ export const colors = [
 export const portraits = ["ranger", "smith", "mage", "wolf"];
 export type Point = { x: number; y: number };
 export interface Token extends Point {
+  target?: import("./packages/registry.ts").Ref;
+  properties?: Record<string, unknown>;
   id: string;
   name: string;
   size: number;
@@ -81,7 +83,11 @@ export class Board {
   }
   add(p: Point, source?: Token) {
     const token: Token = source
-      ? { ...source, id: id(), name: source.name.slice(0, 55) + " copy" }
+      ? {
+          ...structuredClone(source),
+          id: id(),
+          name: source.name.slice(0, 55) + " copy",
+        }
       : {
           ...p,
           id: id(),

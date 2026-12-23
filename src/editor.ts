@@ -1,0 +1,573 @@
+import {
+  Editor,
+  type AnyExtension,
+  Extension,
+  Node as TipNode,
+  type JSONContent,
+} from "@tiptap/core";
+import StarterKit from "@tiptap/starter-kit";
+import { TableKit } from "@tiptap/extension-table";
+import TaskList from "@tiptap/extension-task-list";
+import TaskItem from "@tiptap/extension-task-item";
+import {
+  Details,
+  DetailsContent,
+  DetailsSummary,
+} from "@tiptap/extension-details";
+import Image from "@tiptap/extension-image";
+import Placeholder from "@tiptap/extension-placeholder";
+import UniqueID from "@tiptap/extension-unique-id";
+import { assetId, assets, type Workspace } from "./storage";
+import {
+  block,
+  packages,
+  uid,
+  walk,
+  type Page,
+  type Doc,
+} from "./packages/registry";
+import { mountBoard, pick, formats, readImage, notify } from "./tabletop";
+
+// Extension factories run per editor so interactive blocks can capture their workspace.
+const factories = new Map<string, () => AnyExtension[]>();
+export function registerEditorExtensions(
+  packageId: string,
+  factory: () => AnyExtension[],
+) {
+  if (!packages.has(packageId))
+    throw Error("Register the package manifest first");
+  factories.set(packageId, factory);
+}
+const known = () => [...packages.values()].flatMap((p) => p.blocks);
+const meta = Extension.create({
+  name: "metadata",
+  addGlobalAttributes() {
+    return [
+      {
+        types: known(),
+        attributes: {
+          title: { default: null, rendered: false },
+          semanticKey: { default: null, rendered: false },
+        },
+      },
+    ];
+  },
+});
+const callout = TipNode.create({
+  name: "callout",
+  group: "block",
+  content: "block+",
+  parseHTML: () => [{ tag: "div[data-callout]" }],
+  renderHTML: () => ["div", { "data-callout": "true" }, 0],
+});
+const picture = Image.extend({
+  addNodeView() {
+    return ({ node }) => {
+      const dom = document.createElement("img");
+      dom.src = assets.get(node.attrs.src) ?? "";
+      dom.alt = node.attrs.alt ?? "Uploaded image";
+      return { dom };
+    };
+  },
+});
+const unknown = TipNode.create({
+  name: "unknownBlock",
+  group: "block",
+  atom: true,
+  addAttributes: () => ({ original: { default: null, rendered: false } }),
+  renderHTML: () => [
+    "div",
+    { class: "unavailable" },
+    "Unavailable block · original data retained",
+  ],
+});
+function decode(doc: Doc) {
+  const copy = structuredClone(doc);
+  walk(copy, (n) => {
+    if (
+      n.type &&
+      !["doc", "text", "hardBreak"].includes(n.type) &&
+      !known().includes(n.type)
+    ) {
+      const original = { ...n };
+      delete n.content;
+      n.type = "unknownBlock";
+      n.attrs = { id: original.attrs?.id ?? uid(), original };
+    }
+  });
+  return copy;
+}
+function encode(doc: Doc) {
+  walk(doc, (n) => {
+    if (n.type === "unknownBlock" && n.attrs?.original)
+      Object.assign(n, n.attrs.original);
+    else if (n.attrs && n.type && !n.attrs.title) n.attrs.title = n.type;
+  });
+  return doc;
+}
+type Choice = { name: string; icon: string; run: () => void };
+function floating(kind: string) {
+  const el = document.createElement("div");
+  el.className = kind;
+  el.hidden = true;
+  document.body.append(el);
+  return el;
+}
+function place(el: HTMLElement, x: number, y: number) {
+  el.hidden = false;
+  el.style.left =
+    Math.max(6, Math.min(innerWidth - el.offsetWidth - 8, x)) + "px";
+  el.style.top =
+    Math.max(6, Math.min(innerHeight - el.offsetHeight - 8, y)) + "px";
+}
+export function editDocument(
+  root: HTMLElement,
+  ws: Workspace,
+  page: Page,
+  open: (p: Page) => void,
+  showBoard: (p: Page) => void,
+) {
+  const menu = floating("slash"),
+    bar = floating("bubble"),
+    handle = floating("grip");
+  const embedded = TipNode.create({
+    name: "board",
+    atom: true,
+    group: "block",
+    selectable: true,
+    addAttributes: () => ({ boardId: { default: "" } }),
+    renderHTML: ({ node }) => [
+      "div",
+      { "data-board": node.attrs.boardId },
+      "Board",
+    ],
+    parseHTML: () => [
+      {
+        tag: "div[data-board]",
+        getAttrs: (el) => ({ boardId: el.getAttribute("data-board") }),
+      },
+    ],
+    addNodeView() {
+      return ({ node }) => {
+        const host = document.createElement("div");
+        host.className = "embed";
+        host.contentEditable = "false";
+        const owner = ws.list.find((p) => p.boardId === node.attrs.boardId);
+        if (!owner) {
+          host.textContent = "Board unavailable";
+          return { dom: host };
+        }
+        const expand = document.createElement("button");
+        expand.className = "expand";
+        expand.textContent = "Open board ↗";
+        expand.onclick = () => showBoard(owner);
+        host.append(expand);
+        let dispose: (() => void) | undefined;
+        const frame = requestAnimationFrame(() => {
+          if (host.isConnected)
+            dispose = mountBoard(host, ws, owner, open, true);
+        });
+        return {
+          dom: host,
+          stopEvent: () => true,
+          ignoreMutation: () => true,
+          destroy() {
+            cancelAnimationFrame(frame);
+            dispose?.();
+          },
+        };
+      };
+    },
+  });
+  const link = TipNode.create({
+    name: "pageLink",
+    group: "inline",
+    inline: true,
+    atom: true,
+    addAttributes: () => ({
+      objectId: { default: "" },
+      blockId: { default: null },
+    }),
+    renderHTML: ({ node }) => [
+      "span",
+      { "data-page": node.attrs.objectId },
+      ws.pages.get(node.attrs.objectId)?.title ?? "Missing page",
+    ],
+    parseHTML: () => [
+      {
+        tag: "span[data-page]",
+        getAttrs: (el) => ({ objectId: el.getAttribute("data-page") }),
+      },
+    ],
+    addNodeView() {
+      return ({ node }) => {
+        const dom = document.createElement("button");
+        dom.className = "mention";
+        const p = ws.pages.get(node.attrs.objectId);
+        dom.textContent = p ? "↗ " + p.title : "Missing page";
+        dom.onclick = () => {
+          if (p) open(p);
+        };
+        return { dom, stopEvent: () => true };
+      };
+    },
+  });
+  let choices: Choice[] = [],
+    cursor = 0,
+    start = 0,
+    rangeEnd = 0;
+  let ed: Editor;
+  function close() {
+    menu.hidden = true;
+    bar.hidden = true;
+  }
+  function insertImage(file: File) {
+    readImage(file)
+      .then((data) => {
+        if (!ed.isDestroyed)
+          ed.chain()
+            .focus()
+            .setImage({ src: assetId(data), alt: file.name })
+            .run();
+      })
+      .catch(() => notify("Unable to read image"));
+  }
+  function select(i: number) {
+    const choice = choices[i];
+    if (!choice) return;
+    close();
+    ed.chain().focus().deleteRange({ from: start, to: rangeEnd }).run();
+    choice.run();
+    close();
+  }
+  const commands = (): Choice[] => {
+    const chain = () => ed.chain().focus();
+    const list: Choice[] = [];
+    const add = (icon: string, name: string, run: () => void) =>
+      list.push({ icon, name, run });
+    for (const level of [1, 2, 3] as const)
+      add("H" + level, "Heading " + level, () =>
+        chain().setHeading({ level }).run(),
+      );
+    add("☑", "Checklist", () => chain().toggleTaskList().run());
+    add("•", "Bullet list", () => chain().toggleBulletList().run());
+    add("1.", "Numbered list", () => chain().toggleOrderedList().run());
+    add("“", "Quote", () => chain().toggleBlockquote().run());
+    add("!", "Callout", () => chain().toggleWrap("callout").run());
+    add("▸", "Toggle section", () => chain().setDetails().run());
+    add("—", "Divider", () => chain().setHorizontalRule().run());
+    add("{}", "Code block", () => chain().toggleCodeBlock().run());
+    add("▦", "Table", () =>
+      chain().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run(),
+    );
+    add("▧", "Image", () => pick(formats, async (f) => insertImage(f)));
+    add("↗", "Page link", () => {
+      chain().insertContent("@").run();
+      queueMicrotask(popup);
+    });
+    add("▤", "Board", () => {
+      const p = page.boardId
+        ? page
+        : ws.create("table.scene", "New scene", page.id);
+      ws.commit();
+      chain()
+        .insertContent(block("board", "", { boardId: p.boardId }))
+        .run();
+      window.dispatchEvent(new Event("page-tree"));
+    });
+    for (const p of ws.list)
+      if (p.boardId)
+        add("↗", "Embed " + p.title, () =>
+          chain()
+            .insertContent(block("board", "", { boardId: p.boardId }))
+            .run(),
+        );
+    return list;
+  };
+  function popup() {
+    if (!ed || ed.isDestroyed || !ed.isFocused) return;
+    const { empty, $from, from } = ed.state.selection;
+    close();
+    if (!empty) {
+      const rect = window.getSelection()?.rangeCount
+        ? window.getSelection()!.getRangeAt(0).getBoundingClientRect()
+        : null;
+      if (rect?.width) place(bar, rect.left, rect.top - 49);
+      return;
+    }
+    if (!$from.parent.isTextblock || $from.parent.type.name === "codeBlock")
+      return;
+    const match = $from.parent
+      .textBetween(0, $from.parentOffset, undefined, " ")
+      .match(/(?:^|\s)([/@][^/@]{0,55})$/);
+    if (!match) return;
+    const part = match[1],
+      q = part.slice(1).toLowerCase();
+    start = from - part.length;
+    rangeEnd = from;
+    const items =
+      part[0] === "/"
+        ? commands()
+        : ws.list.map((p) => ({
+            name: p.title,
+            icon: "↗",
+            run: () =>
+              ed
+                .chain()
+                .focus()
+                .insertContent([
+                  { type: "pageLink", attrs: { objectId: p.id } },
+                  { type: "text", text: " " },
+                ])
+                .run(),
+          }));
+    choices = items.filter((c) => c.name.toLowerCase().includes(q));
+    cursor = 0;
+    if (!choices.length) return;
+    menu.replaceChildren();
+    choices.forEach((item, i) => {
+      const b = document.createElement("button");
+      const icon = document.createElement("b");
+      icon.textContent = item.icon;
+      b.append(icon, item.name);
+      b.onmousedown = (e) => e.preventDefault();
+      b.onclick = () => select(i);
+      menu.append(b);
+    });
+    menu.children[0].className = "current";
+    const at = ed.view.coordsAtPos(from);
+    place(menu, at.left, at.bottom + 6);
+    menu.scrollTop = 0;
+  }
+  ed = new Editor({
+    element: root,
+    content: decode(ws.docs.get(page.id)!),
+    enableContentCheck: true,
+    extensions: [
+      StarterKit.configure({ link: { openOnClick: false } }),
+      TableKit,
+      TaskList,
+      TaskItem.configure({ nested: true }),
+      Details.configure({
+        persist: true,
+        HTMLAttributes: { class: "details" },
+      }),
+      DetailsSummary,
+      DetailsContent,
+      picture,
+      callout,
+      link,
+      embedded,
+      unknown,
+      meta,
+      ...[...factories.values()].flatMap((create) => create()),
+      UniqueID.configure({ types: known() }),
+      Placeholder.configure({
+        placeholder: "Write something, or type / for blocks…",
+      }),
+    ],
+    editorProps: {
+      attributes: { class: "prose", "aria-label": "Page content" },
+      handleKeyDown(_, e) {
+        if (menu.hidden) return false;
+        if (e.key === "Escape") {
+          close();
+          return true;
+        }
+        if (e.key === "Enter") {
+          select(cursor);
+          return true;
+        }
+        if (["ArrowDown", "ArrowUp"].includes(e.key)) {
+          menu.children[cursor].className = "";
+          cursor =
+            (cursor + (e.key === "ArrowDown" ? 1 : -1) + choices.length) %
+            choices.length;
+          const el = menu.children[cursor];
+          el.className = "current";
+          el.scrollIntoView({ block: "nearest" });
+          return true;
+        }
+        return false;
+      },
+      handlePaste(_, e) {
+        const f = e.clipboardData?.files[0];
+        if (f) {
+          insertImage(f);
+          return true;
+        }
+        return false;
+      },
+      handleDrop(_, e) {
+        const f = e.dataTransfer?.files[0];
+        if (f) {
+          insertImage(f);
+          return true;
+        }
+        return false;
+      },
+    },
+    onUpdate: ({ editor }) => {
+      ws.docs.set(page.id, encode(editor.getJSON()));
+      ws.commit(page);
+      popup();
+    },
+    onSelectionUpdate: popup,
+    onBlur: close,
+    onContentError: () => {
+      throw Error("Unsupported document schema");
+    },
+  });
+  function action(
+    parent: HTMLElement,
+    label: string,
+    title: string,
+    run: () => void,
+  ) {
+    const b = document.createElement("button");
+    b.textContent = label;
+    b.title = title;
+    b.onmousedown = (e) => e.preventDefault();
+    b.onclick = run;
+    parent.append(b);
+  }
+  const tools = document.createElement("div");
+  tools.className = "format";
+  root.before(tools);
+  const chain = () => ed.chain().focus();
+  for (const parent of [bar, tools]) {
+    action(parent, "B", "Bold", () => chain().toggleBold().run());
+    action(parent, "I", "Italic", () => chain().toggleItalic().run());
+    action(parent, "U", "Underline", () => chain().toggleUnderline().run());
+    action(parent, "S", "Strikethrough", () => chain().toggleStrike().run());
+    action(parent, "<>", "Inline code", () => chain().toggleCode().run());
+    action(parent, "↗", "Link", () => {
+      const href = prompt(
+        "Enter URL or clear to remove",
+        ed.getAttributes("link").href ?? "https://",
+      );
+      if (href !== null)
+        href
+          ? chain().extendMarkRange("link").setLink({ href }).run()
+          : chain().unsetLink().run();
+    });
+  }
+  action(tools, "H₂", "Heading", () =>
+    chain().toggleHeading({ level: 2 }).run(),
+  );
+  action(tools, "☑", "Checklist", () => chain().toggleTaskList().run());
+  action(tools, "• ≡", "Bullets", () => chain().toggleBulletList().run());
+  action(tools, "＋", "Insert block", () => {
+    chain()
+      .insertContent(ed.state.selection.$from.parentOffset ? " /" : "/")
+      .run();
+    popup();
+  });
+  action(tools, "↶", "Undo text", () => chain().undo().run());
+  action(tools, "↷", "Redo text", () => chain().redo().run());
+  const tableTools = document.createElement("div");
+  tableTools.className = "tableTools";
+  tableTools.hidden = true;
+  tools.append(tableTools);
+  action(tableTools, "+ Row", "Add row", () => chain().addRowAfter().run());
+  action(tableTools, "+ Col", "Add column", () =>
+    chain().addColumnAfter().run(),
+  );
+  action(tableTools, "− Row", "Delete row", () => chain().deleteRow().run());
+  action(tableTools, "− Col", "Delete column", () =>
+    chain().deleteColumn().run(),
+  );
+  action(tableTools, "× Table", "Delete table", () =>
+    chain().deleteTable().run(),
+  );
+  ed.on("selectionUpdate", () => {
+    tableTools.hidden = !ed.isActive("table");
+  });
+  // Drag only top-level siblings. One transaction preserves IDs and undo.
+  let index = -1,
+    dragging = false;
+  handle.textContent = "⠿";
+  handle.title = "Drag block";
+  handle.style.touchAction = "none";
+  const dom = ed.view.dom;
+  // Opening a link takes a deliberate modifier click while editing.
+  dom.addEventListener("click", (e) => {
+    const target = (e.target as HTMLElement).closest("a");
+    if (!target) return;
+    e.preventDefault();
+    if ((e.ctrlKey || e.metaKey) && /^https?:/.test(target.protocol))
+      window.open(target.href, "_blank", "noopener,noreferrer");
+  });
+  const at = (y: number) =>
+    [...dom.children].findIndex((el) => el.getBoundingClientRect().bottom >= y);
+  root.onmousemove = (e) => {
+    if (dragging) return;
+    index = at(e.clientY);
+    const el = dom.children[index];
+    if (!el) {
+      handle.hidden = true;
+      return;
+    }
+    const rect = el.getBoundingClientRect();
+    place(handle, dom.getBoundingClientRect().left - 29, rect.top);
+  };
+  const clearDrop = () => {
+    for (const el of dom.children) el.classList.remove("dropBefore");
+  };
+  handle.onpointerdown = (e) => {
+    if (e.button !== 0 || index < 0) return;
+    e.preventDefault();
+    dragging = true;
+    handle.setPointerCapture(e.pointerId);
+  };
+  handle.onpointermove = (e) => {
+    if (!dragging) return;
+    clearDrop();
+    dom.children[at(e.clientY)]?.classList.add("dropBefore");
+  };
+  handle.onlostpointercapture = () => {
+    dragging = false;
+    handle.hidden = true;
+    clearDrop();
+  };
+  handle.onpointerup = (e) => {
+    if (!dragging) return;
+    const rect = root.getBoundingClientRect();
+    if (
+      e.clientX < rect.left - 30 ||
+      e.clientX > rect.right ||
+      e.clientY < rect.top ||
+      e.clientY > rect.bottom + 25
+    )
+      return;
+    const next = at(e.clientY);
+    const { doc, tr } = ed.state;
+    const src = doc.maybeChild(index);
+    if (!src) return;
+    let a = 0,
+      b = 0;
+    doc.forEach((_, pos, i) => {
+      if (i === index) a = pos;
+      if (i === next) b = pos;
+    });
+    if (next < 0) b = doc.content.size;
+    if (b !== a && b !== a + src.nodeSize)
+      ed.view.dispatch(
+        tr
+          .delete(a, a + src.nodeSize)
+          .insert(b > a ? b - src.nodeSize : b, src),
+      );
+  };
+
+  const hide = () => {
+    handle.hidden = true;
+    close();
+  };
+  const pane = document.getElementById("content")!;
+  pane.addEventListener("scroll", hide);
+  return () => {
+    pane.removeEventListener("scroll", hide);
+    ed.destroy();
+    for (const el of [bar, menu, handle]) el.remove();
+  };
+}

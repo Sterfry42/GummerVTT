@@ -1,3 +1,4 @@
+import { assets as storedAssets } from "./storage";
 import Phaser from "phaser";
 import type { Board, Point, Token } from "./model";
 import bridge from "./assets/bridge.webp";
@@ -7,7 +8,7 @@ import mage from "./assets/p2.webp";
 import wolf from "./assets/p3.webp";
 const assets: Record<string, string> = { bridge, ranger, smith, mage, wolf };
 export const url = (key: string) =>
-  Object.hasOwn(assets, key) ? assets[key] : key;
+  Object.hasOwn(assets, key) ? assets[key] : (storedAssets.get(key) ?? key);
 export type Tool = "select" | "hand" | "measure";
 
 export class Table extends Phaser.Scene {
@@ -34,6 +35,7 @@ export class Table extends Phaser.Scene {
     id: number;
   };
   private touch = new Map<number, Point>();
+  ready = () => {};
   create() {
     this.surface = this.textures.createCanvas(
       "table",
@@ -146,6 +148,7 @@ export class Table extends Phaser.Scene {
       if (t && this.tool === "select") this.edit(t);
     };
     this.fit();
+    this.ready();
   }
   cancel() {
     const d = this.drag;
@@ -306,7 +309,14 @@ export class Table extends Phaser.Scene {
       }
       c.restore();
       if (z * g.step * t.size > 40 || t.id === this.selected)
-        this.label(c, t.name, t.x, t.y + r + 14 / z);
+        this.label(
+          c,
+          t.properties?.status
+            ? t.name + " · " + String(t.properties.status)
+            : t.name,
+          t.x,
+          t.y + r + 14 / z,
+        );
     }
     if (this.measurement) {
       const [a, b] = this.measurement;

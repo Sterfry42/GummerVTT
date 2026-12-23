@@ -1,6 +1,6 @@
 # Gummer VTT
 
-A single-browser, local-first tabletop. Start on Emberfall Crossing or choose **New blank board** from the board title menu. No account or server required.
+A single-browser, local-first tabletop. Start on Emberfall Crossing or choose **New blank board** from the board title menu in Board view. No account or server required.
 
 ## Run
 
@@ -30,15 +30,30 @@ Use the image tool to load a PNG, JPEG or WebP map. Grid settings control square
 | Undo, redo | Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z |
 | Recenter | F |
 
-IndexedDB autosaves one current board per browser origin. Export a .gum file before changing boards, switching devices or clearing browser storage. Local file storage differs by browser. The board menu imports saves. Version 1 stores JSON with uploaded images inline and built-in art by key. The last 50 changes can be undone until reload.
+IndexedDB autosaves multiple scene pages per browser origin. Export a .gum file to take an individual board to another device. Local file storage differs by browser. The board menu imports saves. Version 1 stores JSON with uploaded images inline and built-in art by key. The last 50 board changes can be undone until reload.
 
 ## Structure
 
 - src/model.ts owns versioned data, identity, placement and import validation. Positions are token centers in world pixels. The model can run without a DOM.
 - src/view.ts renders the active Board in a Phaser scene. Camera, selection, active gestures and the decoded image cache are local to the view.
-- src/main.ts coordinates UI actions, snapshots and history. src/storage.ts handles IndexedDB.
-- A future scene page can reference the board ID and use its token collection for a linked table. Optional character references should remain distinct from token IDs so two appearances can share a character. No page editor, multiplayer, roles, walls or rules engine yet.
+
+
 
 ## Assets
 
 Sample environment and portraits generated for Gummer. UI uses Lucide and Manrope. See THIRD-PARTY.txt for dependency notices.
+
+## Phase 2 workspace
+
+Open the sample scene in Document to edit notes and move tokens inline. Board opens the same scene with all tabletop controls. Use the sidebar plus to create a campaign, session, note or scene. The ellipsis menu moves, duplicates or deletes a subtree. Ctrl/Cmd+K searches titles. The workspace stores tabs, view choice and appearance locally.
+
+Type / at the start of a line for blocks or @ to insert a page link. Select text for formatting. Drag the grip beside a top-level block to reorder. Use /board to embed the scene board or create a new child scene from a note, or /embed to reference an existing board. Ctrl/Cmd-click opens web links.
+
+**Persistence.** Use one editing window per origin. The first launch upgrades the old IndexedDB store without removing the v1 current record. The new database stores pages, structured Tiptap documents, board records, derived links, assets and local layout separately. Failed reads never initialize the sample. A stale writer stops instead of overwriting a newer workspace. Save options provide a raw recovery JSON download for manual recovery. The app has no recovery JSON importer yet.
+
+**Scope.** The .gum export in Board view contains that board and its images only. It does not include notes or linked pages. Keep the same browser and origin for the notebook. Asset references are stored independently and loaded into memory at startup. This release has local editing only. The two built-in package manifests in src/packages/registry.ts define the initial types and block names. Runtime package installation, gameplay rules, multiplayer and authorization are future work.
+
+- src/main.ts owns the workspace shell and navigation.
+- src/editor.ts mounts the editor, custom blocks, links and board views.
+- src/tabletop.ts owns board tools, scoped shortcuts, view disposal, undo and redo.
+- src/storage.ts migrates records and commits workspace edits using an optimistic revision check.
