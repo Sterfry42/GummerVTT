@@ -38,7 +38,12 @@ function btn(host: HTMLElement, text: string, click: () => void, title = text) {
 }
 const signed = (n: number) => (n >= 0 ? "+" + n : String(n));
 const inv = "standard.inventory";
-export function characterSheet(w: Workspace, p: Page, refresh: () => void) {
+export function characterSheet(
+  w: Workspace,
+  p: Page,
+  refresh: () => void,
+  sharedRoll?: (expr: string, mode: number) => void,
+) {
   const d = node(document.body, "dialog", "", "folio");
   d.onclose = () => {
     d.remove();
@@ -69,6 +74,10 @@ export function characterSheet(w: Workspace, p: Page, refresh: () => void) {
     draw();
   }
   function test(label: string, mod: number) {
+    if (sharedRoll) {
+      sharedRoll("d20" + signed(mod), mode);
+      return;
+    }
     const a = roll("d20").total,
       b = mode ? roll("d20").total : a;
     const die = mode > 0 ? Math.max(a, b) : Math.min(a, b);
@@ -174,6 +183,10 @@ export function characterSheet(w: Workspace, p: Page, refresh: () => void) {
       node(entry, "summary", title);
       for (const dice of damage.match(/\d+d\d+(?: *[+-] *\d+)?/g) ?? [])
         btn(entry, "Roll " + dice, () => {
+          if (sharedRoll) {
+            sharedRoll(dice, 0);
+            return;
+          }
           try {
             result.textContent =
               title + " · " + dice + " = " + roll(dice).total;

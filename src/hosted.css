@@ -1,0 +1,160 @@
+.serverMenu,
+.live {
+  color: var(--ink);
+  font:
+    14px/1.45 "Manrope Variable",
+    sans-serif;
+}
+.serverMenu {
+  background: var(--side);
+  padding: 15px 18px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  margin-top: 18px;
+}
+.serverMenu summary {
+  cursor: pointer;
+  color: var(--mint);
+  font-weight: 700;
+}
+.serverMenu > div,
+.liveHeader,
+.liveTools,
+.liveFoot,
+.liveDialog > div,
+.liveSide > div {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.serverMenu > div,
+.liveDialog > div {
+  margin: 12px 0;
+}
+.serverMenu :is(input, select),
+.liveSide input,
+.liveDialog span {
+  flex: 1;
+  min-width: 120px;
+}
+.live {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  grid-template-columns: 245px minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  background: var(--paper);
+}
+.liveHeader,
+.liveFoot {
+  grid-column: 1/-1;
+  padding: 12px 20px;
+  background: var(--side);
+}
+.liveHeader b,
+.liveTools strong {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.liveHeader span,
+.live h4,
+.liveSide button[aria-pressed="true"] {
+  color: var(--mint);
+}
+.liveFoot {
+  min-height: 30px;
+  padding: 4px 18px;
+  color: #ffc28d;
+}
+.liveSide {
+  overflow: auto;
+  padding: 16px;
+  background: var(--side);
+  border-right: 1px solid var(--line);
+}
+.liveSide > button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  height: auto;
+  margin-bottom: 4px;
+  overflow-wrap: anywhere;
+}
+.live h4 {
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  font-size: 11px;
+}
+.liveCenter {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.liveCenter > p {
+  padding: 32px;
+}
+.liveTools {
+  padding: 10px 18px;
+  border-bottom: 1px solid var(--line);
+}
+.liveBoard,
+.liveDoc {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  position: relative;
+}
+.liveBoard canvas {
+  position: absolute;
+  inset: 0;
+  touch-action: none;
+}
+.liveDoc {
+  padding: 16px max(6%, 20px);
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.liveDoc img {
+  max-width: 100%;
+}
+.liveDoc textarea,
+.liveDialog input {
+  display: block;
+  width: 100%;
+  margin: 6px 0;
+}
+.live :is(button, select, input, textarea),
+.serverMenu :is(button, input, select) {
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--ink);
+  padding: 7px 10px;
+  max-width: 100%;
+}
+.live select {
+  max-width: 180px;
+}
+.live :is(button:hover, button[aria-pressed="true"]),
+.serverMenu button:hover {
+  background: var(--tint);
+}
+.liveDialog {
+  width: min(480px, 94vw);
+  padding: 22px;
+}
+@media (max-width: 700px) {
+  .live {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto 22vh minmax(0, 1fr) auto;
+  }
+  .liveSide {
+    padding: 6px 12px;
+  }
+  .liveHeader,
+  .liveTools {
+    padding: 6px 10px;
+  }
+}

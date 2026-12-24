@@ -1,0 +1,326 @@
+import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual as equal } from "node:util";
+import { newBoard, parseBoard } from "../src/model.ts";
+import { roll } from "../src/dice.ts";
+export const check = (condition, message = "Access denied") => {
+  if (!condition) throw Error(message);
+};
+export const rights = ["none", "view", "control", "edit", "owner"];
+export function prepare(x) {
+  check(
+    x?.pages?.length && Array.isArray(x.documents) && Array.isArray(x.boards),
+    "Invalid campaign",
+  );
+  const docs = new Map(x.documents),
+    pages = new Map(x.pages.map((p) => [p.id, p]));
+  const roots = x.pages.filter((p) => !p.parentId);
+  check(
+    roots.length === 1 &&
+      roots[0].typeId === "core.campaign" &&
+      pages.size === x.pages.length,
+    "Select one campaign",
+  );
+  for (const p of x.pages) {
+    check(
+      typeof p.id === "string" &&
+        docs.get(p.id)?.type === "doc" &&
+        typeof p.title === "string",
+      "Invalid page",
+    );
+    let q = p;
+    const seen = new Set();
+    while (q.parentId) {
+      check(!seen.has(q.id), "Circular parent");
+      seen.add(q.id);
+      q = pages.get(q.parentId);
+      check(q, "Missing parent");
+    }
+  }
+  const images = new Map(x.assets);
+  const boards = x.boards.map(([id, b]) => {
+    check(
+      id === b.id && x.pages.filter((p) => p.boardId === id).length === 1,
+      "Invalid scene",
+    );
+    const copy = structuredClone(b);
+    copy.background = images.get(copy.background) ?? copy.background;
+    for (const t of copy.tokens) t.art = images.get(t.art) ?? t.art;
+    parseBoard(JSON.stringify(copy));
+    return [id, b];
+  });
+  return {
+    title: roots[0].title,
+    pages: x.pages,
+    documents: x.pages.map((p) => [p.id, docs.get(p.id)]),
+    boards,
+    disabled: x.disabled ?? [],
+    acl: [],
+    controls: [],
+    rolls: [],
+    revision: 0,
+  };
+}
+export function access(world, user, p) {
+  if (user.role === "gm") return "owner";
+  while (p) {
+    const entries = world.acl.filter((a) => a.page === p.id);
+    const grant =
+      entries.find((a) => a.user === user.id) ??
+      entries.find((a) => a.user === "*");
+    if (grant)
+      return user.role === "spectator" && grant.right !== "none"
+        ? "view"
+        : grant.right;
+    p = world.pages.find((x) => x.id === p.parentId);
+  }
+  return "none";
+}
+function canMove(world, u, id, t) {
+  if (u.role === "gm") return true;
+  if (u.role !== "player") return false;
+  const override = world.controls.find(
+    (a) => a.board === id && a.token === t.id,
+  );
+  if (override) return override.user === u.id || override.user === "*";
+  const p = world.pages.find((p) => p.id === t.target?.objectId);
+  return !!p && ["owner", "control"].includes(access(world, u, p));
+}
+export function project(w, u) {
+  const gm = u.role === "gm";
+  const pages = w.pages.filter((p) => access(w, u, p) !== "none");
+  const visible = new Set(pages.map((p) => p.id));
+  const boards = w.boards
+    .filter(([id]) => pages.some((p) => p.boardId === id))
+    .map(([id, b]) => [
+      id,
+      {
+        ...b,
+        tokens: b.tokens.map((t) => {
+          const { name, x, y, color, size, art } = t;
+          return {
+            ...(gm
+              ? t
+              : {
+                  id: t.id,
+                  name,
+                  x,
+                  y,
+                  color,
+                  size,
+                  art,
+                  target: visible.has(t.target?.objectId)
+                    ? t.target
+                    : undefined,
+                }),
+            movable: canMove(w, u, id, t),
+          };
+        }),
+      },
+    ]);
+  const documents = w.documents.filter(([id]) => visible.has(id));
+  return {
+    title: w.title,
+    disabled: w.disabled,
+    revision: w.revision,
+    rolls: w.rolls,
+    boards,
+    documents,
+    pages: pages.map((p) => ({
+      ...p,
+      parentId: visible.has(p.parentId) ? p.parentId : null,
+      right: access(w, u, p),
+    })),
+    ...(gm ? { acl: w.acl, controls: w.controls } : {}),
+  };
+}
+// Text patches never replace block types, links, image sources or document attributes.
+export function updateDocument(before, after, visible) {
+  function visit(a, b) {
+    if (equal(a, b)) return;
+    check(a && b && a.type === b.type, "Invalid block");
+    if (a.type === "text") {
+      check(typeof b.text === "string");
+      a.text = b.text;
+      return;
+    }
+    if (a.type === "inventory") {
+      const valid = new Set([...visible, ...a.attrs.rows.map((r) => r.id)]);
+      check(
+        Array.isArray(b.attrs.rows) &&
+          b.attrs.rows.every(
+            (r) =>
+              valid.has(r.id) &&
+              Number.isSafeInteger(r.quantity) &&
+              r.quantity > 0 &&
+              typeof r.equipped === "boolean",
+          ),
+      );
+      a.attrs.rows = b.attrs.rows.map(({ id, quantity, equipped }) => ({
+        id,
+        quantity,
+        equipped,
+      }));
+      return;
+    }
+    const ac = a.content ?? [],
+      bc = b.content ?? [];
+    if (
+      a.type === "paragraph" &&
+      [...ac, ...bc].every((n) => n.type === "text") &&
+      bc.length <= 1 &&
+      ac.length <= 1
+    ) {
+      if (bc.length) check(typeof bc[0].text === "string");
+      if (!bc.length) a.content = [];
+      else a.content = [{ ...(ac[0] ?? { type: "text" }), text: bc[0].text }];
+      return;
+    }
+    check(ac.length === bc.length, "Unsupported structural change");
+    ac.forEach((n, i) => visit(n, bc[i]));
+  }
+  visit(before, after);
+}
+export function apply(w, u, m, users) {
+  const gm = u.role === "gm",
+    p = w.pages.find((x) => x.id === m.page);
+  const board = w.boards.find(([id]) => id === m.board)?.[1];
+  const token = board?.tokens.find((t) => t.id === m.token);
+  if (m.op === "create") {
+    check(
+      u.role !== "spectator" &&
+        typeof m.title === "string" &&
+        m.title.trim() &&
+        m.title.length <= 60 &&
+        (!m.scene || gm),
+    );
+    const id = randomUUID(),
+      now = Date.now(),
+      root = w.pages.find((q) => !q.parentId);
+    const page = {
+      id,
+      title: m.title,
+      typeId: m.scene ? "table.scene" : "core.page",
+      parentId: root.id,
+      properties: {},
+      createdBy: u.id,
+      updatedBy: u.id,
+      revision: 0,
+      createdAt: now,
+      updatedAt: now,
+    };
+    if (m.scene) {
+      const b = newBoard();
+      b.name = page.title;
+      page.boardId = b.id;
+      w.boards.push([b.id, b]);
+    }
+    w.pages.push(page);
+    w.documents.push([
+      id,
+      {
+        type: "doc",
+        content: [
+          { type: "paragraph", attrs: { id: randomUUID() }, content: [] },
+        ],
+      },
+    ]);
+    w.acl.push(
+      { page: id, user: "*", right: "none" },
+      { page: id, user: u.id, right: "owner" },
+    );
+  } else if (m.op === "share") {
+    check(
+      gm &&
+        p &&
+        (m.user === "*" || users.some((a) => a.id === m.user)) &&
+        [...rights, "inherit"].includes(m.right),
+    );
+    w.acl = w.acl.filter((a) => a.page !== p.id || a.user !== m.user);
+    if (m.right !== "inherit")
+      w.acl.push({ page: p.id, user: m.user, right: m.right });
+  } else if (m.op === "assign") {
+    check(
+      gm &&
+        token &&
+        (["*", "gm", "inherit"].includes(m.user) ||
+          users.some((a) => a.id === m.user && a.role === "player")),
+    );
+    w.controls = w.controls.filter(
+      (a) => a.board !== board.id || a.token !== token.id,
+    );
+    if (m.user !== "inherit")
+      w.controls.push({ board: board.id, token: token.id, user: m.user });
+  } else if (m.op === "move") {
+    check(
+      token &&
+        access(
+          w,
+          u,
+          w.pages.find((x) => x.boardId === board.id),
+        ) !== "none" &&
+        canMove(w, u, board.id, token),
+    );
+    check(
+      [m.x, m.y].every((n) => Number.isFinite(n) && Math.abs(n) <= 1e7),
+      "Invalid position",
+    );
+    token.x = m.x;
+    token.y = m.y;
+  } else if (m.op === "remove") {
+    check(gm && token);
+    board.tokens.splice(board.tokens.indexOf(token), 1);
+    w.controls = w.controls.filter(
+      (a) => a.board !== board.id || a.token !== m.token,
+    );
+  } else if (m.op === "place") {
+    check(gm && board && p && !p.boardId);
+    board.tokens.push({
+      id: randomUUID(),
+      name: p.title.slice(0, 60),
+      target: { objectId: p.id },
+      x: board.tokens.length * board.grid.step,
+      y: 0,
+      size: 1,
+      art: "",
+      color: "#85efcd",
+    });
+  } else if (m.op === "edit") {
+    check(p && ["owner", "edit"].includes(access(w, u, p)));
+    check(m.base === p.revision, "Page changed elsewhere. Reopen and retry.");
+    const doc = w.documents.find(([id]) => id === p.id)[1];
+    updateDocument(
+      doc,
+      m.doc,
+      w.pages.filter((q) => access(w, u, q) !== "none").map((q) => q.id),
+    );
+    if (m.title !== undefined) {
+      check(
+        typeof m.title === "string" && m.title.trim() && m.title.length <= 60,
+      );
+      p.title = m.title;
+    }
+    p.revision++;
+    p.updatedBy = u.id;
+    p.updatedAt = Date.now();
+  } else if (m.op === "roll") {
+    check(
+      u.role !== "spectator" &&
+        typeof m.expr === "string" &&
+        m.expr.length < 32,
+    );
+    const r = roll(m.expr);
+    if (m.mode === 1 || m.mode === -1) {
+      check(/^1d20([+-]\d+)?$/.test(r.label));
+      const other = roll(m.expr);
+      r.total =
+        m.mode === 1
+          ? Math.max(r.total, other.total)
+          : Math.min(r.total, other.total);
+      r.values.push(...other.values);
+      r.label += m.mode === 1 ? " ADV" : " DIS";
+    }
+    w.rolls.unshift({ who: u.name, ...r });
+    w.rolls.length = Math.min(w.rolls.length, 30);
+  } else throw Error("Unknown action");
+  w.revision++;
+}

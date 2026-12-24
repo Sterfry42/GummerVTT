@@ -1,3 +1,4 @@
+import { hostMenu } from "./hosted";
 import {
   createIcons,
   Settings,
@@ -60,6 +61,7 @@ export function landing(w: Workspace, enter: (id: string) => void) {
   $("homeSave").hidden = !w.failed;
   $("homeSave").onclick = () => $("saved").click();
   themeChoices($("palettes"), w);
+  hostMenu(home.querySelector(".shelf")!, w);
   const all = w.list;
   const groups = w.campaigns.map((p) => ({
     root: p as Page | undefined,

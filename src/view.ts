@@ -18,6 +18,7 @@ export class Table extends Phaser.Scene {
   tool: Tool = "select";
   center = { x: 0, y: 0 };
   zoom = 1;
+  canMove = (_token: Token) => true;
   onChange = () => {};
   onSelect = () => {};
   onZoom = () => {};
@@ -78,8 +79,8 @@ export class Table extends Phaser.Scene {
       this.drag = {
         start,
         world,
-        origin: { ...(token || this.center) },
-        token,
+        origin: { ...(token && this.canMove(token) ? token : this.center) },
+        token: token && this.canMove(token) ? token : undefined,
         measure: this.tool === "measure" && !e.button,
         moved: false,
         id: e.pointerId,

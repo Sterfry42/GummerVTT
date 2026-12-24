@@ -85,7 +85,30 @@ export type Layout = Navigation & {
     Navigation & { tabletop?: boolean; other?: Navigation }
   >;
 };
+export interface WorkspaceWriter {
+  save(page: Page, doc: Doc): void;
+}
 export class Workspace {
+  private remote?: WorkspaceWriter;
+  constructor(remote?: WorkspaceWriter) {
+    this.remote = remote;
+  }
+  campaignSnapshot(root: string) {
+    const pages = descendants([...this.pages.values()], root);
+    const ids = new Set(pages.map((p) => p.id)),
+      boardIds = new Set(pages.map((p) => p.boardId));
+    const data = {
+      pages,
+      documents: [...this.docs].filter(([id]) => ids.has(id)),
+      boards: [...this.boards].filter(([id]) => boardIds.has(id)),
+      disabled: this.layout.disabled?.[root] ?? [],
+    };
+    const refs = new Set(
+      JSON.stringify(data).match(/asset:[a-f0-9-]{36}/gi) ?? [],
+    );
+    return { ...data, assets: [...assets].filter(([id]) => refs.has(id)) };
+  }
+
   schema: Schema = { fields: [], templates: [] };
   field(key: string) {
     return [...builtins, ...this.schema.fields].find((f) => f.id === key);
@@ -628,6 +651,11 @@ export class Workspace {
     }
   }
   commit(page?: Page) {
+    if (this.remote) {
+      if (page) this.remote.save(page, this.docs.get(page.id)!);
+      return;
+    }
+
     if (page) this.dirty.add(page.id);
     for (const id of this.dirty) {
       const p = this.pages.get(id)!,

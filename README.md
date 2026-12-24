@@ -1,6 +1,6 @@
 # Gummer VTT
 
-A single-browser, local-first tabletop. Open The Emberwilds or create a campaign from the home screen. No account or server required.
+A local-first tabletop with optional [headless multiplayer hosting](HOSTING.md). Open The Emberwilds or create a campaign from the home screen. Local play needs no account or server.
 
 ## Run
 
@@ -17,7 +17,7 @@ npm run dev
 
 ## Campaigns and appearance
 
-Use the house button to return to Campaigns. Each campaign remembers its tabs and perspective. Existing top-level pages outside campaigns appear in **Other pages**. Campaigns share the local template catalog and storage. These views do not enforce access permissions.
+Use the house button to return to Campaigns. Each campaign remembers its tabs and perspective. Existing top-level pages outside campaigns appear in **Other pages**. Campaigns share the local template catalog and storage. Local views do not enforce access permissions. Hosted copies use server-enforced sharing.
 
 The gear on a campaign changes its name and built-in packages. Standard supplies the Notebook. Disabling Tabletop keeps scenes and hides the board tools. Choose Studio, Dark, Midnight blue, Light or Christmas on the home screen or from the sidebar. Appearance applies to this browser across campaigns.
 

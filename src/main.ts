@@ -1,3 +1,4 @@
+import { joinHosted } from "./hosted";
 import { characterSheet } from "./character";
 import { browse, builder } from "./fiveUI";
 import { pkg } from "./packages/revised";
@@ -1089,6 +1090,10 @@ function render() {
   }
 }
 async function start() {
+  if (location.hash.startsWith("#join=")) {
+    joinHosted();
+    return;
+  }
   ws.status = (text) => {
     if ($("homeSave")) $("homeSave").hidden = !ws.failed;
     $("saved").textContent = ws.failed ? "Save stopped · options" : text;
