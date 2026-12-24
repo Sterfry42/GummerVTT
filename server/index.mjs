@@ -3,30 +3,19 @@ import Fastify from "fastify";
 import websocket from "@fastify/websocket";
 import files from "@fastify/static";
 import { DatabaseSync } from "node:sqlite";
-import {
-  randomBytes,
-  randomUUID,
-  createHash,
-  scrypt,
-  timingSafeEqual,
-} from "node:crypto";
-import { promisify } from "node:util";
+import { randomUUID, createHash } from "node:crypto";
+import { accounts } from "./accounts.mjs";
+import { choices, party, placeParty } from "./party.mjs";
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { prepare, project, apply, check, access } from "./world.mjs";
-const secret = () => randomBytes(32).toString("base64url");
 const digest = (s) => createHash("sha256").update(s).digest("hex");
-const derive = promisify(scrypt);
 export async function server({
   dir = process.env.DATA_DIR || "data",
   admin = process.env.GUMMER_ADMIN,
   origin = process.env.PUBLIC_ORIGIN,
 } = {}) {
-  check(
-    typeof admin === "string" && admin.length >= 20,
-    "Set GUMMER_ADMIN to a random secret of at least 20 characters",
-  );
   mkdirSync(resolve(dir, "assets"), { recursive: true });
   const db = new DatabaseSync(resolve(dir, "gummer.sqlite"));
   db.exec(
@@ -46,19 +35,7 @@ export async function server({
       });
     return rooms.get(id);
   }
-  function add(id, name, role, pass = null) {
-    const token = secret(),
-      uid = randomUUID();
-    db.prepare("INSERT INTO identities VALUES(?,?,?,?,?,?)").run(
-      uid,
-      id,
-      name,
-      role,
-      digest(token),
-      pass,
-    );
-    return { token, id: uid };
-  }
+  const auth = await accounts(app, db, admin, origin, rooms, room, broadcast);
   const assetPath = (id, key) => resolve(dir, "assets", digest(id + ":" + key));
   function send(ws, packet) {
     if (ws.readyState === 1) {
@@ -96,7 +73,11 @@ export async function server({
       }
     client.known = needed;
     send(ws, {
-      state: snapshot,
+      state: {
+        ...snapshot,
+        ...choices(r.w, u),
+        pending: u.role === "gm" ? auth.unused(u.world) : [],
+      },
       assets,
       keep: [...needed],
       me: { id: u.id, name: u.name, role: u.role },
@@ -112,7 +93,11 @@ export async function server({
   }
   app.addHook("onRequest", async (req, res) => {
     const expected = origin || req.protocol + "://" + req.headers.host;
-    if (req.headers.origin && req.headers.origin !== expected)
+    if (
+      (req.headers.origin && req.headers.origin !== expected) ||
+      (req.method === "POST" &&
+        !req.headers["content-type"]?.startsWith("application/json"))
+    )
       return res.code(403).send();
     res
       .header("X-Content-Type-Options", "nosniff")
@@ -124,19 +109,18 @@ export async function server({
     "/api/host",
     {
       onRequest: async (req, res) => {
-        if (
-          !timingSafeEqual(
-            Buffer.from(digest(req.headers.authorization || "")),
-            Buffer.from(digest("Bearer " + admin)),
-          )
-        )
-          return res.code(403).send({ error: "Check the server admin key" });
+        if (!auth.user(req)?.admin)
+          return res.code(403).send({ error: "Admin required" });
       },
     },
     async (req, res) => {
       try {
         const w = prepare(req.body),
           id = randomUUID();
+        if (w.boards.some(([id]) => id === req.body.present)) {
+          w.present = req.body.present;
+          w.spawn = { x: 0, y: 0 };
+        }
         for (const [key, value] of req.body.assets ?? []) {
           check(
             /^asset:[a-f0-9-]{36}$/i.test(key) &&
@@ -153,7 +137,8 @@ export async function server({
             id,
             JSON.stringify(w),
           );
-          const result = add(id, "GM", "gm");
+          auth.add(id, auth.user(req), "gm");
+          const result = { world: id };
           db.exec("COMMIT");
           return result;
         } catch (e) {
@@ -165,8 +150,7 @@ export async function server({
       }
     },
   );
-  const attempts = new Map();
-  app.get("/live", { websocket: true }, (ws) => {
+  app.get("/live", { websocket: true }, (ws, req) => {
     let client,
       r,
       busy = false,
@@ -178,6 +162,8 @@ export async function server({
       alive = true;
     });
     const pulse = setInterval(() => {
+      if (client && auth.user(req)?.id !== client.u.account)
+        return ws.close(4003);
       if (!alive) return ws.terminate();
       alive = false;
       if (ws.readyState === 1) ws.ping();
@@ -198,81 +184,33 @@ export async function server({
       try {
         m = JSON.parse(bytes.toString());
         if (!client) {
-          check(m.op === "join" && typeof m.token === "string");
-          const u = db
-            .prepare("SELECT * FROM identities WHERE hash=?")
-            .get(digest(m.token));
-          check(u);
-          if (u.pass) {
-            check(m.password, "Password required");
-            const previous = attempts.get(u.id);
-            const bucket =
-              previous && previous.until > Date.now()
-                ? previous
-                : { until: Date.now() + 60000, n: 0 };
-            attempts.set(u.id, bucket);
-            check(++bucket.n <= 8, "Too many attempts. Wait one minute.");
-            check(
-              typeof m.password === "string" &&
-                m.password.length <= 128 &&
-                timingSafeEqual(
-                  await derive(m.password, u.id, 32),
-                  Buffer.from(u.pass, "hex"),
-                ),
-              "Password required or incorrect",
-            );
-            attempts.delete(u.id);
-          }
-          check(
-            ws.readyState === 1 &&
-              db.prepare("SELECT id FROM identities WHERE id=?").get(u.id),
-          );
+          check(m.op === "join" && typeof m.world === "string");
+          const u = auth.identity(req, m.world);
+          check(u, "Sign in or request access");
           clearTimeout(timeout);
           r = room(u.world);
-          client = { u, ws, known: new Set() };
+          client = { key: auth.key(req), u, ws, known: new Set() };
           r.clients.set(ws, client);
           broadcast(r);
           return;
         }
         const { u } = client;
-        if (m.op === "invite") {
-          check(
-            u.role === "gm" &&
-              ["player", "spectator"].includes(m.role) &&
-              typeof m.name === "string" &&
-              m.name.trim() &&
-              m.name.length <= 48 &&
-              typeof m.password === "string" &&
-              m.password.length <= 128,
-          );
-          const identity = add(u.world, m.name.trim(), m.role);
-          if (m.password) {
-            const pass = (await derive(m.password, identity.id, 32)).toString(
-              "hex",
-            );
-            db.prepare("UPDATE identities SET pass=? WHERE id=?").run(
-              pass,
-              identity.id,
-            );
-          }
-          send(ws, { invite: identity.token });
-          broadcast(r);
-          return;
-        }
-        if (m.op === "revoke") {
-          check(u.role === "gm" && m.user !== u.id);
-          db.prepare(
-            "DELETE FROM identities WHERE world=? AND id=? AND role!='gm'",
-          ).run(u.world, m.user);
-          for (const c of r.clients.values())
-            if (c.u.id === m.user) {
-              r.clients.delete(c.ws);
-              c.ws.close(4003);
-            }
-          broadcast(r);
-          return;
-        }
         check(r.clients.has(ws));
+        if (auth.user(req)?.id !== u.account) return ws.close(4003);
+        if (["invite", "cancel", "revoke"].includes(m.op)) {
+          check(u.role === "gm");
+          if (m.op === "invite")
+            send(ws, { invite: auth.issue(u.world, m.role, m.count ?? 1) });
+          else if (m.op === "cancel") auth.cancel(m.id, u.world);
+          else {
+            check(
+              members(u.world).some((a) => a.id === m.user && a.role !== "gm"),
+            );
+            auth.remove(u.world, m.user);
+          }
+          broadcast(r);
+          return;
+        }
         check(m.seq === undefined || Number.isSafeInteger(m.seq));
         const next = structuredClone(r.w);
         if (m.op === "patch") {
@@ -304,7 +242,18 @@ export async function server({
             if (!existsSync(path)) writeFileSync(path, value, { flag: "wx" });
             else check(readFileSync(path, "utf8") === value, "Image conflict");
           }
-        } else apply(next, u, m, members(u.world));
+          if (u.role === "player")
+            for (const rec of m.pages ?? [])
+              if (
+                rec.base === null &&
+                ["core.pc", "five.pc"].includes(rec.page?.typeId)
+              )
+                party(next, u, { op: "activate", page: rec.key });
+        } else if (["claim", "activate", "present"].includes(m.op))
+          party(next, u, m);
+        else apply(next, u, m, members(u.world));
+        if (m.op !== "move") placeParty(next, members(u.world));
+
         db.prepare("UPDATE worlds SET body=? WHERE id=?").run(
           JSON.stringify(next),
           u.world,

@@ -1,10 +1,10 @@
 # Gummer VTT
 
-A local-first tabletop with optional [headless multiplayer hosting](HOSTING.md). Open The Emberwilds or create a campaign from the home screen. Local play needs no account or server. Hosted campaigns use the same Notebook and Tabletop with per-page sharing, player token control and shared rolls. See [First session](HOSTING.md#first-session) to invite players.
+A server-first tabletop with a shared Notebook and Tabletop, campaign roles and one-time invitations. See [hosting and upgrades](HOSTING.md) before starting an existing server.
 
 ## Run
 
-Use Node 22.18+ or 24 and npm.
+Use Node 24 and npm. Choose the admin password in the terminal on first run, or set GUMMER_ADMIN for unattended setup. Sign in as **admin**.
 
 ```sh
 npm ci
@@ -17,7 +17,7 @@ npm run dev
 
 ## Campaigns and appearance
 
-Use the house button to return to Campaigns. Each campaign remembers its tabs and perspective. Existing top-level pages outside campaigns appear in **Other pages**. Campaigns share the local template catalog and storage. Local views do not enforce access permissions. Hosted copies use server-enforced sharing.
+Use the house button to return to Campaigns. Server campaigns live in SQLite. The optional offline collection uses browser storage and does not enforce multiplayer permissions.
 
 The gear on a campaign changes its name and built-in packages. Standard supplies the Notebook. Disabling Tabletop keeps scenes and hides the board tools. Choose Studio, Dark, Midnight blue, Light or Christmas on the home screen or from the sidebar. Appearance applies to this browser across campaigns.
 
@@ -58,7 +58,7 @@ Use the gear beside the scene name to load a PNG, JPEG or WebP map. Grid setting
 | Undo, redo | Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z |
 | Recenter | F |
 
-IndexedDB autosaves multiple scene pages per browser origin. Export a .gum file to take an individual board to another device. Local file storage differs by browser. The board menu imports saves. Version 1 stores JSON with uploaded images inline and built-in art by key. The last 50 board changes can be undone until reload.
+Offline mode uses IndexedDB to autosave multiple scene pages per browser origin. Export a .gum file to take an individual board to another device. Local file storage differs by browser. The board menu imports saves. Version 1 stores JSON with uploaded images inline and built-in art by key. The last 50 board changes can be undone until reload.
 
 ## Structure
 
@@ -79,7 +79,7 @@ Type / at the start of a line for blocks or @ to insert a page link. Select text
 
 **Persistence.** Use one editing window per origin. The first launch upgrades the old IndexedDB store without removing the v1 current record. The new database stores pages, structured Tiptap documents, board records, derived links, assets and local layout separately. Failed reads never initialize the sample. A stale writer stops instead of overwriting a newer workspace. Save options provide a raw recovery JSON download for manual recovery. The app has no recovery JSON importer yet.
 
-**Scope.** The .gum export in Tabletop contains that board and its images only. It does not include notes or linked pages. Keep the same browser and origin for the notebook. Asset references are stored independently and loaded into memory at startup. This release has local editing only. The two built-in package manifests in src/packages/registry.ts define the initial types and block names. Runtime package installation, gameplay rules, multiplayer and authorization are future work.
+**Scope.** The .gum export in Tabletop contains that board and its images only. It does not include notes or linked pages.
 
 - src/main.ts owns the workspace shell and navigation.
 - src/editor.ts mounts the editor, custom blocks, links and board views.
@@ -97,7 +97,7 @@ Fresh sample workspaces include Campaign Cards. Older workspaces keep their page
 - **Types.** Page settings → Save as page type creates a workspace template from the current document and its property keys. New pages get fresh block IDs, empty properties and references to the same embedded resources. Retyping an existing note preserves its content.
 - **Inline views.** Type /database to create and embed a collection. Use /link followed by a database or view name to insert a saved view of an existing collection. /table remains a plain text table.
 
-The schema and templates persist in IndexedDB. Page properties store authored relation targets by ID. Backlinks and search are derived locally from the current records. There is no server, external content import or full-workspace .gum export in this release.
+Server campaigns persist their schema and templates alongside pages. Backlinks and search derive from visible records.
 
 
 ## Phase 2E · Notebook and Tabletop

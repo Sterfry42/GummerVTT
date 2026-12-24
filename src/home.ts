@@ -1,4 +1,3 @@
-import { hostMenu } from "./hosted";
 import {
   createIcons,
   Settings,
@@ -61,7 +60,6 @@ export function landing(w: Workspace, enter: (id: string) => void) {
   $("homeSave").hidden = !w.failed;
   $("homeSave").onclick = () => $("saved").click();
   themeChoices($("palettes"), w);
-  hostMenu(home.querySelector(".shelf")!, w);
   const all = w.list;
   const groups = w.campaigns.map((p) => ({
     root: p as Page | undefined,
@@ -157,6 +155,20 @@ export function landing(w: Workspace, enter: (id: string) => void) {
     ].join("  ·  ");
     row.querySelector("button")!.onclick = () => enter(root?.id ?? "");
     if (root) {
+      const backup = document.createElement("button");
+      backup.textContent = "Export for server";
+      backup.onclick = () => {
+        const a = document.createElement("a");
+        a.download = "campaign.gummer.json";
+        a.href = URL.createObjectURL(
+          new Blob([JSON.stringify(w.campaignSnapshot(root.id))], {
+            type: "application/json",
+          }),
+        );
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+      };
+      row.append(backup);
       const gear = document.createElement("button");
       gear.title = "Campaign settings · " + name;
       gear.setAttribute("aria-label", gear.title);

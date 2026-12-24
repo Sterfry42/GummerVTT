@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "scripts": {
     "test": "node --experimental-strip-types --test tests/*.test.mjs",
-    "dev": "vite",
+    "dev": "node server/dev.mjs",
     "build": "tsc && vite build",
     "preview": "vite preview",
     "offline": "npm run build && node scripts/offline.mjs",

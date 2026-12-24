@@ -1,4 +1,4 @@
-import { joinHosted } from "./hosted";
+import { joinHosted, lobby } from "./hosted";
 import { characterSheet } from "./character";
 import { browse, builder } from "./fiveUI";
 import { pkg } from "./packages/revised";
@@ -1109,7 +1109,12 @@ function render() {
   }
 }
 async function start() {
-  const hosted = location.hash.startsWith("#join=");
+  const hosted =
+    location.protocol !== "file:" && !location.search.includes("offline=1");
+  if (hosted && !new URLSearchParams(location.search).get("campaign")) {
+    appearance(ws);
+    return lobby();
+  }
   ws.status = (text) => {
     if ($("homeSave")) $("homeSave").hidden = !ws.failed;
     $("saved").textContent = ws.failed ? "Save stopped · options" : text;
@@ -1243,7 +1248,7 @@ async function start() {
     if (ws.unsaved) e.preventDefault();
   });
   if (hosted) {
-    joinHosted(ws, (full) => {
+    joinHosted(ws, open, (full) => {
       if (full) {
         appearance(ws);
         render();

@@ -8,9 +8,15 @@ import type { Page, Doc } from "./packages/registry";
 
 import "./hosted.css";
 
+type Scene = BoardData & { versionCounter?: number };
 type Member = { name: string; id: string; role: string };
 type Shared = Page & { right: string };
 type State = {
+  available?: { id: string; title: string }[];
+  active?: string;
+  present?: string;
+  pending: { id: string; role: string }[];
+
   pages: Shared[];
   documents: [string, Doc][];
   boards: [string, BoardData][];
@@ -53,104 +59,233 @@ function select(h: HTMLElement, label: string, entries: string[][]) {
   for (const [v, l] of entries) s.add(new Option(l ?? v, v));
   return s;
 }
-function link(token: string) {
-  return location.origin + "/#join=" + token;
+type Account = { id: string; name: string; admin: number };
+type Campaign = { id: string; title: string; role?: string };
+type Lobby = {
+  info?: { role: string; title: string };
+  me?: Account;
+  campaigns: Campaign[];
+  users: Account[];
+  members: (Member & { account: string; world: string })[];
+};
+async function request(data: object, path = "/api/account") {
+  const response = await fetch(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  });
+  const result = await response.json();
+  if (!response.ok) throw Error(result.error || "Request failed");
+  return result;
 }
-function go(url: string) {
-  location.assign(url);
-  if (location.hash.startsWith("#join=")) location.reload();
-}
-export function hostMenu(host: HTMLElement, w: Workspace) {
-  const panel = el(host, "details", "", "serverMenu");
-  el(panel, "summary", "Multiplayer · Join or host");
-  const join = el(panel, "div"),
-    address = field(join, "Server URL or personal invite link");
-  button(join, "Join server", () => {
-    try {
-      const u = new URL(address.value);
-      if (!["http:", "https:"].includes(u.protocol) || u.username || u.password)
-        throw Error();
-      go(u.href);
-    } catch {
-      address.setCustomValidity("Enter a full HTTP or HTTPS URL");
-      address.reportValidity();
-      address.oninput = () => address.setCustomValidity("");
+export async function lobby() {
+  const root = el(document.body, "div", "", "live lobby");
+  const card = el(root, "div", "", "accountCard");
+  const error = el(root, "p", "", "accountError");
+  const token = location.hash.startsWith("#invite=")
+    ? location.hash.slice(8)
+    : "";
+  function enter(world: string) {
+    location.assign("/?campaign=" + encodeURIComponent(world));
+  }
+  function action(h: HTMLElement, label: string, run: () => Promise<void>) {
+    const b = button(h, label, async () => {
+      b.disabled = true;
+      error.textContent = "";
+      try {
+        await run();
+      } catch (e) {
+        error.textContent = String(e);
+      } finally {
+        b.disabled = false;
+      }
+    });
+    return b;
+  }
+  async function draw() {
+    const { info, me, campaigns, users, members }: Lobby = await request({
+      op: "lobby",
+      token,
+    });
+    card.replaceChildren();
+    el(card, "small", "G U M M E R   /   TABLETOP");
+    el(
+      card,
+      "h1",
+      info ? "Join " + info.title : me ? "My campaigns" : "Welcome to Gummer",
+    );
+    if (token && !info)
+      el(card, "p", "This invitation has already been used or revoked.");
+    if (info) el(card, "p", "You’re invited as " + info.role + ".");
+    async function accept() {
+      enter((await request({ op: "accept", token })).world);
     }
-  });
-  const bar = el(panel, "div"),
-    choice = select(
-      bar,
-      "Local campaign",
-      w.campaigns.map((p) => [p.id, p.title]),
-    );
-  button(bar, "Export for hosting", () => {
-    if (!choice.value) return;
-    const a = document.createElement("a");
-    a.download = "campaign.gummer.json";
-    a.href = URL.createObjectURL(
-      new Blob([JSON.stringify(w.campaignSnapshot(choice.value))], {
-        type: "application/json",
-      }),
-    );
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-  });
-  const note = el(
-    panel,
-    "small",
-    "To host a local copy, export it and open your Gummer server URL. Keep campaign files and GM links private.",
-  );
-  if (!location.protocol.startsWith("http")) return;
-  void fetch("/api/status")
-    .then((r) => r.json())
-    .then((info) => {
-      if (info.gummer !== 1) return;
-      note.textContent =
-        "Headless server available. Host the selected campaign or upload a campaign export. This creates an independent copy.";
-      const row = el(panel, "div"),
-        key = field(row, "Server admin key", "password"),
-        file = field(row, "Campaign export", "file");
-      file.accept = ".json";
-      const msg = el(panel, "small");
-      const start = button(row, "Host campaign", async () => {
-        start.disabled = true;
-        try {
-          const data = file.files?.[0]
-            ? await file.files[0].text()
-            : JSON.stringify(w.campaignSnapshot(choice.value));
-          const response = await fetch("/api/host", {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              Authorization: "Bearer " + key.value,
-            },
-            body: data,
-          });
-          const answer = await response.json();
-          if (!answer.token) throw Error(answer.error || "Upload failed");
-          key.value = "";
-          go(link(answer.token));
-        } catch (e) {
-          msg.textContent = String(e);
-          start.disabled = false;
+    if (!me) {
+      const form = el(card, "form");
+      const name = field(form, "Username"),
+        password = field(form, "Password (8+ characters)", "password");
+      name.autocomplete = "username";
+      password.autocomplete = "current-password";
+      const row = el(form, "div");
+      const login = (op: string) => async () => {
+        await request({
+          op,
+          name: name.value.trim(),
+          password: password.value,
+        });
+        if (info) await accept();
+        else await draw();
+      };
+      const sign = action(
+        row,
+        info ? "Sign in & join" : "Sign in",
+        login("login"),
+      );
+      action(
+        row,
+        info ? "Create account & join" : "Create account",
+        login("register"),
+      );
+      form.onsubmit = (e) => {
+        e.preventDefault();
+        sign.click();
+      };
+      password.onkeydown = (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          sign.click();
         }
+      };
+      return;
+    }
+    const top = el(card, "div");
+    el(top, "span", me.name + (me.admin ? " · Server admin" : ""));
+    action(top, "Sign out", async () => {
+      await request({ op: "logout" });
+      location.reload();
+    });
+    if (info) action(card, "Accept as " + me.name, accept);
+    if (!campaigns.some((c) => c.role))
+      el(
+        card,
+        "p",
+        "No memberships yet. Open a GM invitation or refresh after being added.",
+      );
+    action(top, "Refresh", draw);
+    for (const c of campaigns)
+      if (c.role)
+        button(card, c.title + "   ·   " + c.role, () =>
+          enter(c.id),
+        ).className = "campaignEntry";
+    if (!me.admin) return;
+    el(card, "h2", "Server administration");
+    const create = el(card, "div"),
+      title = field(create, "Campaign name");
+    async function host(snapshot: object) {
+      enter((await request(snapshot, "/api/host")).world);
+    }
+    action(create, "Create campaign", async () => {
+      if (!title.value.trim()) throw Error("Enter a campaign name");
+      const w = new Workspace(),
+        root = w.createCampaign(title.value.trim());
+      const scene = w.create("table.scene", "Starting scene", root.id);
+      await host({ ...w.campaignSnapshot(root.id), present: scene.boardId });
+    });
+    const upload = el(card, "div"),
+      file = field(upload, "Campaign export", "file");
+    file.accept = ".json";
+    action(upload, "Import campaign", async () => {
+      if (file.files?.length)
+        await host(JSON.parse(await file.files[0].text()));
+    });
+    async function change(data: object) {
+      await request(data);
+      await draw();
+    }
+    for (const c of campaigns) {
+      const d = el(card, "details");
+      el(d, "summary", c.title);
+      const world = c.id;
+      const edit = el(d, "div"),
+        name = field(edit, "Title");
+      name.value = c.title;
+      action(edit, "Rename", () =>
+        change({ op: "rename", world, title: name.value }),
+      );
+      action(edit, "Delete campaign", async () => {
+        if (confirm("Permanently delete " + c.title + "?"))
+          await change({ op: "delete", world });
       });
-    })
-    .catch(() => {});
+      function membership(m?: Member & { account: string }) {
+        const row = el(d, "div");
+        if (m) el(row, "span", m.name + (m.account ? "" : " · legacy"));
+        const a = select(
+          row,
+          "Account",
+          users.map((u) => [u.id, u.name]),
+        );
+        if (m?.account) {
+          a.value = m.account;
+          a.disabled = true;
+        }
+        const r = select(row, "Campaign role", [
+          ["player", "Player"],
+          ["gm", "GM"],
+          ["spectator", "Spectator"],
+        ]);
+        if (m) r.value = m.role;
+        const save = (role: string) =>
+          change({
+            op: "membership",
+            world,
+            account: a.value,
+            member: m?.id,
+            role,
+          });
+        action(row, m ? "Save" : "Add member", () => save(r.value));
+        if (m)
+          action(row, "Remove", async () => {
+            if (confirm("Remove " + m.name + " from campaign?"))
+              await save("remove");
+          });
+      }
+      for (const m of members.filter((m) => m.world === world)) membership(m);
+      membership();
+    }
+    const accounts = el(card, "details");
+    el(accounts, "summary", "Server accounts");
+    for (const u of users) {
+      const row = el(accounts, "div");
+      el(row, "span", u.name);
+      const password = field(row, "New password", "password");
+      action(row, "Reset password", () =>
+        change({ op: "reset", account: u.id, password: password.value }),
+      );
+      if (!u.admin)
+        action(row, "Delete user", async () => {
+          if (confirm("Delete " + u.name + " and remove all memberships?"))
+            await change({ op: "deleteUser", account: u.id });
+        });
+    }
+  }
+  try {
+    await draw();
+  } catch (e) {
+    error.textContent = "Server unavailable. " + String(e);
+    button(card, "Retry", () => location.reload());
+  }
 }
-
-type Scene = BoardData & { versionCounter?: number };
-export function joinHosted(w: Workspace, refresh: (full: boolean) => void) {
-  const token = location.hash.slice(6);
+export function joinHosted(
+  w: Workspace,
+  openPage: (p: Page, view?: "board" | "document") => void,
+  refresh: (full: boolean) => void,
+) {
+  const world = new URLSearchParams(location.search).get("campaign");
   const root = el(document.body, "div", "", "live");
   const header = el(root, "div", "", "liveHeader");
   const title = el(header, "b", "Connecting to Gummer…");
   const login = el(header, "div"),
-    password = field(login, "Password if set", "password");
-  const join = button(login, "Connect", connect);
-  password.onkeydown = (e) => {
-    if (e.key === "Enter") connect();
-  };
+    join = button(login, "Reconnect", connect);
   button(header, "Leave", () => location.replace("/"));
   const feedback = el(header, "small");
   const session = button(document.getElementById("bar")!, "Session", panel);
@@ -274,6 +409,61 @@ export function joinHosted(w: Workspace, refresh: (full: boolean) => void) {
     d.onclose = () => d.remove();
     d.showModal();
   }
+  function claims(list: HTMLElement) {
+    list.replaceChildren();
+    for (const p of state.available ?? [])
+      button(list, "Take control · " + p.title, () => {
+        send({ op: "claim", page: p.id });
+        list.closest("dialog")?.close();
+      });
+  }
+  function choose() {
+    const d = el(root, "dialog", "", "liveDialog");
+    d.id = "choosePC";
+    el(d, "h3", "Choose your character");
+    el(d, "p", state.title + " · " + me.name);
+    for (const p of state.pages.filter(
+      (p) => p.right === "owner" && ["core.pc", "five.pc"].includes(p.typeId),
+    ))
+      button(d, "Play as " + p.title, () => {
+        send({ op: "activate", page: p.id });
+        d.close();
+      });
+    claims(el(d, "div", "", "claimable"));
+    const name = field(d, "Character name");
+    const type = select(
+      d,
+      "Character type",
+      state.disabled.includes("five.revised")
+        ? [["core.pc", "Standard"]]
+        : [
+            ["five.pc", "5e"],
+            ["core.pc", "Standard"],
+          ],
+    );
+    button(d, "Create character", () => {
+      if (!name.value.trim()) return name.focus();
+      const temp = new Workspace(),
+        pc = temp.create(type.value, name.value.trim(), null);
+      send({
+        op: "patch",
+        pages: temp.list.map((p) => ({
+          key: p.id,
+          page: p,
+          doc: temp.docs.get(p.id),
+          base: null,
+        })),
+      });
+      d.close();
+    });
+    button(d, "Campaigns", () => location.assign("/"));
+    if (state.active) button(d, "Cancel", () => d.close());
+    d.onclose = () => d.remove();
+    d.oncancel = (e) => {
+      if (!state.active) e.preventDefault();
+    };
+    d.showModal();
+  }
   function panel() {
     const d = el(root, "dialog", "", "liveDialog");
     el(d, "h3", state.title);
@@ -283,13 +473,21 @@ export function joinHosted(w: Workspace, refresh: (full: boolean) => void) {
         d.close();
         manage();
       });
-      button(d, "GM link", () => {
-        d.close();
-        showLink(
-          link(token),
-          "Bookmark this private GM link. Never send it to players.",
-        );
-      });
+      if (w.active?.boardId) {
+        el(d, "h4", "Present this scene · spawn coordinates");
+        const row = el(d, "div"),
+          x = field(row, "X", "number"),
+          y = field(row, "Y", "number");
+        button(d, "Present to players", () => {
+          send({
+            op: "present",
+            board: w.active.boardId,
+            x: Number(x.value),
+            y: Number(y.value),
+          });
+          d.close();
+        });
+      }
       if (conflict)
         button(d, "Download unsaved copy", () => {
           const a = document.createElement("a");
@@ -322,6 +520,12 @@ export function joinHosted(w: Workspace, refresh: (full: boolean) => void) {
           d.close();
         };
       }
+    }
+    if (me.role === "player") {
+      button(d, "Choose character", () => {
+        d.close();
+        choose();
+      });
     }
     el(d, "h4", "Shared rolls");
     for (const r of state.rolls.slice(0, 10))
@@ -475,7 +679,38 @@ export function joinHosted(w: Workspace, refresh: (full: boolean) => void) {
       if (!full && ((!own && changed) || pagesChanged)) syncBoard(id);
     }
     const prevRoll = state?.rolls[0];
+    const changedPC = next.active && state?.active !== next.active;
+    const scene = next.pages.find(
+      (p) => p.boardId && p.boardId === next.present,
+    );
+    const follow = scene && state?.present !== next.present && me.role !== "gm";
+    const changedChoices =
+      JSON.stringify(state?.available) !== JSON.stringify(next.available);
     state = next;
+    if (changedChoices) {
+      const picker = root.querySelector<HTMLDialogElement>("#choosePC[open]");
+      if (picker) {
+        const list = picker.querySelector<HTMLElement>(".claimable");
+        if (list) claims(list);
+      }
+    }
+    if (next.active && changedPC)
+      root.querySelector<HTMLDialogElement>("#choosePC[open]")?.close();
+    if (me.role === "player" && !next.active) {
+      document.getElementById("workspace")!.hidden = true;
+      header.hidden = true;
+      if (!root.querySelector("#choosePC[open]")) choose();
+      started = false;
+      return;
+    }
+    if (changedPC || follow) {
+      const target = changedPC ? w.pages.get(next.active!)! : scene!;
+      if (target) {
+        w.layout.active = target.id;
+        w.layout.tabletop = !!target.boardId;
+        full = true;
+      }
+    }
     if (!w.pages.size) {
       document.getElementById("workspace")!.hidden = true;
       header.hidden = false;
@@ -507,11 +742,26 @@ export function joinHosted(w: Workspace, refresh: (full: boolean) => void) {
     if (!w.tabletopEnabled || !w.active.boardId) w.layout.tabletop = false;
     w.layout.tabs = w.layout.tabs.filter((id) => w.pages.has(id));
     if (!w.layout.tabs.includes(w.active.id)) w.layout.tabs.push(w.active.id);
-    session.textContent = "Session · " + online.length;
+    session.textContent = me.name + " · " + me.role + " · " + online.length;
+
+    document.querySelectorAll("#bar .shortcut").forEach((n) => n.remove());
+    if (me.role === "player") {
+      const pc = w.pages.get(next.active!);
+      if (pc)
+        button(document.getElementById("bar")!, pc.title, () =>
+          openPage(pc, "document"),
+        ).className = "shortcut";
+      if (scene)
+        button(document.getElementById("bar")!, "Table", () =>
+          openPage(w.pages.get(scene.id)!, "board"),
+        ).className = "shortcut";
+    }
     document.title = state.title + " · Gummer";
     document.getElementById("workspace")!.hidden = false;
     if (pagesChanged && w.active.database) full = true;
     if (full || own || pagesChanged) refresh(full);
+    if (changedPC && w.active.typeId === "five.pc" && w.enabled("five.revised"))
+      document.querySelector<HTMLButtonElement>(".folioOpen")?.click();
     if (pagesChanged && !full)
       window.dispatchEvent(new Event("property-update"));
     if (
@@ -544,10 +794,7 @@ export function joinHosted(w: Workspace, refresh: (full: boolean) => void) {
     if (socket && socket.readyState < 2) return;
     join.disabled = true;
     socket = new WebSocket(location.origin.replace(/^http/, "ws") + "/live");
-    socket.onopen = () =>
-      socket.send(
-        JSON.stringify({ op: "join", token, password: password.value }),
-      );
+    socket.onopen = () => socket.send(JSON.stringify({ op: "join", world }));
     socket.onclose = (e) => {
       join.disabled = false;
       login.hidden = false;
@@ -556,7 +803,7 @@ export function joinHosted(w: Workspace, refresh: (full: boolean) => void) {
       closeDialogs();
       document.getElementById("workspace")!.hidden = true;
       if (e.code === 4003) {
-        feedback.textContent ||= "Access revoked or invalid link";
+        feedback.textContent ||= "Session ended. Return home to sign in.";
         return;
       }
       if (hasWork()) {
@@ -590,10 +837,7 @@ export function joinHosted(w: Workspace, refresh: (full: boolean) => void) {
         return;
       }
       if (packet.invite) {
-        showLink(
-          link(packet.invite),
-          "Send this private link to the invited person.",
-        );
+        showLinks(packet.invite);
         return;
       }
       if (packet.move) {
@@ -614,6 +858,10 @@ export function joinHosted(w: Workspace, refresh: (full: boolean) => void) {
       }
       login.hidden = true;
       feedback.textContent = "";
+      if (me && (me.id !== packet.me.id || me.role !== packet.me.role)) {
+        location.reload();
+        return;
+      }
       me = packet.me;
       users = packet.users;
       online = packet.online;
@@ -624,20 +872,23 @@ export function joinHosted(w: Workspace, refresh: (full: boolean) => void) {
       receive(packet.state, packet.ack);
     };
   }
-  function showLink(value: string, label: string) {
+  function showLinks(tokens: string[]) {
     const d = el(root, "dialog", "", "liveDialog");
-    el(d, "p", label);
-    const input = field(d, "Private link");
-    input.readOnly = true;
-    input.value = value;
-    button(d, "Copy", async () => {
-      input.select();
-      try {
-        await navigator.clipboard.writeText(value);
-      } catch {
+    el(d, "p", "Send one private invitation per person. Each works once.");
+    for (const token of tokens) {
+      const value = location.origin + "/#invite=" + token;
+      const input = field(d, "Private link");
+      input.readOnly = true;
+      input.value = value;
+      button(d, "Copy", async () => {
         input.select();
-      }
-    });
+        try {
+          await navigator.clipboard.writeText(value);
+        } catch {
+          input.select();
+        }
+      });
+    }
     button(d, "Done", () => d.close());
     d.onclose = () => d.remove();
     d.showModal();
@@ -651,30 +902,32 @@ export function joinHosted(w: Workspace, refresh: (full: boolean) => void) {
       if (member.role !== "gm")
         button(row, "Revoke", () => {
           if (
-            confirm("Disconnect " + member.name + " and invalidate their link?")
+            confirm("Disconnect " + member.name + " and remove membership?")
           ) {
             send({ op: "revoke", user: member.id });
             d.close();
           }
         });
     }
-    const name = field(d, "Name"),
-      role = select(d, "Role", [
+    const role = select(d, "Role", [
         ["player", "Player"],
         ["spectator", "Spectator"],
+        ["gm", "GM"],
       ]),
-      pass = field(d, "Optional password", "password");
-    button(d, "Create invite", () => {
-      if (name.value.trim()) {
-        send({
-          op: "invite",
-          name: name.value,
-          role: role.value,
-          password: pass.value,
-        });
-        d.close();
-      }
+      count = field(d, "Number of invites", "number");
+    count.min = "1";
+    count.max = "12";
+    count.value = "1";
+    button(d, "Create invites", () => {
+      if (!count.reportValidity()) return;
+      send({ op: "invite", role: role.value, count: Number(count.value) });
+      d.close();
     });
+    for (const i of state.pending)
+      button(d, "Revoke unused " + i.role + " · " + i.id.slice(0, 6), () => {
+        send({ op: "cancel", id: i.id });
+        d.close();
+      });
     button(d, "Done", () => d.close());
     d.onclose = () => d.remove();
     d.showModal();

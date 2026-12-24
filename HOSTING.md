@@ -1,55 +1,28 @@
-# Gummer headless server
+# Gummer multiplayer
 
-One Node 24 process serves the browser client, HTTP API and WebSocket at the root of one origin. No GM browser needs to stay open. Use one process per data directory. SQLite holds the hosted campaign and identities, with image files stored alongside it.
+Use Node 24 and run `npm ci`. For development, run `npm run dev` and open the Vite URL. It proxies the API and live connections to a backend it starts itself. Keep development on loopback. For production, run `npm run build` followed by `npm start`, then open http://127.0.0.1:3000. The server runs without a GM browser. Both commands use the same data directory by default. Run only one process per directory.
 
-## Docker Compose
+On first start choose a password for **admin** at the terminal, or set GUMMER_ADMIN before starting the process. Use 8–256 characters. For unattended startup the variable is required on first run. Once the account exists, changing this variable doesn't reset it. Sign in with username admin and that password. Changing a password in Server accounts signs out all devices for that account.
 
-In a fresh checkout, create a private .env file once. This command leaves an existing .env alone.
-
-```sh
-test -f .env || (umask 077 && printf 'GUMMER_ADMIN=%s\n' "$(openssl rand -hex 32)" > .env)
-docker compose up -d --build
-```
-
-Use the GUMMER_ADMIN value from .env to host campaigns. Never send that key to players. Open http://127.0.0.1:3000 on the host. Compose publishes to loopback and persists the campaigns volume at /data. Stop with `docker compose down`. Removing the volume deletes the hosted data.
-
-## Node without Docker
-
-Use Node 24 and run the following in the checkout. Set GUMMER_ADMIN to a long random secret in the process environment. The server refuses to start without it.
-
-```sh
-npm ci
-npm run build
-npm start
-```
-
-The defaults are HOST=127.0.0.1, PORT=3000 and DATA_DIR=./data. Keep this directory outside dist. For a manual backup stop the service and copy the entire data directory, including the assets folder and any SQLite sidecar files.
-
-## Connecting from other devices
-
-For a tunnel or HTTPS reverse proxy on the same machine, point it to http://127.0.0.1:3000 and pass WebSocket upgrades for /live. Set PUBLIC_ORIGIN in .env for Compose, or in the Node service environment, to the exact browser origin, for example https://game.example.org without a trailing slash. Restart the server and open that URL before hosting. Use HTTPS for remote play. A link with 127.0.0.1 only works on the server machine. No tunnel or public domain is provisioned automatically.
+For Docker Compose set GUMMER_ADMIN in a private .env file and run `docker compose up -d --build`. Compose uses a persistent volume at /data. Keep the volume when rebuilding.
 
 ## First session
 
-1. Create a local campaign or choose an existing one. You can continue preparing it after hosting. From Campaigns expand **Multiplayer · Join or host**. Choose **Export for hosting** if moving from an offline file, another browser or another origin. The JSON contains the campaign's private content.
-2. At the server URL, expand the same panel. Select a campaign from this browser or choose the export file. Enter the server admin key and choose **Host campaign**. This creates a separate copy. Later offline changes do not sync.
-3. Bookmark the private GM address using **Session → GM link**. It is the credential for returning to this copy. The admin key creates campaigns and cannot recover a lost GM link.
-4. Open **Session → People & invites**, enter a name, select Player or Spectator, optionally set a password, and create the link. Deliver the individual link privately. Anyone with the link and any required password can use that identity. Revoke it in the same menu to disconnect all its sessions.
-5. Select a scene and choose **Share**. Give Everyone view access. Select each character page and give its player owner access. Share referenced equipment separately if the player needs its details. Drag a token on the shared board. For a summon or a standalone token, select it as GM and use **Control**. Open the entity drawer to place linked tokens.
-6. Open the same campaign from a second browser using an invite. Players can also paste their full invitation into the home menu. A bare server URL opens the home screen.
+1. Create a campaign on the homepage. The creator joins as GM. New campaigns have a presented Starting scene. Server admins manage users, membership and campaign metadata separately from their campaign roles.
+2. In the campaign click your name and role, then **People & invites**. Pick a role and generate 1–12 links. Send a different link privately to each person. GM invitations confer full campaign access. Keep unused links private or revoke them. Only successful acceptance consumes a link.
+3. Recipients create an account or sign in and join. Signed-in recipients confirm acceptance. Registration is open. Accounts without memberships see no playable campaigns. Admins can also add users manually in the campaign details on the homepage.
+4. Players can take any unowned standard or 5e player character, or create their own. Use NPC types for private characters. Use **Share** on a PC to grant or remove explicit owner rights. Use the session menu to switch characters. The active PC receives a linked token on the presented board if one doesn't already exist.
+5. Open a scene as GM and use the session menu to present it. Optional X and Y are world coordinates snapped to the grid. Presentation grants scene visibility unless a direct scene permission overrides it. Players follow scene changes. All tokens on visible scenes are visible. Keep private material on separate pages. Explicitly shared pages remain visible after switching scenes.
+6. Return via the home URL and choose a campaign. Sessions last up to 30 days. Sign out on shared devices.
 
-## Permissions and scope
+## Upgrading
 
-All campaign pages start hidden. Each page checks a named grant, then Everyone, then its parent. None explicitly denies inherited rights. View reads the page, control adds movement, edit adds editing to view, and owner grants both. Only GMs assign rights. Spectators can only view shared material. A per-token assignment overrides page control. A player still needs access to the scene. The GM can see every page including player notes. Shared scenes expose every token's name, appearance and position. Sharing a page exposes all its content, including text written about other pages. Keep GM secrets on separate unshared pages.
+Stop the old server and back up the entire data directory including assets and SQLite sidecars before upgrading. Old GM and player URLs no longer authenticate. With the previous GUMMER_ADMIN environment variable set, the first launch uses its value as the initial admin password. Have existing players register from the home URL. Expand each campaign in administration, select the matching account on each legacy row (including the GM), verify the role and save. This preserves the membership ID used by ownership and sharing. Adding a new membership instead will not carry over those rights.
 
-## Playing and preparing online
+Browser-only campaigns remain in their original browser and origin. Append /?offline=1 to the original site origin to open the local collection. Use **Export for server**, then **Import campaign** as admin. This creates an independent copy. Treat exports as private. Offline HTML remains a standalone option.
 
-Notebook and Tabletop use the same workspace as local campaigns. Use Notebook for rich text, databases, custom page types, the 5e compendium and character sheets. In Tabletop, open scene settings to upload a map or change the grid. Each browser remembers its layout per identity. Switching scenes only changes your own view.
+## Remote access
 
-GMs manage scenes, package settings, page types, permissions and invitations. Players can create personal pages and characters visible to themselves and the GM. Share these explicitly to show them to others. The Session menu shows who's online and the latest ten shared rolls. The server retains thirty. A GM can export campaign content from this menu. Keep a separate data directory backup to preserve invitations and permissions.
+HOST defaults to 127.0.0.1, PORT to 3000 and DATA_DIR to ./data. Keep data outside dist. Use an HTTPS reverse proxy or tunnel to the production port, forward WebSocket upgrades for /live and set PUBLIC_ORIGIN to the exact public browser origin without a trailing slash. Open that public origin before generating invitations. Loopback links only work on the host. No public address is provisioned automatically.
 
-## Saving and conflicts
-
-The server accepts campaign uploads and individual WebSocket messages up to 64 MiB. It saves accepted changes in SQLite and stores uploaded images on disk. A stale page, scene or template revision rejects the entire batch. Coordinate edits to the same page. After a conflict, the workspace reloads the server version. GMs can use **Session → Download unsaved copy** to recover the most recent rejected edit before reloading the browser. There is no offline queue or automatic merge. Check the saved status before leaving.
-
-Block visibility, fog of war, synchronized GM scene switching and automated backups remain outside this release.
+Campaign deletion removes campaign records and access. Uploaded asset files can remain on disk. Back up the whole data directory with the server stopped.

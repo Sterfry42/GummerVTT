@@ -113,3 +113,77 @@ body[data-role="spectator"]
 .readOnly .prose [data-id] > button[title="Replace image"] {
   display: none;
 }
+.lobby {
+  position: fixed;
+  inset: 0;
+  overflow: auto;
+  background: var(--paper);
+  padding: clamp(18px, 7vh, 90px) 14px;
+}
+.accountCard,
+.accountError {
+  max-width: 720px;
+  margin: auto;
+}
+.accountCard {
+  background: var(--side);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  padding: clamp(18px, 4vw, 42px);
+}
+.accountCard small {
+  color: var(--mint);
+  font-weight: 750;
+  letter-spacing: 0.12em;
+}
+.accountCard :is(div, form) {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 14px 0;
+}
+.accountCard :is(input, span) {
+  flex: 1;
+  min-width: 140px;
+}
+.accountCard form {
+  display: grid;
+}
+.accountCard details {
+  border-top: 1px solid var(--line);
+  padding: 14px 0;
+}
+.accountCard summary {
+  cursor: pointer;
+  font-weight: 650;
+}
+.live .campaignEntry {
+  width: 100%;
+  justify-content: flex-start;
+  margin-top: 8px;
+}
+.live button,
+.live select {
+  height: auto;
+  min-height: 38px;
+  overflow-wrap: anywhere;
+}
+.accountError {
+  position: sticky;
+  bottom: 0;
+  background: var(--side);
+  color: var(--ink);
+}
+.accountError:not(:empty) {
+  padding: 16px;
+  border-left: 4px solid coral;
+}
+#bar button.shortcut {
+  width: auto;
+  max-width: 140px;
+  overflow: hidden;
+}
+.liveDialog button {
+  margin: 4px;
+}

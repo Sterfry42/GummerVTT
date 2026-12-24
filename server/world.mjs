@@ -63,6 +63,7 @@ export function prepare(x) {
 }
 export function access(world, user, p) {
   if (user.role === "gm") return "owner";
+  const direct = p;
   while (p) {
     const entries = world.acl.filter((a) => a.page === p.id);
     const grant =
@@ -72,6 +73,7 @@ export function access(world, user, p) {
       return user.role === "spectator" && grant.right !== "none"
         ? "view"
         : grant.right;
+    if (direct === p && p.boardId && p.boardId === world.present) return "view";
     p = world.pages.find((x) => x.id === p.parentId);
   }
   return "none";
@@ -130,6 +132,7 @@ export function project(w, u) {
       }
     }
   return {
+    present: boards.some(([id]) => id === w.present) ? w.present : null,
     title: w.title,
     schemaRevision: w.schemaRevision ?? 0,
     schema: gm

@@ -1,3 +1,4 @@
+import WebSocket from "ws";
 import { patch } from "../server/workspace.mjs";
 import { newView } from "../src/catalog.ts";
 import { test } from "node:test";
@@ -78,17 +79,33 @@ test(
     });
     await start();
     const { w, pc, scene, board, snapshot } = campaign();
+    const api = (payload, cookie = "") =>
+      app.inject({
+        method: "POST",
+        url: "/api/account",
+        headers: { cookie },
+        payload,
+      });
+    const session = async (name, password, op = "register") => {
+      const r = await api({ op, name, password });
+      assert.equal(r.statusCode, 200, r.body);
+      return r.headers["set-cookie"].split(";")[0];
+    };
+    const key = await session("admin", admin, "login");
     const host = (auth) =>
       app.inject({
         method: "POST",
         url: "/api/host",
-        headers: { authorization: "Bearer " + auth },
+        headers: { cookie: auth },
         payload: snapshot,
       });
     assert.equal((await host("bad")).statusCode, 403);
-    const key = (await host(admin)).json().token;
+    const { world } = (await host(key)).json();
+    assert(world);
     async function client(token, password = "") {
-      const s = new WebSocket(base.replace("http", "ws") + "/live");
+      const s = new WebSocket(base.replace("http", "ws") + "/live", {
+        headers: { cookie: token },
+      });
       sockets.add(s);
       const queue = [];
       let wake;
@@ -107,21 +124,33 @@ test(
       }
       await once(s, "open");
       const send = (m) => s.send(JSON.stringify(m));
-      send({ op: "join", token, password });
+      send({ op: "join", world });
       const first = await next(() => true);
       return { s, first, send, next };
     }
     const owner = await client(key);
     assert(!JSON.stringify(owner.first).includes("Other campaign"));
-    async function invite(name, password = "") {
-      owner.send({ op: "invite", role: "player", name, password });
-      return (await owner.next((x) => x.invite)).invite;
+    async function invite(name) {
+      owner.send({ op: "invite", role: "player" });
+      const [token] = (await owner.next((x) => x.invite)).invite;
+      const cookie = await session(name, "password123");
+      assert.equal((await host(cookie)).statusCode, 403);
+      assert.equal(
+        (await api({ op: "lobby", token }, cookie)).json().info.role,
+        "player",
+      );
+      const results = await Promise.all(
+        [1, 2].map(() => api({ op: "accept", token }, cookie)),
+      );
+      assert.deepEqual(results.map((r) => r.statusCode).sort(), [200, 400]);
+      return cookie;
     }
-    const aKey = await invite("Ada", "pass"),
+    const aKey = await invite("Ada"),
       bKey = await invite("Ben");
-    assert((await client(aKey, "bad")).first.error);
-    const a = await client(aKey, "pass"),
+    assert((await client("bad")).first.error);
+    const a = await client(aKey),
       b = await client(bKey);
+    assert.deepEqual(a.first.state.available, [{ id: pc.id, title: pc.title }]);
     assert.deepEqual(a.first.state.pages, []);
     owner.send({
       op: "share",
@@ -254,7 +283,7 @@ test(
     await stop();
     await start();
     assert((await client(bKey)).first.error);
-    const rejoined = await client(aKey, "pass");
+    const rejoined = await client(aKey);
     assert.equal(rejoined.first.state.boards[0][1].tokens[0].x, 200);
     assert.deepEqual(
       new Map(rejoined.first.state.documents).get(page.id),
@@ -262,6 +291,28 @@ test(
     );
     w.docs = new Map(rejoined.first.state.documents);
     assert.equal(readSheet(w, pc).properties["standard.hp"], 6);
+    const lobby = (await api({ op: "lobby" }, key)).json();
+    const adminMember = lobby.members.find((m) => m.role === "gm");
+    const adminRemoval = {
+      op: "membership",
+      world,
+      member: adminMember.id,
+      role: "remove",
+    };
+    assert.equal((await api(adminRemoval, key)).statusCode, 400);
+    const promote = {
+      op: "membership",
+      world,
+      account: lobby.users.find((u) => u.name === "Ben").id,
+      role: "gm",
+    };
+    assert.equal((await api(promote, aKey)).statusCode, 400);
+    assert.equal((await api(promote, key)).statusCode, 200);
+    assert.equal((await api(adminRemoval, key)).statusCode, 200);
+    assert((await client(key)).first.error);
+    assert.equal((await client(bKey)).first.me.role, "gm");
+    assert.equal((await api({ op: "logout" }, bKey)).statusCode, 200);
+    assert((await client(bKey)).first.error);
   },
 );
 
@@ -371,4 +422,29 @@ test("remote commits include all dirty objects without opening local storage", (
     ),
   );
   assert.equal(workspace.unsaved, false);
+});
+
+import { choices, party, placeParty } from "../server/party.mjs";
+test("Only PCs can be claimed, claims serialize and presentation spawns once", () => {
+  const { pc, secret, snapshot, scene } = campaign(),
+    w = prepare(snapshot);
+  const rival = { ...player, id: "other" };
+  const users = [player, rival, spectator, gm];
+  w.boards[0][1].tokens = [];
+  assert.throws(() => party(w, player, { op: "claim", page: secret.id }));
+  assert.throws(() => party(w, spectator, { op: "claim", page: pc.id }));
+  party(w, player, { op: "claim", page: pc.id });
+  assert.throws(() => party(w, rival, { op: "claim", page: pc.id }));
+  assert.deepEqual(choices(w, rival).available, []);
+  assert.throws(() =>
+    party(w, player, { op: "present", board: scene.boardId }),
+  );
+  party(w, gm, { op: "present", board: scene.boardId });
+  placeParty(w, users);
+  placeParty(w, users);
+  const view = project(w, player);
+  assert.equal(view.boards[0][1].tokens.length, 1);
+  assert.equal(view.boards[0][1].tokens[0].movable, true);
+  assert.equal(project(w, rival).boards[0][1].tokens[0].movable, false);
+  assert(!view.pages.some((p) => p.id === secret.id));
 });
