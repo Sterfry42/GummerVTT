@@ -130,6 +130,8 @@ export function mountBoard(
   const key = id + (inline ? ":inline" : ":full");
   const table = new Table();
   table.board = board;
+  table.canMove = (t) =>
+    ws.referee || !!(t as Token & { movable?: boolean }).movable;
   function resolveArt(t: Token) {
     const linked = ws.pages.get(t.target?.objectId ?? "");
     return linked && sheetFor(ws, linked.typeId)?.document
@@ -185,7 +187,14 @@ export function mountBoard(
   const { undo, redo } = histories.get(id)!;
   let last = structuredClone(board.data);
   let disposed = false;
+  if (!ws.referee)
+    for (const id of ["add", "sceneSettings", "undo", "redo", "snap"])
+      $(id).hidden = true;
   function persist() {
+    if (!ws.referee) {
+      sync();
+      return;
+    }
     if (disposed) return;
     board.data.name = page.title;
     ws.setBoard(structuredClone(board.data));
@@ -193,6 +202,9 @@ export function mountBoard(
     for (const other of listeners.get(id) ?? []) if (other !== sync) other();
   }
   function sync() {
+    if (disposed || !ws.boards.has(id)) return;
+    undo.length = redo.length = 0;
+    library?.sync(true);
     table.cancel();
     board.data = structuredClone(ws.boards.get(id)!);
     last = structuredClone(board.data);
@@ -201,6 +213,20 @@ export function mountBoard(
   if (!listeners.has(id)) listeners.set(id, new Set());
   listeners.get(id)!.add(sync);
   function commit() {
+    if (!ws.referee && ws.remote) {
+      const t = board.find(table.selected),
+        prev = t && last.tokens.find((x) => x.id === t.id);
+      if (t && prev && table.canMove(t) && (prev.x !== t.x || prev.y !== t.y)) {
+        ws.remote.move(id, t.id, t.x, t.y);
+        const current = ws.boards.get(id)?.tokens.find((x) => x.id === t.id);
+        if (current) {
+          current.x = t.x;
+          current.y = t.y;
+        }
+      }
+      sync();
+      return;
+    }
     undo.push(last);
     if (undo.length > 50) undo.shift();
     redo.length = 0;
@@ -255,6 +281,7 @@ export function mountBoard(
       }
     });
   function inspect(t: Token) {
+    if (!ws.referee && !ws.pages.has(t.target?.objectId ?? "")) return;
     const linked = ws.pages.get(t.target?.objectId ?? "");
     if (library && linked && sheetFor(ws, linked.typeId))
       library.inspect(linked, t);
@@ -277,7 +304,12 @@ export function mountBoard(
       actions.append(name);
       const linked = ws.pages.get(selected.target?.objectId ?? "");
       const spec = linked && sheetFor(ws, linked.typeId);
-      if (library && spec) {
+      if (ws.remote && ws.referee)
+        action("Control", () => ws.remote!.control(id, selected.id));
+      if (!ws.referee) {
+        if (linked && ws.editable(linked) && spec)
+          action("Sheet", () => inspect(selected));
+      } else if (library && spec) {
         action("Sheet", () => inspect(selected));
         if (
           spec.health &&
@@ -305,9 +337,11 @@ export function mountBoard(
         action(linked ? "Convert note" : "Create character", () =>
           library.convert(selected),
         );
-      if (library && !linked) action("Assign", () => library.assign(selected));
-      action(linked ? "Placement" : "Edit", () => editor(selected));
-      action("Duplicate", () => duplicate(selected));
+      if (ws.referee && library && !linked)
+        action("Assign", () => library.assign(selected));
+      if (ws.referee)
+        action(linked ? "Placement" : "Edit", () => editor(selected));
+      if (ws.referee) action("Duplicate", () => duplicate(selected));
       const page = ws.pages.get(selected.target?.objectId ?? "");
       if (page) action("Notes", () => open(page, "document"));
       action("×", () => {
@@ -583,7 +617,7 @@ export function mountBoard(
         e.preventDefault();
         $(e.shiftKey ? "redo" : "undo").click();
       }
-      if (key === "d" && t) {
+      if (ws.referee && key === "d" && t) {
         e.preventDefault();
         duplicate(t);
       }
@@ -626,6 +660,7 @@ export function mountBoard(
           y: target.y + grid.step * dy,
         };
         if (t) {
+          if (!table.canMove(t)) return;
           board.place(t, point, true);
           if (
             Math.abs(t.x - table.center.x) * table.zoom >
@@ -650,11 +685,11 @@ export function mountBoard(
       select("select");
       render();
     }
-    if (key === "delete" && t) remove(t);
+    if (ws.referee && key === "delete" && t) remove(t);
     if (key === "v") select("select");
     if (key === "h") select("hand");
     if (key === "m") select("measure");
-    if (key === "s") $("snap").click();
+    if (ws.referee && key === "s") $("snap").click();
     if (key === "f") table.fit();
     if (key === "t") library?.show(true);
   };
@@ -662,6 +697,7 @@ export function mountBoard(
   area.ondragover = (e) => e.preventDefault();
   area.ondrop = async (e) => {
     e.preventDefault();
+    if (!ws.referee) return;
     const f = e.dataTransfer?.files[0];
     const r = area.getBoundingClientRect(),
       point = table.toWorld({ x: e.clientX - r.left, y: e.clientY - r.top });
@@ -750,3 +786,7 @@ export function mountBoard(
   };
 }
 const listeners = new Map<string, Set<() => void>>();
+
+export function syncBoard(id: string) {
+  for (const refresh of listeners.get(id) ?? []) refresh();
+}

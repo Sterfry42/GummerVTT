@@ -1,3 +1,4 @@
+import { patch } from "./workspace.mjs";
 import Fastify from "fastify";
 import websocket from "@fastify/websocket";
 import files from "@fastify/static";
@@ -86,6 +87,7 @@ export async function server({
       for (const child of n.content ?? []) scan(child);
     }
     for (const [, doc] of snapshot.documents) scan(doc);
+    for (const t of snapshot.schema?.templates ?? []) scan(t.doc);
     const assets = [];
     for (const key of needed)
       if (!known.has(key)) {
@@ -116,7 +118,7 @@ export async function server({
       .header("X-Content-Type-Options", "nosniff")
       .header("Referrer-Policy", "no-referrer");
   });
-  await app.register(websocket, { options: { maxPayload: 2 * 1024 * 1024 } });
+  await app.register(websocket, { options: { maxPayload: 64 * 1024 * 1024 } });
   app.get("/api/status", async () => ({ gummer: 1 }));
   app.post(
     "/api/host",
@@ -273,7 +275,36 @@ export async function server({
         check(r.clients.has(ws));
         check(m.seq === undefined || Number.isSafeInteger(m.seq));
         const next = structuredClone(r.w);
-        apply(next, u, m, members(u.world));
+        if (m.op === "patch") {
+          patch(next, u, m);
+          if (u.role !== "gm") {
+            const allowed = new Set(client.known);
+            for (const [key] of m.assets ?? []) {
+              check(
+                typeof key === "string" && !existsSync(assetPath(u.world, key)),
+                "Use a new asset ID",
+              );
+              allowed.add(key);
+            }
+            for (const ref of JSON.stringify(m.pages ?? []).match(
+              /asset:[a-f0-9-]{36}/gi,
+            ) ?? [])
+              check(allowed.has(ref), "Image is unavailable");
+          }
+          for (const [key, value] of m.assets ?? []) {
+            check(
+              /^asset:[a-f0-9-]{36}$/i.test(key) &&
+                typeof value === "string" &&
+                /^data:image\/(png|jpeg|webp|gif);base64,[a-zA-Z0-9+/=]+$/.test(
+                  value,
+                ),
+              "Unsupported image",
+            );
+            const path = assetPath(u.world, key);
+            if (!existsSync(path)) writeFileSync(path, value, { flag: "wx" });
+            else check(readFileSync(path, "utf8") === value, "Image conflict");
+          }
+        } else apply(next, u, m, members(u.world));
         db.prepare("UPDATE worlds SET body=? WHERE id=?").run(
           JSON.stringify(next),
           u.world,
@@ -290,7 +321,7 @@ export async function server({
               });
         } else broadcast(r, client, m.seq);
       } catch (e) {
-        send(ws, { error: e.message });
+        send(ws, { error: e.message, rejected: m?.seq });
         if (!client) ws.close(4003);
         else if (r.clients.has(ws)) sync(r, client);
       } finally {

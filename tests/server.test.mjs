@@ -1,3 +1,5 @@
+import { patch } from "../server/workspace.mjs";
+import { newView } from "../src/catalog.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { once } from "node:events";
@@ -175,6 +177,77 @@ test(
     a.send({ op: "roll", expr: "d20+3", mode: 1 });
     const result = await b.next((x) => x.state?.rolls.length);
     assert.equal(result.state.rolls[0].values.length, 2);
+    const image = "asset:11111111-2222-3333-4444-555555555555";
+    const rich = {
+      type: "doc",
+      content: [
+        {
+          type: "heading",
+          attrs: { level: 2 },
+          content: [{ type: "text", text: "Discovery" }],
+        },
+        { type: "image", attrs: { src: image } },
+      ],
+    };
+    const page = {
+      ...scene,
+      id: "journal",
+      title: "Discovery",
+      typeId: "core.page",
+      boardId: undefined,
+    };
+    const record = { key: page.id, page, doc: rich, base: null };
+    owner.send({
+      op: "patch",
+      pages: [record],
+      assets: [[image, "data:image/png;base64,AA=="]],
+      seq: 12,
+    });
+    await owner.next((x) => x.ack === 12);
+    const personal = note.state.pages.find(
+      (p) => p.title === "Personal journal",
+    );
+    a.send({
+      op: "patch",
+      pages: [
+        {
+          key: personal.id,
+          page: personal,
+          base: personal.revision,
+          doc: rich,
+        },
+      ],
+      seq: 13,
+    });
+    assert.match((await a.next((x) => x.rejected === 13)).error, /unavailable/);
+    owner.send({
+      op: "share",
+      page: page.id,
+      user: a.first.me.id,
+      right: "view",
+      seq: 14,
+    });
+    const shared = await a.next((x) => x.assets?.some(([id]) => id === image));
+    assert.deepEqual(new Map(shared.state.documents).get(page.id), rich);
+    a.send({
+      op: "patch",
+      pages: [
+        {
+          key: personal.id,
+          page: { ...personal, title: "Rollback" },
+          base: personal.revision,
+          doc: rich,
+        },
+        { ...record, base: 1 },
+      ],
+      seq: 15,
+    });
+    assert((await a.next((x) => x.rejected === 15)).error);
+    assert(
+      !(await a.next((x) => x.state)).state.pages.some(
+        (p) => p.title === "Rollback",
+      ),
+    );
     const closed = once(b.s, "close");
     owner.send({ op: "revoke", user: b.first.me.id });
     await closed;
@@ -183,7 +256,119 @@ test(
     assert((await client(bKey)).first.error);
     const rejoined = await client(aKey, "pass");
     assert.equal(rejoined.first.state.boards[0][1].tokens[0].x, 200);
+    assert.deepEqual(
+      new Map(rejoined.first.state.documents).get(page.id),
+      rich,
+    );
     w.docs = new Map(rejoined.first.state.documents);
     assert.equal(readSheet(w, pc).properties["standard.hp"], 6);
   },
 );
+
+test("hosted batch creates and removes a scene, a rich page and a custom template", () => {
+  const { snapshot } = campaign(),
+    world = prepare(snapshot),
+    root = world.pages[0];
+  const db = {
+    ...root,
+    id: "db",
+    parentId: root.id,
+    typeId: "core.database",
+    database: { views: [newView()], members: [] },
+  };
+  const doc = {
+    type: "doc",
+    content: [
+      {
+        type: "heading",
+        attrs: { level: 2 },
+        content: [{ type: "text", text: "Library" }],
+      },
+    ],
+  };
+  const t = { id: "custom.abc", name: "Lore", doc, fields: [] };
+  const b = newBoard();
+  const scene = {
+    ...root,
+    id: "scene",
+    parentId: root.id,
+    typeId: "table.scene",
+    boardId: b.id,
+  };
+  patch(world, gm, {
+    pages: [db, scene].map((page) => ({ key: page.id, page, doc, base: null })),
+    boards: [{ key: b.id, data: b, base: null }],
+    schemaBase: 0,
+    schema: { fields: [], templates: [t] },
+  });
+  assert.deepEqual(world.schema.templates, [t]);
+  assert.deepEqual(new Map(world.documents).get(db.id), doc);
+  assert.equal(new Map(world.boards).get(b.id).versionCounter, 1);
+  patch(world, gm, {
+    pages: [{ key: "scene", base: 1 }],
+    boards: [{ key: b.id, base: 1 }],
+  });
+  assert.equal(new Map(world.boards).has(b.id), false);
+  assert(!world.pages.some((p) => p.id === "scene"));
+});
+test("hosted editor rejects forged access, board changes and stale saves", () => {
+  const { snapshot, pc, board } = campaign(),
+    w = prepare(snapshot);
+  const update = {
+    pages: [
+      {
+        key: pc.id,
+        page: { ...pc, title: "Revised", right: "owner" },
+        doc: { type: "doc", content: [{ type: "paragraph" }] },
+        base: pc.revision,
+      },
+    ],
+  };
+  assert.throws(() => patch(w, player, update));
+  apply(w, gm, { op: "share", page: pc.id, user: player.id, right: "edit" }, [
+    player,
+  ]);
+  patch(w, player, update);
+  assert.equal(project(w, player).pages[0].right, "edit");
+  assert.throws(() => patch(w, player, update), /changed/);
+  assert.throws(() =>
+    patch(w, player, { boards: [{ key: board.id, base: 0, data: board }] }),
+  );
+  assert.throws(() =>
+    patch(w, player, { schema: { fields: [], templates: [] }, schemaBase: 0 }),
+  );
+  assert.throws(() => patch(w, player, { disabled: [] }));
+  assert.throws(() => patch(w, spectator, update));
+  apply(
+    w,
+    gm,
+    { op: "move", board: board.id, token: board.tokens[0].id, x: 33, y: 44 },
+    [],
+  );
+  assert.throws(
+    () => patch(w, gm, { boards: [{ key: board.id, data: board, base: 0 }] }),
+    /Scene changed/,
+  );
+});
+test("remote commits include all dirty objects without opening local storage", () => {
+  const batch = [];
+  const workspace = new Workspace({
+    gm: true,
+    save: (writes) => batch.push(...writes),
+  });
+  const root = workspace.create("core.campaign", "Journal", null);
+  const page = workspace.create("table.scene", "Marsh", root.id);
+  workspace.commit();
+  assert(
+    batch.some(([store, id]) => store === "boards" && id === page.boardId),
+  );
+  assert(batch.some(([store, id]) => store === "documents" && id === page.id));
+  workspace.remove(page);
+  workspace.commit();
+  assert(
+    batch.some(
+      ([store, id, value]) => store === "pages" && id === page.id && !value,
+    ),
+  );
+  assert.equal(workspace.unsaved, false);
+});

@@ -50,6 +50,7 @@ export function prepare(x) {
   });
   return {
     title: roots[0].title,
+    schema: x.schema ?? { fields: [], templates: [] },
     pages: x.pages,
     documents: x.pages.map((p) => [p.id, docs.get(p.id)]),
     boards,
@@ -118,8 +119,27 @@ export function project(w, u) {
       },
     ]);
   const documents = w.documents.filter(([id]) => visible.has(id));
+  const fields = new Set();
+  if (!gm)
+    for (const page of pages) {
+      for (const key of Object.keys(page.properties ?? {})) fields.add(key);
+      for (const view of page.database?.views ?? []) {
+        fields.add(view.sort);
+        for (const column of view.columns) fields.add(column);
+        for (const rule of view.rules) fields.add(rule.key);
+      }
+    }
   return {
     title: w.title,
+    schemaRevision: w.schemaRevision ?? 0,
+    schema: gm
+      ? w.schema
+      : {
+          fields: (w.schema?.fields ?? []).filter((f) => fields.has(f.id)),
+          templates: (w.schema?.templates ?? [])
+            .filter((t) => pages.some((p) => p.typeId === t.id))
+            .map((t) => ({ ...t, doc: { type: "doc", content: [] } })),
+        },
     disabled: w.disabled,
     revision: w.revision,
     rolls: w.rolls,
@@ -264,16 +284,19 @@ export function apply(w, u, m, users) {
       [m.x, m.y].every((n) => Number.isFinite(n) && Math.abs(n) <= 1e7),
       "Invalid position",
     );
+    board.versionCounter = (board.versionCounter ?? 0) + 1;
     token.x = m.x;
     token.y = m.y;
   } else if (m.op === "remove") {
     check(gm && token);
+    board.versionCounter = (board.versionCounter ?? 0) + 1;
     board.tokens.splice(board.tokens.indexOf(token), 1);
     w.controls = w.controls.filter(
       (a) => a.board !== board.id || a.token !== m.token,
     );
   } else if (m.op === "place") {
     check(gm && board && p && !p.boardId);
+    board.versionCounter = (board.versionCounter ?? 0) + 1;
     board.tokens.push({
       id: randomUUID(),
       name: p.title.slice(0, 60),

@@ -44,7 +44,9 @@ export function characterSheet(
   refresh: () => void,
   sharedRoll?: (expr: string, mode: number) => void,
 ) {
+  sharedRoll ??= w.remote?.roll;
   const d = node(document.body, "dialog", "", "folio");
+  d.dataset.page = p.id;
   d.onclose = () => {
     d.remove();
     refresh();
@@ -56,16 +58,19 @@ export function characterSheet(
   const identity = node(header, "div");
   const name = node(identity, "h2"),
     line = node(identity, "small");
-  btn(header, "Advance", () => void builder(w, () => draw(), p));
+  const editable = w.editable(p);
+  if (editable) btn(header, "Advance", () => void builder(w, () => draw(), p));
   btn(header, "×", () => d.close(), "Close character sheet");
   const tabs = node(d, "div", "", "f-tabs");
   const body = node(d, "div", "", "f-body");
   const result = node(d, "div", "Select a modifier to roll.", "f-result");
+  if (!editable) result.textContent = "View only";
   result.setAttribute("aria-live", "polite");
   let tab = "Overview",
     mode = 0;
   const data = () => readSheet(w, p);
   function save(page: Page) {
+    if (!w.editable(p)) return;
     writeSheet(w, p, page);
     w.commit(p);
   }
@@ -181,19 +186,20 @@ export function characterSheet(
     ) {
       const entry = node(host, "details");
       node(entry, "summary", title);
-      for (const dice of damage.match(/\d+d\d+(?: *[+-] *\d+)?/g) ?? [])
-        btn(entry, "Roll " + dice, () => {
-          if (sharedRoll) {
-            sharedRoll(dice, 0);
-            return;
-          }
-          try {
-            result.textContent =
-              title + " · " + dice + " = " + roll(dice).total;
-          } catch {
-            result.textContent = "Unsupported dice expression";
-          }
-        });
+      if (editable)
+        for (const dice of damage.match(/\d+d\d+(?: *[+-] *\d+)?/g) ?? [])
+          btn(entry, "Roll " + dice, () => {
+            if (sharedRoll) {
+              sharedRoll(dice, 0);
+              return;
+            }
+            try {
+              result.textContent =
+                title + " · " + dice + " = " + roll(dice).total;
+            } catch {
+              result.textContent = "Unsupported dice expression";
+            }
+          });
       node(entry, "p", text);
     }
     if (tab === "Overview") {
@@ -442,6 +448,11 @@ export function characterSheet(
         "Edit your full backstory and player notes in Notebook.",
       );
     }
+    if (!editable)
+      for (const control of body.querySelectorAll(
+        "input, textarea, select, button",
+      ))
+        control.setAttribute("disabled", "");
     body.scrollTop = old;
   }
   draw();

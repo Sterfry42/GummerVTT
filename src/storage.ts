@@ -32,7 +32,7 @@ const stores = [
   "definitions",
 ] as const;
 type Store = (typeof stores)[number];
-type Write = [Store, string, unknown?];
+export type Write = [Store, string, unknown?];
 const request = <T>(req: IDBRequest<T>) =>
   new Promise<T>((resolve, reject) => {
     req.onsuccess = () => resolve(req.result);
@@ -86,18 +86,45 @@ export type Layout = Navigation & {
   >;
 };
 export interface WorkspaceWriter {
-  save(page: Page, doc: Doc): void;
+  save(batch: Write[]): void;
+  gm: boolean;
+  busy: boolean;
+  roll(expr: string, mode: number): void;
+  control(board: string, token: string): void;
+  move(board: string, token: string, x: number, y: number): void;
 }
 export class Workspace {
-  private remote?: WorkspaceWriter;
+  remote?: WorkspaceWriter;
   constructor(remote?: WorkspaceWriter) {
     this.remote = remote;
+  }
+  editable(p: Page) {
+    return (
+      !this.remote ||
+      this.remote.gm ||
+      (!("right" in p) && p.createdBy === this.user) ||
+      ["edit", "owner"].includes((p as Page & { right: string }).right)
+    );
+  }
+  get referee() {
+    return !this.remote || this.remote.gm;
   }
   campaignSnapshot(root: string) {
     const pages = descendants([...this.pages.values()], root);
     const ids = new Set(pages.map((p) => p.id)),
       boardIds = new Set(pages.map((p) => p.boardId));
     const data = {
+      schema: {
+        fields: this.schema.fields,
+        templates: this.schema.templates.filter((t) =>
+          pages.some(
+            (p) =>
+              p.typeId === t.id ||
+              p.database?.defaultType === t.id ||
+              p.id === t.notesId,
+          ),
+        ),
+      },
       pages,
       documents: [...this.docs].filter(([id]) => ids.has(id)),
       boards: [...this.boards].filter(([id]) => boardIds.has(id)),
@@ -117,7 +144,7 @@ export class Workspace {
     this.pending.push(["definitions", "catalog", structuredClone(this.schema)]);
   }
   db!: IDBDatabase;
-  user = uid();
+  user: string = uid();
   pages = new Map<string, Page>();
   docs = new Map<string, Doc>();
   boards = new Map<string, BoardData>();
@@ -651,11 +678,6 @@ export class Workspace {
     }
   }
   commit(page?: Page) {
-    if (this.remote) {
-      if (page) this.remote.save(page, this.docs.get(page.id)!);
-      return;
-    }
-
     if (page) this.dirty.add(page.id);
     for (const id of this.dirty) {
       const p = this.pages.get(id)!,
@@ -702,12 +724,16 @@ export class Workspace {
         other,
       });
     }
+    if (this.remote) {
+      this.remote.save(this.pending.splice(0));
+      return;
+    }
     this.pending.push(["settings", "layout", structuredClone(this.layout)]);
     this.status("Saving…");
     queueMicrotask(() => void this.flush());
   }
   get unsaved() {
-    return this.writing || this.pending.length > 0;
+    return !!this.remote?.busy || this.writing || this.pending.length > 0;
   }
   // A single transaction publishes references, assets, records and the revision together.
   async flush() {

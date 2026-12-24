@@ -305,7 +305,8 @@ export function creationTypes(w: Workspace) {
     ([id]) =>
       w.enabled(types.get(id)?.packageId ?? "") &&
       id !== "core.campaign" &&
-      (w.tabletopEnabled || id !== "table.scene"),
+      (w.referee || !id.startsWith("custom.")) &&
+      ((w.referee && w.tabletopEnabled) || id !== "table.scene"),
   );
 }
 export function defaultType(w: Workspace, db?: Page, view?: SavedView) {

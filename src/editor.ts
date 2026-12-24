@@ -485,6 +485,7 @@ export function editDocument(
     return list;
   };
   function popup() {
+    if (!ws.editable(page)) return;
     if (!ed || ed.isDestroyed || !ed.isFocused) return;
     const { empty, $from, from } = ed.state.selection;
     close();
@@ -563,6 +564,7 @@ export function editDocument(
     menu.scrollTop = 0;
   }
   ed = new Editor({
+    editable: ws.editable(page),
     element: root,
     content: decode(ws.docs.get(page.id)!),
     enableContentCheck: true,
@@ -687,6 +689,7 @@ export function editDocument(
       },
     },
     onUpdate: ({ editor }) => {
+      if (!ws.editable(page)) return;
       ws.docs.set(page.id, encode(editor.getJSON()));
       ws.commit(page);
       window.dispatchEvent(new Event("art-change"));
@@ -805,7 +808,7 @@ export function editDocument(
   const at = (y: number) =>
     [...dom.children].findIndex((el) => el.getBoundingClientRect().bottom >= y);
   root.onmousemove = (e) => {
-    if (dragging) return;
+    if (!ws.editable(page) || dragging) return;
     index = at(e.clientY);
     const el = dom.children[index];
     if (!el) {

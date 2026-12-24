@@ -295,6 +295,10 @@ function drawPins() {
   }
 }
 function home() {
+  if (ws.remote) {
+    location.replace("/");
+    return;
+  }
   dispose();
   dispose = () => {};
   shown = "";
@@ -415,7 +419,8 @@ function parentSelect(selected: string | null, exclude?: Page) {
   if (!ws.scope) el.add(new Option("Workspace", ""));
   const skip = exclude ? descendants(ws.list, exclude.id) : [];
   for (const page of ws.list)
-    if (!skip.includes(page)) el.add(new Option(page.title, page.id));
+    if (ws.editable(page) && !skip.includes(page))
+      el.add(new Option(page.title, page.id));
   el.value = selected ?? ws.scope ?? "";
 }
 function create(
@@ -423,6 +428,13 @@ function create(
   scene = ws.layout.tabletop,
   requested?: string,
 ) {
+  if (!ws.referee) {
+    if (scene || document.body.dataset.role === "spectator") {
+      notify("Ask the GM to create this");
+      return;
+    }
+    if (parent && !ws.editable(ws.pages.get(parent)!)) parent = null;
+  }
   modal(
     scene ? "New scene" : "New page",
     '<input id="ptitle" aria-label="Page title" maxlength="60" required placeholder="Untitled"><label>Type<select id="kind"></select></label><label>Inside<select id="parent"></select></label><button class="accent">Create page</button>',
@@ -471,6 +483,10 @@ function create(
   input("ptitle").focus();
 }
 function manage(p: Page) {
+  if (!ws.referee) {
+    notify("Page settings are managed by the GM");
+    return;
+  }
   modal(
     "Page settings",
     '<input id="ptitle" aria-label="Page title" maxlength="60" required><label>Move to<select id="parent"></select></label><button class="accent">Save changes</button><button type="button" id="asType">Save as page type</button><button type="button" id="child">Add child page</button><button type="button" id="copyPage">Duplicate with children</button><button type="button" class="danger" id="removePage">Delete page</button>',
@@ -640,6 +656,7 @@ function palette(commands = false) {
     {
       label: "Create New Campaign",
       run: () => {
+        if (ws.remote) return;
         home();
         $("newCampaign").click();
       },
@@ -1017,9 +1034,11 @@ function render() {
   const kind = definition(p);
   article.innerHTML =
     '<div class="kind"><i></i></div><input id="pageTitle" maxlength="60" aria-label="Document title"><div id="editor"></div>';
+  article.classList.toggle("readOnly", !ws.editable(p));
   article.querySelector("i")!.dataset.lucide = kind.icon;
   article.querySelector(".kind")!.append(kind.label);
   const title = input("pageTitle");
+  title.readOnly = !ws.editable(p);
   title.value = p.title;
   title.onchange = () => {
     p.title = title.value.trim() || p.title;
@@ -1090,17 +1109,14 @@ function render() {
   }
 }
 async function start() {
-  if (location.hash.startsWith("#join=")) {
-    joinHosted();
-    return;
-  }
+  const hosted = location.hash.startsWith("#join=");
   ws.status = (text) => {
     if ($("homeSave")) $("homeSave").hidden = !ws.failed;
     $("saved").textContent = ws.failed ? "Save stopped · options" : text;
     $("saved").classList.toggle("danger", ws.failed);
   };
   try {
-    await ws.open();
+    if (!hosted) await ws.open();
     brand();
     appearance(ws);
     if (!/Mac|iPhone|iPad/.test(navigator.platform))
@@ -1113,8 +1129,9 @@ async function start() {
     return;
   }
   if (innerWidth < 760) ws.layout.collapsed = true;
-  ws.layout.tabletop ??=
-    !!ws.active.boardId && ws.layout.views[ws.active.id] === "board";
+  if (!hosted)
+    ws.layout.tabletop ??=
+      !!ws.active.boardId && ws.layout.views[ws.active.id] === "board";
   button(
     $("perspective"),
     "Notebook",
@@ -1152,7 +1169,12 @@ async function start() {
         a.click();
         setTimeout(() => URL.revokeObjectURL(a.href), 15000);
       });
-    } else notify("Autosaves to this browser on this device");
+    } else
+      notify(
+        ws.remote
+          ? "Changes save on the campaign server"
+          : "Autosaves to this browser on this device",
+      );
   });
   click("prev", () => historyMove(back, forward));
   click("next", () => historyMove(forward, back));
@@ -1220,7 +1242,16 @@ async function start() {
   window.addEventListener("beforeunload", (e) => {
     if (ws.unsaved) e.preventDefault();
   });
-  ws.status("Saved locally");
-  home();
+  if (hosted) {
+    joinHosted(ws, (full) => {
+      if (full) {
+        appearance(ws);
+        render();
+      } else chromeUI();
+    });
+  } else {
+    ws.status("Saved locally");
+    home();
+  }
 }
 start();

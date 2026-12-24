@@ -1,6 +1,6 @@
 # Gummer VTT
 
-A local-first tabletop with optional [headless multiplayer hosting](HOSTING.md). Open The Emberwilds or create a campaign from the home screen. Local play needs no account or server.
+A local-first tabletop with optional [headless multiplayer hosting](HOSTING.md). Open The Emberwilds or create a campaign from the home screen. Local play needs no account or server. Hosted campaigns use the same Notebook and Tabletop with per-page sharing, player token control and shared rolls. See [First session](HOSTING.md#first-session) to invite players.
 
 ## Run
 

@@ -1,10 +1,11 @@
-import Phaser from "phaser";
-import { Table } from "./view";
-import { Board, type BoardData, type Token } from "./model";
+import { install, type Schema } from "./catalog";
+import { notify, syncBoard } from "./tabletop";
+import { connectTray } from "./tray";
+import { packages } from "./packages/registry";
+import { type BoardData } from "./model";
 import { Workspace, assets } from "./storage";
 import type { Page, Doc } from "./packages/registry";
-import { words, artwork } from "./sections";
-import { characterSheet } from "./character";
+
 import "./hosted.css";
 
 type Member = { name: string; id: string; role: string };
@@ -14,6 +15,8 @@ type State = {
   documents: [string, Doc][];
   boards: [string, BoardData][];
   title: string;
+  schema?: Schema;
+  schemaRevision: number;
   disabled: string[];
   rolls: { who: string; label: string; total: number; values: number[] }[];
   acl: { page: string; user: string; right: string }[];
@@ -136,12 +139,12 @@ export function hostMenu(host: HTMLElement, w: Workspace) {
     .catch(() => {});
 }
 
-export function joinHosted() {
+type Scene = BoardData & { versionCounter?: number };
+export function joinHosted(w: Workspace, refresh: (full: boolean) => void) {
   const token = location.hash.slice(6);
   const root = el(document.body, "div", "", "live");
   const header = el(root, "div", "", "liveHeader");
-  const title = el(header, "b", "Gummer"),
-    status = el(header, "span", "Connecting…");
+  const title = el(header, "b", "Connecting to Gummer…");
   const login = el(header, "div"),
     password = field(login, "Password if set", "password");
   const join = button(login, "Connect", connect);
@@ -149,46 +152,393 @@ export function joinHosted() {
     if (e.key === "Enter") connect();
   };
   button(header, "Leave", () => location.replace("/"));
-  const side = el(root, "div", "", "liveSide"),
-    center = el(root, "div", "", "liveCenter");
-  const foot = el(root, "div", "", "liveFoot");
-  const feedback = el(foot, "span");
-  let sheetRoll = 0;
+  const feedback = el(header, "small");
+  const session = button(document.getElementById("bar")!, "Session", panel);
+  session.id = "session";
+  const share = button(document.getElementById("sub")!, "Share", () =>
+    permissions(w.active as Shared),
+  );
+  share.id = "sharePage";
   let socket: WebSocket,
     state: State,
     me: Member,
     users: Member[] = [],
     online: string[] = [],
-    active = "",
-    last = "",
     seq = 0,
-    stopped = false;
-  let dispose = () => {},
-    board: Board | undefined,
-    table: Table | undefined;
-  const pending = new Map<number, string>();
-  const w = new Workspace({
-    save(page, doc) {
-      const base = page.revision;
-      if (send({ op: "edit", page: page.id, base, doc, title: page.title }))
-        page.revision++;
-    },
-  });
-  function send(action: Record<string, unknown>) {
+    started = false;
+  let conflict: Blob | undefined;
+  let sessionKey = "",
+    dirtySchema = false,
+    timer = 0,
+    flight = 0,
+    rollSeq = 0,
+    failed = false;
+  const bases = new Map<string, number | null>();
+  const dirtyPages = new Set<string>(),
+    dirtyBoards = new Set<string>(),
+    sending = new Set<string>();
+  let known = new Set<string>();
+  const hasWork = () =>
+    !!(dirtySchema || dirtyPages.size || dirtyBoards.size || flight);
+  function send(data: Record<string, unknown>) {
     if (socket.readyState !== 1 || !me) {
-      feedback.textContent = "Disconnected · reopen before editing";
-      return false;
+      notify("Reconnect to save");
+      return 0;
     }
-    feedback.textContent = "";
-    const n = ++seq;
-    if (action.op === "edit") pending.set(n, String(action.page));
-    socket.send(JSON.stringify({ ...action, seq: n }));
-    return true;
+    const msg = JSON.stringify({ ...data, seq: ++seq });
+    if (msg.length > 63000000) {
+      notify("Change too large. Reduce the image size.");
+      return 0;
+    }
+    socket.send(msg);
+    return seq;
+  }
+  function flush() {
+    if (flight || failed || !hasWork()) return;
+    const pages = [...dirtyPages].map((key) => ({
+      key,
+      base: bases.has(key)
+        ? bases.get(key)
+        : (state.pages.find((p) => p.id === key)?.revision ?? null),
+      page: w.pages.get(key),
+      doc: w.docs.get(key),
+    }));
+    const boards = [...dirtyBoards].map((key) => {
+      const prior = state.boards.find(([id]) => id === key)?.[1] as
+        Scene | undefined;
+      return {
+        key,
+        base: bases.has(key)
+          ? bases.get(key)
+          : prior
+            ? (prior.versionCounter ?? 0)
+            : null,
+        data: w.boards.get(key),
+      };
+    });
+    const refs = new Set(
+      JSON.stringify([pages, boards, dirtySchema ? w.schema : null]).match(
+        /asset:[a-f0-9-]{36}/gi,
+      ) ?? [],
+    );
+    const images = [...assets].filter(([id]) => refs.has(id) && !known.has(id));
+    flight = send({
+      op: "patch",
+      pages,
+      boards,
+      assets: images,
+      ...(dirtySchema
+        ? {
+            schema: w.schema,
+            schemaBase: bases.get("schema") ?? state.schemaRevision ?? 0,
+          }
+        : {}),
+    });
+    if (!flight) {
+      w.status("Save interrupted");
+      return;
+    }
+    for (const id of [...dirtyPages, ...dirtyBoards]) sending.add(id);
+    if (dirtySchema) sending.add("schema");
+    bases.clear();
+    dirtyPages.clear();
+    dirtyBoards.clear();
+    dirtySchema = false;
+  }
+  function queue() {
+    if (!hasWork()) return;
+    w.status("Saving…");
+    clearTimeout(timer);
+    timer = window.setTimeout(flush, 100);
+  }
+  function roll(expr: string, mode = 0) {
+    rollSeq = send({ op: "roll", expr, mode });
+  }
+  function control(board: string, token: string) {
+    const d = el(root, "dialog", "", "liveDialog");
+    el(d, "h3", "Token control");
+    const owner = select(d, "Token control", [
+      ["inherit", "Use page control"],
+      ["gm", "GM only"],
+      ["*", "All players"],
+      ...users.filter((u) => u.role === "player").map((u) => [u.id, u.name]),
+    ]);
+    owner.value =
+      state.controls.find((c) => c.board === board && c.token === token)
+        ?.user ?? "inherit";
+    button(d, "Apply", () => {
+      send({ op: "assign", board, token, user: owner.value });
+      d.close();
+    });
+    button(d, "Cancel", () => d.close());
+    d.onclose = () => d.remove();
+    d.showModal();
+  }
+  function panel() {
+    const d = el(root, "dialog", "", "liveDialog");
+    el(d, "h3", state.title);
+    el(d, "p", me.name + " · " + me.role + " · Online: " + online.join(", "));
+    if (w.referee) {
+      button(d, "People & invites", () => {
+        d.close();
+        manage();
+      });
+      button(d, "GM link", () => {
+        d.close();
+        showLink(
+          link(token),
+          "Bookmark this private GM link. Never send it to players.",
+        );
+      });
+      if (conflict)
+        button(d, "Download unsaved copy", () => {
+          const a = document.createElement("a");
+          a.download = "gummer-conflict.json";
+          a.href = URL.createObjectURL(conflict!);
+          a.click();
+          setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+        });
+      button(d, "Export campaign", () => {
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(
+          new Blob([JSON.stringify(w.campaignSnapshot(w.scope!))]),
+        );
+        a.download = "campaign.gummer.json";
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+      });
+      el(d, "h4", "Packages");
+      for (const pkg of packages.values()) {
+        const label = el(d, "label", pkg.id);
+        const c = el(label, "input");
+        c.type = "checkbox";
+        c.checked = w.enabled(pkg.id);
+        c.disabled = pkg.id === "gummer.standard";
+        c.onchange = () => {
+          const disabled = new Set(state.disabled);
+          if (c.checked) disabled.delete(pkg.id);
+          else disabled.add(pkg.id);
+          send({ op: "patch", disabled: [...disabled] });
+          d.close();
+        };
+      }
+    }
+    el(d, "h4", "Shared rolls");
+    for (const r of state.rolls.slice(0, 10))
+      el(d, "p", r.who + " · " + r.label + " → " + r.total);
+    button(d, "Leave session", () => location.replace("/"));
+    button(d, "Done", () => d.close());
+    d.onclose = () => d.remove();
+    d.showModal();
   }
   function closeDialogs() {
     document
       .querySelectorAll<HTMLDialogElement>("dialog[open]")
       .forEach((d) => d.close());
+  }
+  function setup() {
+    w.user = me.id;
+    sessionKey = "gummer.layout." + me.id;
+    try {
+      Object.assign(
+        w.layout,
+        JSON.parse(localStorage.getItem(sessionKey) ?? "{}"),
+      );
+    } catch {}
+    w.remote = {
+      gm: me.role === "gm",
+      get busy() {
+        return hasWork();
+      },
+      control,
+      roll,
+      move(board, token, x, y) {
+        send({ op: "move", board, token, x, y });
+      },
+      save(batch) {
+        try {
+          localStorage.setItem(sessionKey, JSON.stringify(w.layout));
+        } catch {}
+        for (const [kind, key] of batch) {
+          if (!sending.has(key) && !bases.has(key)) {
+            if (kind === "pages")
+              bases.set(
+                key,
+                state.pages.find((p) => p.id === key)?.revision ?? null,
+              );
+            if (kind === "boards") {
+              const scene = state.boards.find(([id]) => id === key)?.[1] as
+                Scene | undefined;
+              bases.set(key, scene ? (scene.versionCounter ?? 0) : null);
+            }
+          }
+          if (kind === "pages") dirtyPages.add(key);
+          if (kind === "boards") dirtyBoards.add(key);
+          if (kind === "definitions" && w.referee) {
+            if (!dirtySchema && !sending.has("schema"))
+              bases.set("schema", state.schemaRevision ?? 0);
+            dirtySchema = true;
+          }
+        }
+        queue();
+      },
+    };
+    connectTray(roll);
+    share.hidden = !w.referee;
+    document.body.dataset.role = me.role;
+  }
+  function receive(next: State, ack?: number) {
+    const own = !!ack && ack === flight;
+    if (own) {
+      for (const key of sending) {
+        if (dirtyPages.has(key))
+          bases.set(
+            key,
+            next.pages.find((p) => p.id === key)?.revision ?? null,
+          );
+        if (dirtyBoards.has(key)) {
+          const scene = next.boards.find(([id]) => id === key)?.[1] as
+            Scene | undefined;
+          bases.set(key, scene ? (scene.versionCounter ?? 0) : null);
+        }
+        if (key === "schema" && dirtySchema)
+          bases.set(key, next.schemaRevision);
+      }
+      flight = 0;
+      sending.clear();
+    }
+    let full =
+      !started ||
+      failed ||
+      JSON.stringify(state?.disabled) !== JSON.stringify(next.disabled);
+    const changedSchema =
+      !state || state.schemaRevision !== next.schemaRevision;
+    if (
+      !dirtySchema &&
+      !sending.has("schema") &&
+      next.schema &&
+      (changedSchema || failed || !w.referee)
+    ) {
+      w.schema = structuredClone(next.schema);
+      for (const t of w.schema.templates) install(t);
+    }
+    const docs = new Map(next.documents),
+      ids = new Set(next.pages.map((p) => p.id));
+    const previous = new Map(state?.pages.map((p) => [p.id, p]));
+    for (const [id] of w.pages)
+      if (!ids.has(id) && !dirtyPages.has(id) && !sending.has(id)) {
+        w.pages.delete(id);
+        w.docs.delete(id);
+        full = true;
+        closeDialogs();
+      }
+    let pagesChanged = false;
+    for (const p of next.pages) {
+      const old = previous.get(p.id);
+      if (old && old.right !== p.right) {
+        full = true;
+        closeDialogs();
+      }
+      if (dirtyPages.has(p.id) || sending.has(p.id)) continue;
+      const remote =
+        !own &&
+        (!old || old.revision !== p.revision || old.parentId !== p.parentId);
+      if (remote) pagesChanged = true;
+      if (remote && p.id === w.layout.active) {
+        full = true;
+        if (started) closeDialogs();
+      }
+      if (
+        remote &&
+        started &&
+        document.querySelector(".folio")?.getAttribute("data-page") === p.id
+      )
+        closeDialogs();
+      const copy = structuredClone(p),
+        existing = w.pages.get(p.id);
+      if (existing) {
+        for (const k of Object.keys(existing))
+          if (!(k in copy)) Reflect.deleteProperty(existing, k);
+        Object.assign(existing, copy);
+      } else w.pages.set(p.id, copy);
+      if (remote || failed || !w.docs.has(p.id))
+        w.docs.set(p.id, structuredClone(docs.get(p.id)!));
+    }
+    const boardIds = new Set(next.boards.map(([id]) => id));
+    for (const id of w.boards.keys())
+      if (!boardIds.has(id) && !dirtyBoards.has(id) && !sending.has(id))
+        w.boards.delete(id);
+    for (const [id, b] of next.boards) {
+      if (dirtyBoards.has(id) || sending.has(id)) continue;
+      const changed = JSON.stringify(w.boards.get(id)) !== JSON.stringify(b);
+      w.boards.set(id, structuredClone(b));
+      if (!full && ((!own && changed) || pagesChanged)) syncBoard(id);
+    }
+    const prevRoll = state?.rolls[0];
+    state = next;
+    if (!w.pages.size) {
+      document.getElementById("workspace")!.hidden = true;
+      header.hidden = false;
+      title.textContent = "Waiting for a shared page";
+      if (me.role === "player" && !header.querySelector(".newNote"))
+        button(header, "New note · you + GM", () =>
+          send({ op: "create", title: "My notes" }),
+        ).className = "newNote";
+      started = false;
+      return;
+    }
+    header.hidden = true;
+    if (!started || !w.active) {
+      const campaign = w.campaigns[0];
+      if (w.referee && campaign) w.enterCampaign(campaign.id);
+      else {
+        w.scope = undefined;
+        if (!w.active) {
+          w.layout.active = (
+            next.pages.find((p) => p.boardId) ?? next.pages[0]
+          ).id;
+          w.layout.tabletop = !!w.pages.get(w.layout.active)?.boardId;
+          w.layout.tabs = [w.layout.active];
+        }
+      }
+      full = true;
+    }
+    (w.layout.disabled ??= {})[w.scope ?? ""] = next.disabled;
+    if (!w.tabletopEnabled || !w.active.boardId) w.layout.tabletop = false;
+    w.layout.tabs = w.layout.tabs.filter((id) => w.pages.has(id));
+    if (!w.layout.tabs.includes(w.active.id)) w.layout.tabs.push(w.active.id);
+    session.textContent = "Session · " + online.length;
+    document.title = state.title + " · Gummer";
+    document.getElementById("workspace")!.hidden = false;
+    if (pagesChanged && w.active.database) full = true;
+    if (full || own || pagesChanged) refresh(full);
+    if (pagesChanged && !full)
+      window.dispatchEvent(new Event("property-update"));
+    if (
+      started &&
+      next.rolls[0] &&
+      (ack === rollSeq ||
+        JSON.stringify(prevRoll) !== JSON.stringify(next.rolls[0]))
+    ) {
+      const r = next.rolls[0],
+        msg =
+          r.who +
+          " · " +
+          r.label +
+          " [" +
+          r.values.join(", ") +
+          "] → " +
+          r.total;
+      const out =
+        document.querySelector(".folio .f-result") ??
+        document.getElementById("outcome");
+      if (out && ack === rollSeq) out.textContent = msg;
+      else notify(msg);
+    }
+    started = true;
+    failed = false;
+    if (!hasWork()) w.status("Saved online");
+    else queue();
   }
   function connect() {
     if (socket && socket.readyState < 2) return;
@@ -201,28 +551,42 @@ export function joinHosted() {
     socket.onclose = (e) => {
       join.disabled = false;
       login.hidden = false;
-      status.textContent = "Disconnected";
+      header.hidden = false;
+      title.textContent = "Disconnected";
       closeDialogs();
-      if (pending.size)
-        feedback.textContent =
-          "Save interrupted. Check your changes after reconnecting.";
-      pending.clear();
-      side.replaceChildren();
-      dispose();
-      center.replaceChildren();
-      last = "";
+      document.getElementById("workspace")!.hidden = true;
       if (e.code === 4003) {
-        stopped = true;
-        feedback.textContent ||= "Access revoked or invalid invite";
-      } else if (!stopped) setTimeout(connect, 2500);
+        feedback.textContent ||= "Access revoked or invalid link";
+        return;
+      }
+      if (hasWork()) {
+        feedback.textContent =
+          "Save interrupted. Reload to restore the server copy.";
+        return;
+      }
+      started = false;
+      setTimeout(connect, 2200);
     };
     socket.onmessage = (e) => {
       const packet = JSON.parse(e.data);
       if (packet.error) {
         feedback.textContent = packet.error;
-        pending.clear();
-        closeDialogs();
-        last = "";
+        notify(packet.error);
+        if (!me) return;
+        if (packet.rejected === flight) {
+          if (w.referee && w.scope) {
+            conflict = new Blob([JSON.stringify(w.campaignSnapshot(w.scope))]);
+            notify("Save rejected. Download the unsaved copy from Session.");
+          }
+          flight = 0;
+          bases.clear();
+          dirtyPages.clear();
+          dirtyBoards.clear();
+          sending.clear();
+          dirtySchema = false;
+          failed = true;
+          closeDialogs();
+        }
         return;
       }
       if (packet.invite) {
@@ -232,86 +596,32 @@ export function joinHosted() {
         );
         return;
       }
-      if (!login.hidden) feedback.textContent = "";
-      stopped = false;
-      login.hidden = true;
-      pending.delete(packet.ack);
       if (packet.move) {
-        const move = packet.move;
-        const x = state.boards
-          .find(([id]) => id === move.board)?.[1]
-          .tokens.find((t) => t.id === move.token);
-        if (x) {
-          x.x = move.x;
-          x.y = move.y;
-          if (board && board.data.id === move.board && table) {
-            const placed = board.find(move.token);
-            if (placed) {
-              if (table.selected === move.token && !packet.ack) table.cancel();
-              placed.x = x.x;
-              placed.y = x.y;
-              table.invalidate();
-            }
+        const m = packet.move;
+        for (const board of [
+          state.boards.find(([id]) => id === m.board)?.[1],
+          w.boards.get(m.board),
+        ] as (Scene | undefined)[]) {
+          const t = board?.tokens.find((t) => t.id === m.token);
+          if (board && t) {
+            t.x = m.x;
+            t.y = m.y;
+            board.versionCounter = (board.versionCounter ?? 0) + 1;
           }
         }
+        if (!packet.ack) syncBoard(m.board);
         return;
       }
-      state = packet.state;
-      const result = document.querySelector(".folio .f-result");
-      if (
-        result &&
-        packet.ack &&
-        state.rolls.length &&
-        packet.ack === sheetRoll
-      ) {
-        const r = state.rolls[0];
-        result.textContent =
-          r.label + " · [" + r.values.join(", ") + "] → " + r.total;
-      }
+      login.hidden = true;
+      feedback.textContent = "";
       me = packet.me;
       users = packet.users;
       online = packet.online;
-      for (const id of assets.keys())
-        if (!packet.keep.includes(id)) assets.delete(id);
+      if (!w.remote) setup();
+      for (const id of known) if (!packet.keep.includes(id)) assets.delete(id);
+      known = new Set(packet.keep);
       for (const [id, value] of packet.assets) assets.set(id, value);
-      const docs = new Map(state.documents);
-      const keep = new Set(state.pages.map((p) => p.id));
-      for (const id of w.pages.keys())
-        if (!keep.has(id)) {
-          w.pages.delete(id);
-          w.docs.delete(id);
-          closeDialogs();
-        }
-      for (const page of state.pages) {
-        const old = w.pages.get(page.id) as Shared | undefined;
-        if (old && old.right !== page.right) {
-          closeDialogs();
-          last = "";
-        }
-        if (
-          old &&
-          [...pending.values()].includes(page.id) &&
-          old.right === page.right
-        )
-          continue;
-        if (
-          old &&
-          old.revision !== page.revision &&
-          page.id === active &&
-          !packet.ack
-        )
-          closeDialogs();
-        w.pages.set(page.id, old ? Object.assign(old, page) : page);
-        w.docs.set(page.id, docs.get(page.id)!);
-      }
-      w.layout.disabled = { "": state.disabled };
-      title.textContent = state.title;
-      status.textContent =
-        me.name + " · " + me.role + " · " + online.length + " online";
-      if (!keep.has(active))
-        active =
-          state.pages.find((p) => p.boardId)?.id ?? state.pages[0]?.id ?? "";
-      draw();
+      receive(packet.state, packet.ack);
     };
   }
   function showLink(value: string, label: string) {
@@ -400,243 +710,6 @@ export function joinHosted() {
     button(d, "Done", () => d.close());
     d.onclose = () => d.remove();
     d.showModal();
-  }
-  function draw() {
-    side.replaceChildren();
-    const gm = me.role === "gm";
-    if (gm) {
-      button(side, "People & invites", manage);
-      button(side, "Save GM link", () =>
-        showLink(
-          link(token),
-          "Bookmark this private GM link to return. Never give it to players.",
-        ),
-      );
-    }
-    if (me.role !== "spectator") {
-      const create = (scene: boolean) => {
-        const title = prompt(
-          scene
-            ? "Scene name"
-            : gm
-              ? "Private note title"
-              : "Note title · visible to you and the GM",
-        )?.trim();
-        if (title) send({ op: "create", scene, title });
-      };
-      button(side, gm ? "New private note" : "New note · you + GM", () =>
-        create(false),
-      );
-      if (gm) button(side, "New scene", () => create(true));
-    }
-    el(side, "h4", "Campaign");
-    for (const p of state.pages) {
-      const b = button(side, (p.boardId ? "◈  " : "") + p.title, () => {
-        active = p.id;
-        draw();
-      });
-      b.setAttribute("aria-pressed", String(active === p.id));
-    }
-    el(side, "h4", "Shared rolls");
-    if (me.role !== "spectator") {
-      const bar = el(side, "div"),
-        expr = field(bar, "d20");
-      const submit = () => send({ op: "roll", expr: expr.value || "d20" });
-      expr.onkeydown = (e) => {
-        if (e.key === "Enter") submit();
-      };
-      button(bar, "Roll", submit);
-    }
-    for (const r of state.rolls.slice(0, 8))
-      el(side, "p", r.who + " · " + r.label + " → " + r.total);
-    const p = w.pages.get(active) as Shared | undefined;
-    if (!p) {
-      dispose();
-      center.replaceChildren();
-      el(center, "p", "Waiting for the GM to share a scene or page.");
-      last = "";
-      return;
-    }
-    const scene = state.boards.find(([id]) => id === p.boardId)?.[1];
-    const stamp =
-      p.id +
-      ":" +
-      p.right +
-      ":" +
-      (scene
-        ? JSON.stringify([users, state.controls, state.pages.map((q) => q.id)])
-        : p.revision);
-    if (stamp === last) {
-      if (
-        scene &&
-        board &&
-        table &&
-        JSON.stringify(board.data) !== JSON.stringify(scene)
-      ) {
-        table.cancel();
-        board.data = structuredClone(scene);
-        table.invalidate();
-        table.onSelect();
-      }
-      return;
-    }
-    last = stamp;
-    dispose();
-    dispose = () => {};
-    center.replaceChildren();
-    const top = el(center, "div", "", "liveTools");
-    el(top, "strong", p.title);
-    if (gm) button(top, "Share", () => permissions(p));
-    if (scene) {
-      mount(scene, gm, top);
-      return;
-    }
-    const writable = ["owner", "edit"].includes(p.right);
-    const doc = w.docs.get(p.id)!;
-    const content = el(center, "div", "", "liveDoc");
-    if (writable && p.typeId === "five.pc" && w.enabled("five.revised"))
-      button(top, "Character sheet", () =>
-        characterSheet(
-          w,
-          p,
-          () => {
-            last = "";
-            if (socket.readyState === 1) draw();
-          },
-          (expr, mode) => {
-            if (send({ op: "roll", expr, mode })) sheetRoll = seq;
-          },
-        ),
-      );
-    const draft = structuredClone(doc);
-    let editing = false;
-    if (writable)
-      button(top, "Edit text", () => {
-        if (editing) return;
-        editing = true;
-        content.replaceChildren();
-        function visit(n: Doc) {
-          if (
-            n.type === "text" ||
-            (n.type === "paragraph" && !n.content?.length)
-          ) {
-            const f = el(content, "textarea");
-            f.value = n.text ?? "";
-            f.oninput = () => {
-              if (n.type === "text") n.text = f.value;
-              else n.content = f.value ? [{ type: "text", text: f.value }] : [];
-            };
-          } else n.content?.forEach(visit);
-        }
-        visit(draft);
-        button(content, "Save changes", () =>
-          send({ op: "edit", page: p.id, base: p.revision, doc: draft }),
-        );
-        button(content, "Cancel", () => {
-          last = "";
-          draw();
-        });
-      });
-    for (const n of doc.content ?? []) {
-      if (n.type === "table") {
-        for (const row of n.content ?? [])
-          el(content, "p", row.content?.map(words).join("   ·   ") ?? "");
-      } else if (n.type === "image" && assets.has(n.attrs?.src))
-        el(content, "img").src = assets.get(n.attrs?.src)!;
-      else el(content, n.type === "heading" ? "h3" : "p", words(n));
-    }
-  }
-  function mount(scene: BoardData, gm: boolean, top: HTMLElement) {
-    const area = el(center, "div", "", "liveBoard"),
-      tools = el(center, "div", "", "liveTools");
-    const t = (table = new Table()),
-      b = (board = new Board(structuredClone(scene)));
-    t.board = b;
-    t.resolveArt = (x) => {
-      const page = w.pages.get(x.target?.objectId ?? "");
-      return page ? artwork(w, page) || x.art : x.art;
-    };
-    t.canMove = (x) => !!(x as Token & { movable: boolean }).movable;
-    t.onChange = () => {
-      const x = b.find(t.selected);
-      if (x && t.canMove(x))
-        send({ op: "move", board: scene.id, token: x.id, x: x.x, y: x.y });
-    };
-    function selection() {
-      tools.replaceChildren();
-      const x = b.find(t.selected);
-      if (!x) {
-        el(
-          tools,
-          "span",
-          "Drag your tokens · Pan on empty space · Scroll to zoom",
-        );
-        return;
-      }
-      el(
-        tools,
-        "span",
-        x.name + (t.canMove(x) ? " · Controlled" : " · View only"),
-      );
-      const id = x.target?.objectId;
-      if (id && w.pages.has(id))
-        button(tools, "Open page", () => {
-          active = id;
-          draw();
-        });
-      if (gm) {
-        const owner = select(tools, "Token control", [
-          ["inherit", "Use page control"],
-          ["gm", "GM only"],
-          ["*", "All players"],
-          ...users
-            .filter((u) => u.role === "player")
-            .map((u) => [u.id, u.name]),
-        ]);
-        owner.value =
-          state.controls.find((c) => c.board === scene.id && c.token === x.id)
-            ?.user ?? "inherit";
-        owner.onchange = () =>
-          send({
-            op: "assign",
-            board: scene.id,
-            token: x.id,
-            user: owner.value,
-          });
-        button(tools, "Remove token", () =>
-          send({ op: "remove", board: scene.id, token: x.id }),
-        );
-      }
-    }
-    if (gm) {
-      const q = select(top, "Place page", [
-        ["", "Choose token…"],
-        ...state.pages.filter((p) => !p.boardId).map((p) => [p.id, p.title]),
-      ]);
-      button(top, "Place", () => {
-        if (q.value) send({ op: "place", board: scene.id, page: q.value });
-      });
-    }
-    t.onSelect = selection;
-    selection();
-    const game = new Phaser.Game({
-      type: Phaser.CANVAS,
-      parent: area,
-      scene: t,
-      scale: { mode: Phaser.Scale.RESIZE },
-      audio: { noAudio: true },
-      input: { mouse: false, touch: false, keyboard: false },
-      banner: false,
-    });
-    const observer = new ResizeObserver(() => {
-      if (game.isBooted && area.clientWidth)
-        game.scale.resize(area.clientWidth, area.clientHeight);
-    });
-    observer.observe(area);
-    dispose = () => {
-      observer.disconnect();
-      game.destroy(true);
-    };
   }
   connect();
 }

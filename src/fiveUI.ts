@@ -63,10 +63,12 @@ export async function browse(w: Workspace, show: (p: Page) => void) {
   q.placeholder = "Search the compendium";
   q.ariaLabel = "Search 5e";
   q.focus();
-  action(top, "New character", () => {
-    d.close();
-    void builder(w, show);
-  });
+  const spectator = document.body.dataset.role === "spectator";
+  if (!spectator)
+    action(top, "New character", () => {
+      d.close();
+      void builder(w, show);
+    });
   action(top, "Close", () => d.close());
   const nav = add(d, "nav"),
     main = add(d, "section"),
@@ -102,13 +104,14 @@ export async function browse(w: Workspace, show: (p: Page) => void) {
     const chips = add(detail, "nav");
     for (const [k, v] of Object.entries(r.fields))
       add(chips, "span", k + " · " + v);
-    action(detail, "Customize in campaign", () => {
-      const copy = materialize(w, r);
-      w.commit(copy);
-      d.close();
-      show(copy);
-    }).className = "accent";
-    const party = w.list.filter((p) => p.typeId === "five.pc");
+    if (!spectator)
+      action(detail, "Customize in campaign", () => {
+        const copy = materialize(w, r);
+        w.commit(copy);
+        d.close();
+        show(copy);
+      }).className = "accent";
+    const party = w.list.filter((p) => p.typeId === "five.pc" && w.editable(p));
     if (party.length && (r.group === "Equipment" || r.kind === "spell")) {
       const bar = add(detail, "nav"),
         who = add(bar, "select");
@@ -287,7 +290,9 @@ export async function builder(w: Workspace, show: (p: Page) => void, p?: Page) {
       w.create(
         "five.pc",
         fields.Name.value.trim() || "Adventurer",
-        w.list.find((x) => x.database?.defaultType === "core.pc")?.id ??
+        w.list.find(
+          (x) => w.editable(x) && x.database?.defaultType === "core.pc",
+        )?.id ??
           w.scope ??
           null,
       );

@@ -266,13 +266,14 @@ export function entities(
               (view.properties[spec.health[1]] ?? "–")
             : ""),
       );
-      b.draggable = true;
+      b.draggable = w.referee;
       b.ondragstart = (e) => {
         e.dataTransfer!.setData(entityDrag, p.id);
         e.dataTransfer!.effectAllowed = "copy";
       };
-      if (spec.placeable)
+      if (w.referee && spec.placeable)
         btn(row, "+", () => add(p)).title = "Place at map center";
+      if (!w.referee) continue;
       const more = btn(row, "⋯", () => menu(p));
       more.ariaLabel = "Actions for " + p.title;
       row.oncontextmenu = (e) => {
@@ -333,8 +334,9 @@ export function entities(
         ) + "px";
     }
   }
-  function sync() {
+  function sync(remote = false) {
     for (const [key, win] of windows) {
+      if (remote && !win.token) win.draw();
       if (
         win.token &&
         (!board.data.tokens.includes(win.token) ||
@@ -400,6 +402,10 @@ export function entities(
     windows.get(t.instance?.id ?? p.id)?.draw();
   }
   function inspect(p: Page, t?: Token) {
+    if (!w.editable(p)) {
+      open(p, "document");
+      return;
+    }
     const spec = sheetFor(w, p.typeId);
     if (!spec) return;
     if (!t?.instance) t = undefined;
@@ -679,7 +685,7 @@ export function entities(
             btn(row, "+", () => change(id, 1));
           }
       }
-      if (spec.placeable && !t) {
+      if (w.referee && spec.placeable && !t) {
         const config = el(body, "details");
         el(config, "summary", "Token appearance");
         const style = p.tokenStyle ?? {};
@@ -718,7 +724,8 @@ export function entities(
       }
       const links = el(body, "div", "", "entityLine links");
       if (t) btn(links, "Promote to NPC", () => convert(t!));
-      else if (spec.placeable) btn(links, "Place", () => add(p), "accent");
+      else if (w.referee && spec.placeable)
+        btn(links, "Place", () => add(p), "accent");
       const notesId = findSection(
         w.docs.get(p.id)!,
         "Player Notes",

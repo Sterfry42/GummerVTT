@@ -1,5 +1,9 @@
 import { $, input, modal } from "./tabletop";
 import { roll } from "./dice";
+let shared: ((expr: string) => void) | undefined;
+export function connectTray(send: (expr: string) => void) {
+  shared = send;
+}
 const history: ReturnType<typeof roll>[] = [];
 export function diceTray(expression?: string) {
   modal(
@@ -7,6 +11,10 @@ export function diceTray(expression?: string) {
     `<div class="quick"></div><div class="row"><input id="formula" aria-label="Dice expression" maxlength="24" autocomplete="off" spellcheck="false"><button class="accent">Roll</button></div><small>d20 or 2d6 + 3 · Last 20 rolls on this device until reload</small><div id="outcome" role="status"></div><div id="recent"></div>`,
     () => {
       try {
+        if (shared) {
+          shared(field.value);
+          return;
+        }
         const result = roll(field.value);
         history.unshift(result);
         history.length = Math.min(20, history.length);
@@ -18,6 +26,9 @@ export function diceTray(expression?: string) {
     },
   );
   const field = input("formula");
+  if (shared)
+    field.form!.querySelector("small")!.textContent =
+      "Rolls are shared with everyone in the session.";
   field.value = history[0]?.label ?? "d20";
   function shortcut(host: Element, label: string, value: string) {
     const b = document.createElement("button");

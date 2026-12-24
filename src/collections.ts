@@ -196,12 +196,13 @@ function makeField(w: Workspace, use: (f: Field) => void, existing?: Field) {
 }
 function attachField(w: Workspace, add: (f: Field) => void) {
   if (!w.schema.fields.length) {
-    makeField(w, add);
+    if (w.referee) makeField(w, add);
+    else notify("Ask the GM to define a property first");
     return;
   }
   modal("Add property", '<div id="pickField"></div>');
   const host = $("pickField");
-  btn(host, "New property", () => makeField(w, add), "Plus");
+  if (w.referee) btn(host, "New property", () => makeField(w, add), "Plus");
   for (const f of w.schema.fields)
     btn(host, f.name + " · " + kinds[f.kind], () => {
       dialog.close();
@@ -311,20 +312,21 @@ function editValue(w: Workspace, p: Page, f: Field, refresh: () => void) {
     if (p.quantities) delete p.quantities[f.id];
     done();
   }).className = "danger";
-  btn(
-    root,
-    "Edit property definition",
-    () =>
-      makeField(
-        w,
-        () => {
-          w.commit();
-          refresh();
-        },
-        f,
-      ),
-    "Settings2",
-  );
+  if (w.referee)
+    btn(
+      root,
+      "Edit property definition",
+      () =>
+        makeField(
+          w,
+          () => {
+            w.commit();
+            refresh();
+          },
+          f,
+        ),
+      "Settings2",
+    );
 }
 function chips(w: Workspace, host: HTMLElement, p: Page, f: Field, open: Open) {
   const value = p.properties[f.id];
@@ -367,7 +369,7 @@ function propertyCell(
   open: Open,
   refresh: () => void,
 ) {
-  const editable = w.schema.fields.includes(f);
+  const editable = w.editable(p) && w.schema.fields.includes(f);
   const wrap = el(root, "div", "cell");
   const edit = () => editValue(w, p, f, refresh);
   if (
@@ -376,7 +378,7 @@ function propertyCell(
     (p.properties[f.id] as string[]).length
   ) {
     chips(w, wrap, p, f, open);
-    btn(wrap, "Edit " + f.name, edit, "Ellipsis", "");
+    if (editable) btn(wrap, "Edit " + f.name, edit, "Ellipsis", "");
   } else if (editable) {
     const b = btn(wrap, "Edit " + f.name, edit, undefined, "");
     chips(w, b, p, f, open);
@@ -390,46 +392,49 @@ export function details(root: HTMLElement, w: Workspace, p: Page, open: Open) {
     const hits = backlinks(w, p.id);
     const links = el(root, "div", "inbound");
     links.hidden = true;
-    btn(
-      bar,
-      "Add property",
-      () => attachField(w, (f) => editValue(w, p, f, draw)),
-      "Plus",
-    );
+    if (w.editable(p))
+      btn(
+        bar,
+        "Add property",
+        () => attachField(w, (f) => editValue(w, p, f, draw)),
+        "Plus",
+      );
     btn(
       bar,
       hits.length + " backlink" + (hits.length === 1 ? "" : "s"),
       () => (links.hidden = !links.hidden),
       "Link2",
     );
-    btn(
-      bar,
-      p.cover ? "Change cover" : "Add cover",
-      () =>
-        pick(formats, async (file) => {
-          const image = await readImage(file);
-          p.cover = assetId(image);
-          w.commit(p);
-          draw();
-        }),
-      "ImagePlus",
-    );
+    if (w.editable(p))
+      btn(
+        bar,
+        p.cover ? "Change cover" : "Add cover",
+        () =>
+          pick(formats, async (file) => {
+            const image = await readImage(file);
+            p.cover = assetId(image);
+            w.commit(p);
+            draw();
+          }),
+        "ImagePlus",
+      );
     if (p.cover) {
       const img = el(root, "img", "cover");
       img.src = url(p.cover);
       img.alt = "Page cover";
       root.prepend(img);
-      btn(
-        bar,
-        "Remove cover",
-        () => {
-          delete p.cover;
-          w.commit(p);
-          draw();
-        },
-        undefined,
-        "×",
-      );
+      if (w.editable(p))
+        btn(
+          bar,
+          "Remove cover",
+          () => {
+            delete p.cover;
+            w.commit(p);
+            draw();
+          },
+          undefined,
+          "×",
+        );
     }
     if (!hits.length)
       el(
@@ -445,7 +450,8 @@ export function details(root: HTMLElement, w: Workspace, p: Page, open: Open) {
     for (const f of w.schema.fields)
       if (f.id in p.properties) {
         const row = el(root, "div", "propertyRow");
-        btn(row, f.name, () => editValue(w, p, f, draw));
+        if (w.editable(p)) btn(row, f.name, () => editValue(w, p, f, draw));
+        else el(row, "span", "", f.name);
         propertyCell(w, row, p, f, open, draw);
       }
   };
@@ -704,6 +710,7 @@ export function collection(
   function draw() {
     host.replaceChildren();
     host.classList.add("collection");
+    host.classList.toggle("readOnlyDb", !w.editable(db));
     const v = data.views.find((item) => item.id === current) ?? data.views[0];
     const tabs = el(host, "div", "viewTabs");
     if (inline) btn(tabs, db.title, () => open(db), "Database");

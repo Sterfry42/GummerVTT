@@ -1,0 +1,202 @@
+import { parseBoard } from "../src/model.ts";
+import { access, check } from "./world.mjs";
+const id = (x) =>
+  typeof x === "string" &&
+  /^[a-z0-9_-]{1,100}$/i.test(x) &&
+  !Object.hasOwn(Object.prototype, x);
+const art = (x) => typeof x === "string" && /^asset:[a-f0-9-]{36}$/i.test(x);
+const safeArt = (x) =>
+  !x || art(x) || ["bridge", "ranger", "smith", "mage", "wolf"].includes(x);
+function documentCheck(node, depth = 0) {
+  check(
+    depth < 80 &&
+      typeof node?.type === "string" &&
+      (!node.content || Array.isArray(node.content)),
+    "Invalid document",
+  );
+  if (node.type === "text") check(typeof node.text === "string");
+  if (node.type === "image")
+    check(safeArt(node.attrs?.src), "Use an uploaded image");
+  if (node.attrs?.src) check(safeArt(node.attrs.src));
+  for (const child of node.content ?? []) documentCheck(child, depth + 1);
+}
+function boardCheck(board) {
+  const copy = structuredClone(board);
+  if (art(copy.background)) copy.background = "";
+  for (const t of copy.tokens) if (art(t.art)) t.art = "";
+  parseBoard(JSON.stringify(copy));
+  check(id(board.id));
+}
+// Apply to a private copy of the world. No changes become visible until every
+// record and the final parent graph have passed validation.
+export function patch(w, u, m) {
+  const gm = u.role === "gm",
+    pages = new Map(w.pages.map((p) => [p.id, p])),
+    docs = new Map(w.documents),
+    boards = new Map(w.boards);
+  check(u.role !== "spectator");
+  const rights = new Map(w.pages.map((p) => [p.id, access(w, u, p)]));
+  const root = w.pages.find((p) => !p.parentId);
+  // Generated character sheets can enqueue a child notes database first.
+  const creating = new Set(
+    (m.pages ?? [])
+      .filter((r) => r.page && !pages.has(r.key))
+      .map((r) => r.key),
+  );
+  const touched = new Set();
+  for (const { key, base, page, doc } of m.pages ?? []) {
+    check(id(key) && !touched.has(key));
+    touched.add(key);
+    const old = pages.get(key);
+    check(
+      (old?.revision ?? null) === base,
+      "Page changed elsewhere. Reopen and try again.",
+    );
+    if (!page) {
+      check(gm && old && old !== root);
+      pages.delete(key);
+      docs.delete(key);
+      continue;
+    }
+    check(
+      page.id === key &&
+        typeof page.title === "string" &&
+        page.title.trim() &&
+        page.title.length <= 250 &&
+        typeof page.typeId === "string" &&
+        doc?.type === "doc" &&
+        safeArt(page.cover) &&
+        safeArt(page.tokenStyle?.art),
+      "Invalid page",
+    );
+    check(
+      page.properties &&
+        typeof page.properties === "object" &&
+        !Array.isArray(page.properties),
+    );
+    if (page.database || page.typeId === "core.database") {
+      const db = page.database;
+      check(
+        page.typeId === "core.database" &&
+          Array.isArray(db?.members) &&
+          db.members.every(id) &&
+          Array.isArray(db.views) &&
+          db.views.length &&
+          db.views.every(
+            (v) =>
+              id(v.id) &&
+              typeof v.name === "string" &&
+              Array.isArray(v.columns) &&
+              Array.isArray(v.rules) &&
+              v.rules.every((r) => typeof r?.key === "string"),
+          ),
+        "Invalid database",
+      );
+    }
+    documentCheck(doc);
+    const copy = structuredClone(page);
+    delete copy.right;
+    if (!gm) {
+      if (!old) {
+        check(
+          !copy.boardId &&
+            copy.typeId !== "table.scene" &&
+            copy.typeId !== "core.campaign" &&
+            !copy.typeId.startsWith("custom."),
+        );
+        check(
+          !copy.parentId ||
+            creating.has(copy.parentId) ||
+            ["edit", "owner"].includes(rights.get(copy.parentId)),
+        );
+        if (!copy.parentId) copy.parentId = root.id;
+        w.acl.push(
+          { page: key, user: "*", right: "none" },
+          { page: key, user: u.id, right: "owner" },
+        );
+        rights.set(key, "owner");
+      } else {
+        check(["edit", "owner"].includes(rights.get(key)));
+        check(old.typeId === copy.typeId && old.boardId === copy.boardId);
+        // The stored parent may be hidden in the recipient's projection.
+        copy.parentId = old.parentId;
+      }
+    }
+    check(
+      key === root.id
+        ? copy.typeId === "core.campaign" && !copy.parentId
+        : copy.typeId !== "core.campaign" && id(copy.parentId),
+    );
+    copy.createdBy = old?.createdBy ?? u.id;
+    copy.createdAt = old?.createdAt ?? Date.now();
+    copy.updatedBy = u.id;
+    copy.updatedAt = Date.now();
+    copy.revision = (base ?? 0) + 1;
+    pages.set(key, copy);
+    docs.set(key, doc);
+  }
+  for (const { key, base, data } of m.boards ?? []) {
+    check(gm && id(key));
+    const current = boards.get(key);
+    check(
+      (current ? (current.versionCounter ?? 0) : null) === base,
+      "Scene changed elsewhere. Reopen and try again.",
+    );
+    if (!data) {
+      boards.delete(key);
+      continue;
+    }
+    check(data.id === key);
+    boardCheck(data);
+    for (const t of data.tokens) delete t.movable;
+    data.versionCounter = (base ?? 0) + 1;
+    boards.set(key, data);
+  }
+  const referenced = new Set();
+  for (const p of pages.values()) {
+    const seen = new Set();
+    let q = p;
+    while (q !== pages.get(root.id)) {
+      check(q && !seen.has(q.id), "Broken page hierarchy");
+      seen.add(q.id);
+      q = pages.get(q.parentId);
+    }
+    if (p.boardId) {
+      check(boards.has(p.boardId) && !referenced.has(p.boardId));
+      referenced.add(p.boardId);
+    }
+  }
+  check(boards.size === referenced.size);
+  if (m.schema) {
+    check(
+      gm && Array.isArray(m.schema.templates) && Array.isArray(m.schema.fields),
+    );
+    check(
+      (w.schemaRevision ?? 0) === m.schemaBase,
+      "Template catalog changed elsewhere",
+    );
+    for (const t of m.schema.templates) {
+      check(/^custom\.[a-f0-9-]+$/.test(t.id));
+      documentCheck(t.doc);
+    }
+    w.schema = m.schema;
+    w.schemaRevision = (w.schemaRevision ?? 0) + 1;
+  }
+  if (m.disabled) {
+    check(
+      gm &&
+        Array.isArray(m.disabled) &&
+        m.disabled.every((k) => typeof k === "string"),
+    );
+    w.disabled = m.disabled;
+  }
+  w.pages = [...pages.values()];
+  w.documents = [...docs];
+  w.boards = [...boards];
+  w.title = pages.get(root.id).title;
+  w.acl = w.acl.filter((a) => pages.has(a.page));
+  w.controls = w.controls.filter((a) =>
+    boards.get(a.board)?.tokens.some((t) => t.id === a.token),
+  );
+  w.revision++;
+}
