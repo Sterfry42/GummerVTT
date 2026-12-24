@@ -1,3 +1,4 @@
+import { isType } from "../src/packages/policy.ts";
 import { patch } from "./workspace.mjs";
 import Fastify from "fastify";
 import websocket from "@fastify/websocket";
@@ -9,7 +10,7 @@ import { choices, party, placeParty } from "./party.mjs";
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { prepare, project, apply, check, access } from "./world.mjs";
+import { prepare, project, apply, check, seesBoard } from "./world.mjs";
 const digest = (s) => createHash("sha256").update(s).digest("hex");
 export async function server({
   dir = process.env.DATA_DIR || "data",
@@ -44,7 +45,8 @@ export async function server({
     }
   }
   function sync(r, client, ack) {
-    const { ws, u, known } = client;
+    const { ws, known } = client;
+    const u = client.preview ?? client.u;
     const snapshot = project(r.w, u);
     const needed = new Set();
     function image(key) {
@@ -190,12 +192,20 @@ export async function server({
           clearTimeout(timeout);
           r = room(u.world);
           client = { key: auth.key(req), u, ws, known: new Set() };
+          if (m.preview) {
+            check(u.role === "gm");
+            const player = members(u.world).find(
+              (p) => p.id === m.preview && p.role === "player",
+            );
+            check(player);
+            client.preview = { ...player, world: u.world };
+          }
           r.clients.set(ws, client);
           broadcast(r);
           return;
         }
         const { u } = client;
-        check(r.clients.has(ws));
+        check(r.clients.has(ws) && !client.preview);
         if (auth.user(req)?.id !== u.account) return ws.close(4003);
         if (["invite", "cancel", "revoke"].includes(m.op)) {
           check(u.role === "gm");
@@ -244,10 +254,7 @@ export async function server({
           }
           if (u.role === "player")
             for (const rec of m.pages ?? [])
-              if (
-                rec.base === null &&
-                ["core.pc", "five.pc"].includes(rec.page?.typeId)
-              )
+              if (rec.base === null && isType(rec.page?.typeId, "core.pc"))
                 party(next, u, { op: "activate", page: rec.key });
         } else if (["claim", "activate", "present"].includes(m.op))
           party(next, u, m);
@@ -261,9 +268,13 @@ export async function server({
         r.w = next;
         if (m.op === "move") {
           const { board, token, x, y } = m,
-            scene = next.pages.find((p) => p.boardId === board);
+            data = next.boards.find(([id]) => id === board)[1];
           for (const c of r.clients.values())
-            if (access(next, c.u, scene) !== "none")
+            if (
+              seesBoard(next, c.preview ?? c.u, data) &&
+              ((c.preview ?? c.u).role === "gm" ||
+                !data.tokens.find((t) => t.id === token).hidden)
+            )
               send(c.ws, {
                 move: { board, token, x, y },
                 ack: c === client ? m.seq : undefined,

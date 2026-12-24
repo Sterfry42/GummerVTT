@@ -12,7 +12,7 @@ For Docker Compose set GUMMER_ADMIN in a private .env file and run `docker compo
 2. In the campaign click your name and role, then **People & invites**. Pick a role and generate 1–12 links. Send a different link privately to each person. GM invitations confer full campaign access. Keep unused links private or revoke them. Only successful acceptance consumes a link.
 3. Recipients create an account or sign in and join. Signed-in recipients confirm acceptance. Registration is open. Accounts without memberships see no playable campaigns. Admins can also add users manually in the campaign details on the homepage.
 4. Players can take any unowned standard or 5e player character, or create their own. Use NPC types for private characters. Use **Share** on a PC to grant or remove explicit owner rights. Use the session menu to switch characters. The active PC receives a linked token on the presented board if one doesn't already exist.
-5. Open a scene as GM and use the session menu to present it. Optional X and Y are world coordinates snapped to the grid. Presentation grants scene visibility unless a direct scene permission overrides it. Players follow scene changes. All tokens on visible scenes are visible. Keep private material on separate pages. Explicitly shared pages remain visible after switching scenes.
+5. Open a scene as GM and use the session menu to present it. Optional X and Y are world coordinates snapped to the grid. Players follow presented boards. A visible token linked to an owned player character also grants board access. A direct scene denial takes priority. Use **Share** to grant access to the scene document separately. Removing the last qualifying token removes automatic access unless the board is presented or shared.
 6. Return via the home URL and choose a campaign. Sessions last up to 30 days. Sign out on shared devices.
 
 ## Upgrading
@@ -26,3 +26,13 @@ Browser-only campaigns remain in their original browser and origin. Append /?off
 HOST defaults to 127.0.0.1, PORT to 3000 and DATA_DIR to ./data. Keep data outside dist. Use an HTTPS reverse proxy or tunnel to the production port, forward WebSocket upgrades for /live and set PUBLIC_ORIGIN to the exact public browser origin without a trailing slash. Open that public origin before generating invitations. Loopback links only work on the host. No public address is provisioned automatically.
 
 Campaign deletion removes campaign records and access. Uploaded asset files can remain on disk. Back up the whole data directory with the server stopped.
+
+
+## Playing and preparing
+
+- From the session menu, choose **Preview as** for a read-only tab showing a player's live campaign data. Close the preview tab to return to the GM window.
+- Select a token and choose **Hide** or **Reveal**. A hidden token is dimmed for GMs and omitted from player and spectator updates.
+- In Notebook, type `/GM Section` to wrap a block. Type `/Exit GM Section` on a new line inside the section to resume public writing. The host hides the entire container. Linked pages and embedded databases retain their own sharing permissions. Previously shared content cannot be recalled from someone who already saw it.
+- Players can create notes, databases and items under their owned characters. **Choose character** handles character creation separately.
+- Expand **5e Revised · Library** to browse the package databases. Search with Ctrl+P and use @ in a document to insert a read-only reference. **Customize in campaign** makes a separate editable copy for the GM. Existing equipment retains its original type. New equipment uses Item with a category.
+- Pin a page or heading and choose Left, Right or Bottom on the panel. Positions, folding and sizes are local preferences. Chat is reserved for a later release.

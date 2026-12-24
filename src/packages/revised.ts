@@ -1,3 +1,4 @@
+import { legacyItems } from "./policy.ts";
 import { register, types, type Page, type PageType } from "./registry.ts";
 import type { Sheet } from "./sheets.ts";
 import type { Workspace } from "../storage.ts";
@@ -67,7 +68,12 @@ function extend(kind: string, base: string, columns: string) {
             : "",
     });
   }
-  templates["five." + kind] = { ...parent, label: sheet.group, sheet };
+  templates["five." + kind] = {
+    ...parent,
+    parentTypeId: "core." + base,
+    label: sheet.group,
+    sheet,
+  };
 }
 extend(
   "pc",
@@ -88,9 +94,23 @@ for (const k of ["class", "subclass", "feat", "race", "background", "rule"])
     "page",
     k === "class" ? "hitDie" : k === "subclass" ? "parent" : "",
   );
+extend("item", "item", "category price damage");
+for (const kind of legacyItems)
+  Object.assign(templates["five." + kind], {
+    legacy: true,
+    parentTypeId: "five.item",
+  });
+for (const kind of ["item", "pc", "rule"])
+  templates["five." + kind].replaces = "core." + kind;
+templates["five.rule"].parentTypeId = "core.rule";
+templates["five.npc"].replaces = "core.generic";
+export function recordType(r: Record5) {
+  return legacyItems.includes(r.kind) ? "five.item" : "five." + r.kind;
+}
 export const pkg = "five.revised";
 register({
   id: pkg,
+  name: "5e Revised",
   version: "6.1.2",
   types: templates,
   views: ["document", "database"],
@@ -101,11 +121,13 @@ export function materialize(
   r: Record5,
   parent = w.scope ?? null,
 ) {
-  const p = w.create("five." + r.kind, r.name, parent);
+  const p = w.create(recordType(r), r.name, parent);
   p.semanticKey = r.id;
   const data = readSheet(w, p);
   for (const [k, v] of Object.entries(r.fields))
     data.properties[key(k)] = k === "weight" ? parseFloat(String(v)) : v;
+  if (legacyItems.includes(r.kind))
+    data.properties[key("category")] = title(r.kind);
   data.properties[key("description")] = r.text;
   writeSheet(w, p, data);
   return p;

@@ -32,6 +32,7 @@ function themeChoices(host: HTMLElement, w: Workspace) {
     b.innerHTML = `<i style="background:linear-gradient(110deg,${side} 35%,${paper} 35% 75%,${accent} 75%)"></i>${name}`;
     b.setAttribute("aria-pressed", String(id === selected));
     b.onclick = () => {
+      localStorage.setItem("gummer.theme", id);
       w.layout.theme = id;
       w.layout.light = id === "light";
       w.commit();

@@ -12,6 +12,8 @@ import {
 } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
 import { TableKit } from "@tiptap/extension-table";
+import { entry, lookup } from "./library";
+import { isType } from "./packages/policy";
 import TaskList from "@tiptap/extension-task-list";
 import TaskItem from "@tiptap/extension-task-item";
 import {
@@ -60,6 +62,15 @@ const meta = Extension.create({
     ];
   },
 });
+const gmSection = TipNode.create({
+  name: "gmSection",
+  group: "block",
+  content: "block+",
+  defining: true,
+  isolating: true,
+  renderHTML: () => ["section", { "data-gm": "true" }, 0],
+  parseHTML: () => [{ tag: "section[data-gm]" }],
+});
 const callout = TipNode.create({
   name: "callout",
   group: "block",
@@ -97,6 +108,10 @@ const picture = Image.extend({
             }),
           );
       };
+      if (!editor.isEditable) {
+        if (node.attrs.src) dom.append(button.querySelector("img")!);
+        return { dom };
+      }
       button.onclick = () =>
         pick(formats, async (file) => change(assetId(await readImage(file))));
       dom.append(button);
@@ -248,7 +263,7 @@ export function editDocument(
         add.add(new Option("＋ Add item…", ""));
         for (const p of ws.list)
           if (
-            p.typeId === "core.item" &&
+            isType(p.typeId, "core.item") &&
             (!campaign(ws, p) || campaign(ws, p) === campaign(ws, page))
           )
             add.add(new Option(p.title, p.id));
@@ -384,9 +399,16 @@ export function editDocument(
         const dom = document.createElement("button");
         dom.className = "mention";
         const p = ws.pages.get(node.attrs.objectId);
-        dom.textContent = p ? "↗ " + p.title : "Missing page";
+        const ref = entry(ws, node.attrs.objectId);
+        dom.textContent = p
+          ? "↗ " + p.title
+          : ref
+            ? "↗ " + ref.title
+            : "Missing page";
+        if (ref) dom.title = ref.group + " · Package reference";
         dom.onclick = () => {
           if (p) open(p);
+          else ref?.open(ws, open);
         };
         return { dom, stopEvent: () => true };
       };
@@ -433,6 +455,23 @@ export function editDocument(
     add("•", "Bullet list", () => chain().toggleBulletList().run());
     add("1.", "Numbered list", () => chain().toggleOrderedList().run());
     add("“", "Quote", () => chain().toggleBlockquote().run());
+    if (ws.referee)
+      add(
+        "◆",
+        ed.isActive("gmSection") ? "Exit GM Section" : "GM Section",
+        () => {
+          if (ed.isActive("gmSection")) {
+            const pos = ed.state.selection.$from;
+            for (let depth = pos.depth; depth > 0; depth--)
+              if (pos.node(depth).type.name === "gmSection") {
+                chain()
+                  .insertContentAt(pos.after(depth), { type: "paragraph" })
+                  .run();
+                return;
+              }
+          } else chain().wrapIn("gmSection").run();
+        },
+      );
     add("!", "Callout", () => chain().toggleWrap("callout").run());
     add("▸", "Toggle section", () => chain().setDetails().run());
     add("—", "Divider", () => chain().setHorizontalRule().run());
@@ -454,17 +493,18 @@ export function editDocument(
         .insertContent(block("inventory", "", { rows: [] }))
         .run(),
     );
-    add("▦", "Database", () => {
-      const db = ws.create("core.database", "New database", page.id);
-      ws.commit();
-      embedDB(db);
-      window.dispatchEvent(new Event("page-tree"));
-    });
+    if (ws.referee || ws.personalParent(page.id))
+      add("▦", "Database", () => {
+        const db = ws.create("core.database", "New database", page.id);
+        ws.commit();
+        embedDB(db);
+        window.dispatchEvent(new Event("page-tree"));
+      });
     for (const p of ws.list)
       if (p.database)
         for (const v of p.database.views)
           add("▦", "Link " + p.title + " · " + v.name, () => embedDB(p, v.id));
-    if (!ws.tabletopEnabled) return list;
+    if (!ws.tabletopEnabled || !ws.referee) return list;
     add("▤", "Board", () => {
       const p = page.boardId
         ? page
@@ -523,6 +563,22 @@ export function editDocument(
                 .run(),
           }));
     choices = items.filter((c) => c.name.toLowerCase().includes(q));
+    if (part[0] !== "/")
+      for (const ref of lookup(ws, q, "", 8)) {
+        choices.push({
+          name: ref.title + " · " + ref.group,
+          icon: "↗",
+          run: () =>
+            ed
+              .chain()
+              .focus()
+              .insertContent([
+                { type: "pageLink", attrs: { objectId: ref.id } },
+                { type: "text", text: " " },
+              ])
+              .run(),
+        });
+      }
     if (
       part[0] !== "/" &&
       q.trim() &&
@@ -606,6 +662,7 @@ export function editDocument(
       DetailsContent,
       picture,
       callout,
+      gmSection,
       link,
       embedded,
       inventory,
@@ -640,13 +697,17 @@ export function editDocument(
           notify("More than one match. Choose a page using @.");
           return false;
         }
+        const ref = lookup(ws, name).find(
+          (e) => e.title.toLowerCase() === name.toLowerCase(),
+        );
         const target =
-          existing[0] ?? ws.create("core.page", name, page.parentId);
+          existing[0] ?? ref ?? ws.create("core.page", name, page.parentId);
         ed.chain()
           .deleteRange({ from: from - match[0].length, to })
           .insertContent({ type: "pageLink", attrs: { objectId: target.id } })
           .run();
-        if (!existing.length) window.dispatchEvent(new Event("page-tree"));
+        if (!existing.length && !ref)
+          window.dispatchEvent(new Event("page-tree"));
         return true;
       },
       handleKeyDown(_, e) {

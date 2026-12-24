@@ -1,0 +1,296 @@
+.prose section[data-gm] {
+  border: 1px dashed currentColor;
+  border-left: 4px solid var(--mint);
+  margin: 18px 0;
+  padding: 12px 18px;
+  border-radius: 8px;
+  background: var(--tint);
+}
+.prose section[data-gm]::before {
+  content: "◆   GM ONLY";
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  color: var(--mint);
+  font-weight: 800;
+}
+body[data-role="player"] .branch button:nth-child(3) {
+  display: flex;
+}
+.exitPreview {
+  position: fixed;
+  z-index: 110;
+  right: 14px;
+  bottom: 16px;
+  border: 1px solid var(--mint);
+  background: var(--paper);
+  color: var(--mint);
+}
+#sidebar #chatTab {
+  justify-content: space-between;
+  opacity: 0.75;
+}
+#chatTab:after {
+  content: "Coming soon";
+  font-size: 11px;
+  color: var(--dim);
+}
+.live.lobby {
+  display: block;
+  background:
+    radial-gradient(ellipse at top left, var(--tint), transparent 58%),
+    var(--paper);
+}
+.lobby .accountCard {
+  max-width: 920px;
+  border: none;
+  background: transparent;
+  padding: 16px;
+}
+.accountCard:has(form) {
+  max-width: 500px;
+}
+.accountCard h1 {
+  font-size: clamp(26px, 4vw, 42px);
+  letter-spacing: -0.045em;
+  margin: 38px 0 8px;
+}
+.lobbyMark svg {
+  width: 38px;
+  height: 38px;
+  color: var(--mint);
+}
+.lobbyMark strong {
+  font-size: 22px;
+  letter-spacing: -0.04em;
+  flex: 1;
+}
+.accountCard .campaignShelf {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 238px), 1fr));
+  gap: 16px;
+  margin: 28px 0;
+}
+.live button.campaignEntry {
+  display: grid;
+  justify-items: start;
+  background: linear-gradient(120deg, var(--tint), transparent), var(--side);
+  border-radius: 15px;
+  min-height: 156px;
+  padding: 22px;
+  gap: 12px;
+  text-align: left;
+  margin: 0;
+}
+.live button.campaignEntry:hover {
+  border-color: var(--mint);
+  background: var(--surface);
+}
+.campaignEntry strong {
+  font-size: 21px;
+  letter-spacing: -0.025em;
+}
+.campaignEntry span {
+  color: var(--dim);
+  font-size: 13px;
+}
+.accountCard .adminBody {
+  display: block;
+  padding: 12px 18px;
+  border-radius: 14px;
+  background: var(--side);
+}
+.live .accountCard form {
+  padding: 22px;
+  background: var(--side);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+}
+.live form input {
+  width: 100%;
+  min-height: 44px;
+}
+.live form button:first-child {
+  background: var(--mint);
+  color: var(--paper);
+  font-weight: 800;
+}
+#sidebar #pins .pinTools,
+.pageDock .pinTools {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+}
+.pinTools select {
+  width: 54px;
+  min-width: 0;
+  padding: 0;
+  background: var(--paper);
+  color: var(--dim);
+  font-size: 11px;
+  border: 0;
+}
+.pageDock {
+  overflow: auto;
+  background: var(--side);
+  padding: 8px 12px;
+  flex: none;
+  border: 1px solid var(--line);
+}
+#rightDock {
+  width: min(310px, 32vw);
+}
+#bottomDock {
+  max-height: 34vh;
+}
+.pageDock button {
+  padding: 4px;
+  min-width: 22px;
+  background: transparent;
+  color: var(--ink);
+}
+.pageDock button:first-child {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+}
+.pageDock button span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pageDock .pinBody {
+  resize: vertical;
+  min-height: 56px;
+  max-height: 48vh;
+  overflow: auto;
+}
+body[data-theme] dialog.folio {
+  --edge: var(--line);
+  --sky: var(--mint);
+  --muted: var(--dim);
+  background: var(--paper);
+  color: var(--ink);
+  color-scheme: inherit;
+  width: min(970px, 96vw);
+}
+body[data-theme] dialog.folio :is(input, select, textarea, option) {
+  color: var(--ink);
+  background: var(--paper);
+}
+body[data-theme]
+  dialog.folio
+  :is(.f-head, .f-result, .sigil, .f-tabs button[aria-pressed="true"]) {
+  background: var(--tint);
+  color: var(--mint);
+}
+.folio .f-head h2 {
+  color: var(--ink);
+}
+.folio .f-abilities > div,
+.folio .f-stats label,
+.folio .f-block {
+  background: var(--side);
+}
+.folio .f-overview {
+  display: grid;
+  grid-template-columns: 2fr 3fr;
+  gap: 20px;
+}
+.folio .f-primary .f-abilities {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.folio .f-abilities > div > strong {
+  font:
+    600 18px Georgia,
+    serif;
+  border: 1px solid var(--edge);
+  border-radius: 50%;
+  padding: 6px 12px;
+  background: var(--paper);
+}
+.f-senses {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 12px;
+  margin: 18px 4px;
+}
+.f-senses strong {
+  color: var(--mint);
+}
+.folio .f-abilities > div > button {
+  font-size: 26px;
+}
+.folio .f-overview > div {
+  min-width: 0;
+}
+body[data-theme] .five header {
+  background: transparent;
+  height: auto;
+  padding: 6px 0 14px;
+}
+.five section button {
+  height: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.five section > div:first-child button[aria-current="true"] {
+  background: var(--tint);
+  border-color: var(--mint);
+}
+.five section > div + div {
+  padding-inline: 24px;
+}
+.five section h2 {
+  font:
+    600 27px Georgia,
+    serif;
+}
+.five nav span {
+  font-size: 12px;
+  cursor: default;
+}
+.five nav button {
+  height: auto;
+}
+@media (max-width: 780px) {
+  .folio .f-overview {
+    display: flex;
+    flex-direction: column-reverse;
+    gap: 0;
+  }
+  #rightDock {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    z-index: 8;
+    width: min(310px, 94vw);
+    max-height: 36vh;
+  }
+  .five section > div + div {
+    padding: 8px;
+  }
+  #bar {
+    overflow-x: auto;
+  }
+  #bar > *:not(#tabs) {
+    flex-shrink: 0;
+  }
+}
+.packageTree {
+  border-top: 1px solid var(--line);
+  margin: 14px 0;
+  padding: 12px 6px;
+  color: var(--dim);
+}
+.packageTree summary {
+  cursor: pointer;
+  padding: 6px;
+  font-weight: 700;
+}
+#sidebar #tree .packageTree button {
+  display: flex;
+  width: 100%;
+  padding-left: 15px;
+  justify-content: flex-start;
+  color: var(--ink);
+}

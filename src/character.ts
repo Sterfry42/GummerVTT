@@ -1,3 +1,5 @@
+import { types } from "./packages/registry";
+import { isType } from "./packages/policy";
 import type { Workspace } from "./storage";
 import type { Page } from "./packages/registry";
 import { abilities, key, features, proficiency } from "./packages/revised";
@@ -13,7 +15,7 @@ import {
 import { adjustItem } from "./entities";
 import { url } from "./view";
 import { roll } from "./dice";
-import { builder, library } from "./fiveUI";
+import { browse, builder, library } from "./fiveUI";
 import "./character.css";
 
 function node<K extends keyof HTMLElementTagNameMap>(
@@ -38,6 +40,8 @@ function btn(host: HTMLElement, text: string, click: () => void, title = text) {
 }
 const signed = (n: number) => (n >= 0 ? "+" + n : String(n));
 const inv = "standard.inventory";
+// Keep executable presentation hooks outside serializable campaign templates.
+types.get("five.pc")!.sheet!.open = characterSheet;
 export function characterSheet(
   w: Workspace,
   p: Page,
@@ -203,7 +207,10 @@ export function characterSheet(
       node(entry, "p", text);
     }
     if (tab === "Overview") {
-      const row = node(body, "div", "", "f-stats");
+      const panel = node(body, "div", "", "f-overview");
+      const left = node(panel, "div", "", "f-primary");
+      const right = node(panel, "div", "", "f-secondary");
+      const row = node(right, "div", "", "f-stats");
       for (const [k, label] of [
         ["hp", "HP"],
         ["max", "Max HP"],
@@ -212,11 +219,11 @@ export function characterSheet(
         ["speed", "Speed"],
       ])
         field(row, k, label);
-      const meter = node(body, "progress");
+      const meter = node(right, "progress");
       meter.max = Math.max(1, num("max"));
       meter.value = num("hp");
       meter.ariaLabel = "Hit points";
-      const combat = node(body, "div", "", "f-line");
+      const combat = node(right, "div", "", "f-line");
       const amount = node(combat, "input");
       amount.type = "number";
       amount.min = "1";
@@ -234,7 +241,7 @@ export function characterSheet(
       btn(combat, "Initiative " + signed(bonus(pc, "dex")), () =>
         test("Initiative", bonus(pc, "dex")),
       );
-      const grid = node(body, "div", "", "f-abilities");
+      const grid = node(left, "div", "", "f-abilities");
       for (const k of abilities) {
         const tile = node(grid, "div");
         const title = k.toUpperCase();
@@ -255,7 +262,14 @@ export function characterSheet(
           title + " save",
         );
       }
+      const senses = node(left, "div", "", "f-senses");
+      for (const skill of ["Perception", "Investigation", "Insight"]) {
+        const ability = skill === "Investigation" ? "int" : "wis";
+        node(senses, "strong", String(10 + bonus(pc, ability, skill)));
+        node(senses, "span", "Passive " + skill);
+      }
       const death = group("Death saves");
+      right.append(death);
       for (const [k, label] of [
         ["success", "Successes"],
         ["failure", "Failures"],
@@ -279,6 +293,7 @@ export function characterSheet(
         "Passive Perception   " + (10 + bonus(pc, "wis", "Perception")),
       );
       const notes = group("Status");
+      right.append(notes);
       field(notes, "conditions", "Conditions", false);
       field(notes, "resources", "Class resources", false);
     }
@@ -349,6 +364,12 @@ export function characterSheet(
         rerender(pc);
       });
       const list = group("Known spells");
+      if (editable)
+        btn(
+          list,
+          "Find a spell",
+          () => void browse(w, draw, { base: "five.spell", character: p }),
+        );
       void library().then((rows) => {
         for (const spell of String(v("spells") ?? "")
           .split(/,\s*/)
@@ -373,15 +394,17 @@ export function characterSheet(
     }
     if (tab === "Gear") {
       const gear = group("Inventory · tick to equip");
+      if (editable && (w.referee || w.personalParent(p.id)))
+        btn(
+          gear,
+          "Browse equipment",
+          () => void browse(w, draw, { base: "core.item", character: p }),
+        );
       const choose = node(gear, "select");
       choose.ariaLabel = "Add campaign item";
       choose.add(new Option("Add campaign item…", ""));
       for (const q of w.list)
-        if (
-          /^(core\.item|five\.(equipment|weapon|loot|tool|consumable))$/.test(
-            q.typeId,
-          )
-        )
+        if (isType(q.typeId, "core.item"))
           choose.add(new Option(q.title, q.id));
       choose.onchange = () => {
         if (choose.value) {

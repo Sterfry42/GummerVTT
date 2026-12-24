@@ -102,7 +102,7 @@ test(
     assert.equal((await host("bad")).statusCode, 403);
     const { world } = (await host(key)).json();
     assert(world);
-    async function client(token, password = "") {
+    async function client(token, password = "", preview) {
       const s = new WebSocket(base.replace("http", "ws") + "/live", {
         headers: { cookie: token },
       });
@@ -124,7 +124,7 @@ test(
       }
       await once(s, "open");
       const send = (m) => s.send(JSON.stringify(m));
-      send({ op: "join", world });
+      send({ op: "join", world, preview });
       const first = await next(() => true);
       return { s, first, send, next };
     }
@@ -167,6 +167,12 @@ test(
       seq: 2,
     });
     await owner.next((x) => x.ack === 2);
+    const preview = await client(key, "", a.first.me.id);
+    assert.equal(preview.first.me.role, "player");
+    assert(!JSON.stringify(preview.first).includes("Private plot"));
+    preview.send({ op: "create", title: "Should fail" });
+    assert((await preview.next((x) => x.error)).error);
+    preview.s.close();
     const view = await b.next((x) => x.state?.revision === 2);
     assert(!JSON.stringify(view).includes("Dorian"));
     const move = {
@@ -447,4 +453,204 @@ test("Only PCs can be claimed, claims serialize and presentation spawns once", (
   assert.equal(view.boards[0][1].tokens[0].movable, true);
   assert.equal(project(w, rival).boards[0][1].tokens[0].movable, false);
   assert(!view.pages.some((p) => p.id === secret.id));
+});
+
+import { creationTypes, defaultType, matches } from "../src/catalog.ts";
+import { commandsFor } from "../src/palette.ts";
+import { isType } from "../src/packages/policy.ts";
+import { materialize, key } from "../src/packages/revised.ts";
+import { lookup, entry, registerEntries } from "../src/library.ts";
+import { gunzipSync } from "node:zlib";
+import { readFileSync } from "node:fs";
+
+test("Character ownership grants board access without scene notes or hidden tokens", () => {
+  const { pc, board, snapshot, scene } = campaign();
+  const w = prepare(snapshot);
+  w.acl.push({ page: pc.id, user: player.id, right: "owner" });
+  new Map(w.documents)
+    .get(scene.id)
+    .content.push({
+      type: "paragraph",
+      content: [{ type: "text", text: "The secret door" }],
+    });
+  const hidden = board.tokens[1];
+  hidden.hidden = true;
+  const view = project(w, player);
+  assert.equal(view.pages.find((p) => p.id === scene.id).boardOnly, true);
+  assert(!JSON.stringify(view).includes("The secret door"));
+  assert(!JSON.stringify(view).includes(hidden.id));
+  assert.equal(project(w, spectator).boards.length, 0);
+  const move = {
+    op: "move",
+    board: board.id,
+    x: 10,
+    y: 20,
+    token: board.tokens[0].id,
+  };
+  apply(w, player, move, []);
+  w.controls.push({ board: board.id, token: hidden.id, user: player.id });
+  assert.throws(() => apply(w, player, { ...move, token: hidden.id }, []));
+  board.tokens[0].hidden = true;
+  assert.equal(project(w, player).boards.length, 0);
+  w.present = board.id;
+  assert.equal(project(w, player).boards.length, 1);
+  assert(!JSON.stringify(project(w, player)).includes("The secret door"));
+  w.acl.push({ page: scene.id, user: player.id, right: "view" });
+  assert(JSON.stringify(project(w, player)).includes("The secret door"));
+});
+test("GM sections survive full-page saves and never reach a shared reader", () => {
+  const { snapshot, secret } = campaign(),
+    w = prepare(snapshot);
+  w.acl.push({ page: secret.id, user: "*", right: "edit" });
+  const doc = new Map(w.documents).get(secret.id);
+  const hidden = {
+    type: "gmSection",
+    content: [
+      {
+        type: "paragraph",
+        content: [{ type: "text", text: "Hidden treasure" }],
+      },
+    ],
+  };
+  doc.content.unshift(hidden);
+  for (const u of [player, spectator])
+    assert(!JSON.stringify(project(w, u)).includes("gmSection"));
+  const visible = structuredClone(
+    new Map(project(w, player).documents).get(secret.id),
+  );
+  visible.content.push({
+    type: "paragraph",
+    content: [{ type: "text", text: "I searched" }],
+  });
+  const save = (d) =>
+    patch(w, player, {
+      pages: [{ key: secret.id, page: secret, base: secret.revision, doc: d }],
+    });
+  assert.throws(() => save(doc));
+  save(visible);
+  assert(JSON.stringify(project(w, gm)).includes("Hidden treasure"));
+  assert(JSON.stringify(project(w, player)).includes("I searched"));
+  assert(!JSON.stringify(project(w, player)).includes("Hidden treasure"));
+});
+test("Player batch is rooted under an owned PC even for out-of-order children", () => {
+  const { snapshot, pc, secret } = campaign(),
+    w = prepare(snapshot);
+  w.acl.push(
+    { page: pc.id, user: player.id, right: "owner" },
+    { page: secret.id, user: player.id, right: "edit" },
+  );
+  const row = (key, parentId, typeId = "core.page") => ({
+    key,
+    base: null,
+    page: { id: key, title: key, typeId, parentId, properties: {} },
+    doc: { type: "doc", content: [] },
+  });
+  for (const bad of [
+    row("new", null),
+    row("new", secret.id),
+    row("new", pc.id, "five.npc"),
+    row("new", pc.id, "table.scene"),
+    row("new", pc.id, "five.pc"),
+  ]) {
+    assert.throws(() => patch(structuredClone(w), player, { pages: [bad] }));
+  }
+  patch(w, player, { pages: [row("child", "parent"), row("parent", pc.id)] });
+  assert.equal(
+    project(w, player).pages.find((p) => p.id === "child").parentId,
+    "parent",
+  );
+  const temp = new Workspace();
+  const fresh = temp.create("five.pc", "New hero", null);
+  patch(w, player, {
+    onboarding: true,
+    pages: temp.list
+      .reverse()
+      .map((page) => ({
+        key: page.id,
+        page,
+        doc: temp.docs.get(page.id),
+        base: null,
+      })),
+  });
+  assert.equal(w.pages.find((p) => p.id === fresh.id).parentId, pc.parentId);
+});
+test("The palette, database defaults and item filters resolve package replacements", () => {
+  const { w, pc } = campaign();
+  assert.equal(
+    defaultType(w, { database: { defaultType: "core.pc" } }),
+    "five.pc",
+  );
+  assert(
+    !creationTypes(w).some(([id]) =>
+      ["core.item", "five.weapon", "core.pc"].includes(id),
+    ),
+  );
+  assert(isType("five.weapon", "core.item"));
+  assert(matches(w, pc, { key: "type", op: "eq", value: "core.pc" }));
+  w.remote = { gm: false };
+  w.activePC = pc.id;
+  pc.right = "owner";
+  assert.deepEqual(
+    creationTypes(w)
+      .map(([id]) => id)
+      .sort(),
+    ["core.database", "core.page", "five.item"],
+  );
+  assert(
+    !commandsFor(
+      w,
+      "scene",
+      () => {},
+      () => {},
+    ).length,
+  );
+  w.layout.disabled = { "": ["five.revised"] };
+  assert(creationTypes(w).some(([id]) => id === "core.item"));
+  w.preview = true;
+  assert.deepEqual(
+    commandsFor(
+      w,
+      "",
+      () => {},
+      () => {},
+    ),
+    [],
+  );
+});
+test("Package references stay outside campaign snapshots and equipment keeps its category", () => {
+  const w = new Workspace(),
+    root = w.createCampaign("Campaign");
+  const rows = JSON.parse(
+    gunzipSync(
+      Buffer.from(
+        readFileSync(
+          new URL("../src/packages/revised.txt", import.meta.url),
+          "utf8",
+        ),
+        "base64",
+      ),
+    ),
+  );
+  const item = rows.find((r) => r.kind === "weapon");
+  const p = materialize(w, item, root.id);
+  assert.equal(p.typeId, "five.item");
+  assert.equal(readSheet(w, p).properties[key("category")], "Weapon");
+  const id = "pkg:five.revised:fireball";
+  registerEntries([
+    {
+      id,
+      title: "Fireball",
+      group: "Spells",
+      packageId: "five.revised",
+      typeId: "five.spell",
+      open() {},
+    },
+  ]);
+  assert.equal(lookup(w, "fireball")[0].id, id);
+  assert.equal(lookup(w, "fireball", "core.item").length, 0);
+  assert(
+    !w.campaignSnapshot(root.id).pages.some((p) => p.title === "Fireball"),
+  );
+  w.layout.disabled = { "": ["five.revised"] };
+  assert.equal(entry(w, id), undefined);
 });

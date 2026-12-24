@@ -1,3 +1,4 @@
+import { isType, personalType } from "./packages/policy.ts";
 import { setImage, readSheet, seedDocument } from "./sections.ts";
 import {
   newView,
@@ -10,6 +11,7 @@ import {
 import { newBoard, parseBoard, type BoardData } from "./model.ts";
 import {
   definition,
+  types,
   uid,
   block,
   template,
@@ -74,10 +76,12 @@ export type Layout = Navigation & {
   light: boolean;
   theme?: string;
   disabled?: Record<string, string[]>;
+  libraries?: string[];
   pins?: {
     page: string;
     heading?: string;
     folded?: boolean;
+    dock?: "left" | "right" | "bottom";
     height?: string;
   }[];
   sessions?: Record<
@@ -98,7 +102,20 @@ export class Workspace {
   constructor(remote?: WorkspaceWriter) {
     this.remote = remote;
   }
+  activePC?: string;
+  preview = false;
+  personalParent(id?: string | null) {
+    if (this.referee) return id;
+    let p = this.pages.get(id ?? "");
+    while (p && this.editable(p)) {
+      if (isType(p.typeId, "core.pc"))
+        return (p as Page & { right?: string }).right === "owner" ? id : null;
+      p = this.pages.get(p.parentId ?? "");
+    }
+    return null;
+  }
   editable(p: Page) {
+    if (this.preview || p.boardOnly) return false;
     return (
       !this.remote ||
       this.remote.gm ||
@@ -507,6 +524,18 @@ export class Workspace {
     parentId: string | null,
     board?: BoardData,
   ) {
+    if (!this.referee) {
+      parentId =
+        this.personalParent(parentId) ||
+        this.personalParent(this.activePC) ||
+        null;
+      if (
+        !parentId ||
+        !personalType(typeId) ||
+        !this.enabled(types.get(typeId)?.packageId ?? "")
+      )
+        throw Error("Select an owned character first");
+    }
     if (this.scope && !parentId && typeId !== "core.campaign")
       parentId = this.scope;
     const now = Date.now();

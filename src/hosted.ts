@@ -1,7 +1,9 @@
+import { isType } from "./packages/policy";
+import { appearance } from "./home";
 import { install, type Schema } from "./catalog";
 import { notify, syncBoard } from "./tabletop";
 import { connectTray } from "./tray";
-import { packages } from "./packages/registry";
+import { packages, types } from "./packages/registry";
 import { type BoardData } from "./model";
 import { Workspace, assets } from "./storage";
 import type { Page, Doc } from "./packages/registry";
@@ -60,7 +62,12 @@ function select(h: HTMLElement, label: string, entries: string[][]) {
   return s;
 }
 type Account = { id: string; name: string; admin: number };
-type Campaign = { id: string; title: string; role?: string };
+type Campaign = {
+  character?: string;
+  id: string;
+  title: string;
+  role?: string;
+};
 type Lobby = {
   info?: { role: string; title: string };
   me?: Account;
@@ -108,7 +115,22 @@ export async function lobby() {
       token,
     });
     card.replaceChildren();
-    el(card, "small", "G U M M E R   /   TABLETOP");
+    const mark = el(card, "div", "", "lobbyMark");
+    mark.append(document.querySelector("#brand svg")!.cloneNode(true));
+    el(mark, "strong", "Gummer");
+    const appearance = select(mark, "Appearance", [
+      ["studio", "Studio"],
+      ["light", "Light"],
+      ["dark", "Dark"],
+      ["ocean", "Midnight blue"],
+      ["christmas", "Christmas"],
+    ]);
+    appearance.value = document.body.dataset.theme ?? "studio";
+    appearance.onchange = () => {
+      document.body.dataset.theme = appearance.value;
+      document.body.classList.toggle("light", appearance.value === "light");
+      localStorage.setItem("gummer.theme", appearance.value);
+    };
     el(
       card,
       "h1",
@@ -172,14 +194,34 @@ export async function lobby() {
         "No memberships yet. Open a GM invitation or refresh after being added.",
       );
     action(top, "Refresh", draw);
+    const shelf = el(card, "div", "", "campaignShelf");
     for (const c of campaigns)
-      if (c.role)
-        button(card, c.title + "   ·   " + c.role, () =>
-          enter(c.id),
-        ).className = "campaignEntry";
+      if (c.role) {
+        const b = button(shelf, "", () => enter(c.id));
+        b.className = "campaignEntry";
+        el(b, "small", c.role.toUpperCase());
+        el(b, "strong", c.title);
+        el(
+          b,
+          "span",
+          c.character ? "Play as " + c.character + " →" : "Open campaign →",
+        );
+      }
+    const join = el(card, "details");
+    el(join, "summary", "Join a campaign");
+    const row = el(join, "div");
+    const link = field(row, "Invitation link");
+    action(row, "Join", async () => {
+      const key = link.value.split("#invite=")[1]?.trim();
+      if (!key) throw Error("Paste the invitation link from your GM.");
+      location.hash = "invite=" + key;
+      location.reload();
+    });
     if (!me.admin) return;
-    el(card, "h2", "Server administration");
-    const create = el(card, "div"),
+    const admin = el(card, "details", "", "administration");
+    el(admin, "summary", "Server administration");
+    const settings = el(admin, "div", "", "adminBody");
+    const create = el(settings, "div"),
       title = field(create, "Campaign name");
     async function host(snapshot: object) {
       enter((await request(snapshot, "/api/host")).world);
@@ -191,7 +233,7 @@ export async function lobby() {
       const scene = w.create("table.scene", "Starting scene", root.id);
       await host({ ...w.campaignSnapshot(root.id), present: scene.boardId });
     });
-    const upload = el(card, "div"),
+    const upload = el(settings, "div"),
       file = field(upload, "Campaign export", "file");
     file.accept = ".json";
     action(upload, "Import campaign", async () => {
@@ -203,7 +245,7 @@ export async function lobby() {
       await draw();
     }
     for (const c of campaigns) {
-      const d = el(card, "details");
+      const d = el(settings, "details");
       el(d, "summary", c.title);
       const world = c.id;
       const edit = el(d, "div"),
@@ -252,7 +294,7 @@ export async function lobby() {
       for (const m of members.filter((m) => m.world === world)) membership(m);
       membership();
     }
-    const accounts = el(card, "details");
+    const accounts = el(settings, "details");
     el(accounts, "summary", "Server accounts");
     for (const u of users) {
       const row = el(accounts, "div");
@@ -280,6 +322,8 @@ export function joinHosted(
   openPage: (p: Page, view?: "board" | "document") => void,
   refresh: (full: boolean) => void,
 ) {
+  const preview = new URLSearchParams(location.search).get("preview");
+  w.preview = !!preview;
   const world = new URLSearchParams(location.search).get("campaign");
   const root = el(document.body, "div", "", "live");
   const header = el(root, "div", "", "liveHeader");
@@ -316,6 +360,7 @@ export function joinHosted(
   const hasWork = () =>
     !!(dirtySchema || dirtyPages.size || dirtyBoards.size || flight);
   function send(data: Record<string, unknown>) {
+    if (preview) return 0;
     if (socket.readyState !== 1 || !me) {
       notify("Reconnect to save");
       return 0;
@@ -423,7 +468,7 @@ export function joinHosted(
     el(d, "h3", "Choose your character");
     el(d, "p", state.title + " · " + me.name);
     for (const p of state.pages.filter(
-      (p) => p.right === "owner" && ["core.pc", "five.pc"].includes(p.typeId),
+      (p) => p.right === "owner" && isType(p.typeId, "core.pc"),
     ))
       button(d, "Play as " + p.title, () => {
         send({ op: "activate", page: p.id });
@@ -434,12 +479,18 @@ export function joinHosted(
     const type = select(
       d,
       "Character type",
-      state.disabled.includes("five.revised")
-        ? [["core.pc", "Standard"]]
-        : [
-            ["five.pc", "5e"],
-            ["core.pc", "Standard"],
-          ],
+      [...types]
+        .filter(
+          ([id, t]) =>
+            isType(id, "core.pc") &&
+            !state.disabled.includes(t.packageId ?? "") &&
+            ![...types.values()].some(
+              (x) =>
+                x.replaces === id &&
+                !state.disabled.includes(x.packageId ?? ""),
+            ),
+        )
+        .map(([id, t]) => [id, t.label]),
     );
     button(d, "Create character", () => {
       if (!name.value.trim()) return name.focus();
@@ -447,6 +498,7 @@ export function joinHosted(
         pc = temp.create(type.value, name.value.trim(), null);
       send({
         op: "patch",
+        onboarding: true,
         pages: temp.list.map((p) => ({
           key: p.id,
           page: p,
@@ -469,6 +521,12 @@ export function joinHosted(
     el(d, "h3", state.title);
     el(d, "p", me.name + " · " + me.role + " · Online: " + online.join(", "));
     if (w.referee) {
+      for (const user of users.filter((u) => u.role === "player"))
+        button(d, "Preview as " + user.name, () => {
+          const url = new URL(location.href);
+          url.searchParams.set("preview", user.id);
+          window.open(url, "_blank", "noopener");
+        });
       button(d, "People & invites", () => {
         d.close();
         manage();
@@ -507,7 +565,7 @@ export function joinHosted(
       });
       el(d, "h4", "Packages");
       for (const pkg of packages.values()) {
-        const label = el(d, "label", pkg.id);
+        const label = el(d, "label", pkg.name ?? pkg.id);
         const c = el(label, "input");
         c.type = "checkbox";
         c.checked = w.enabled(pkg.id);
@@ -521,7 +579,7 @@ export function joinHosted(
         };
       }
     }
-    if (me.role === "player") {
+    if (!preview && me.role === "player") {
       button(d, "Choose character", () => {
         d.close();
         choose();
@@ -542,13 +600,21 @@ export function joinHosted(
   }
   function setup() {
     w.user = me.id;
-    sessionKey = "gummer.layout." + me.id;
+    sessionKey = (preview ? "gummer.preview." : "gummer.layout.") + me.id;
     try {
       Object.assign(
         w.layout,
         JSON.parse(localStorage.getItem(sessionKey) ?? "{}"),
       );
     } catch {}
+    w.layout.theme = localStorage.getItem("gummer.theme") ?? w.layout.theme;
+    appearance(w);
+    if (preview) {
+      const exit = button(document.body, "Preview · " + me.name + "  ×", () =>
+        location.replace("/?campaign=" + world),
+      );
+      exit.className = "exitPreview";
+    }
     w.remote = {
       gm: me.role === "gm",
       get busy() {
@@ -560,6 +626,7 @@ export function joinHosted(
         send({ op: "move", board, token, x, y });
       },
       save(batch) {
+        if (preview) return;
         try {
           localStorage.setItem(sessionKey, JSON.stringify(w.layout));
         } catch {}
@@ -592,6 +659,7 @@ export function joinHosted(
     document.body.dataset.role = me.role;
   }
   function receive(next: State, ack?: number) {
+    w.activePC = next.active;
     const own = !!ack && ack === flight;
     if (own) {
       for (const key of sending) {
@@ -639,14 +707,17 @@ export function joinHosted(
     let pagesChanged = false;
     for (const p of next.pages) {
       const old = previous.get(p.id);
-      if (old && old.right !== p.right) {
+      if (old && (old.right !== p.right || old.boardOnly !== p.boardOnly)) {
         full = true;
         closeDialogs();
       }
       if (dirtyPages.has(p.id) || sending.has(p.id)) continue;
       const remote =
         !own &&
-        (!old || old.revision !== p.revision || old.parentId !== p.parentId);
+        (!old ||
+          old.revision !== p.revision ||
+          old.parentId !== p.parentId ||
+          old.boardOnly !== p.boardOnly);
       if (remote) pagesChanged = true;
       if (remote && p.id === w.layout.active) {
         full = true;
@@ -687,7 +758,7 @@ export function joinHosted(
     const changedChoices =
       JSON.stringify(state?.available) !== JSON.stringify(next.available);
     state = next;
-    if (changedChoices) {
+    if (changedChoices || full) {
       const picker = root.querySelector<HTMLDialogElement>("#choosePC[open]");
       if (picker) {
         const list = picker.querySelector<HTMLElement>(".claimable");
@@ -696,7 +767,7 @@ export function joinHosted(
     }
     if (next.active && changedPC)
       root.querySelector<HTMLDialogElement>("#choosePC[open]")?.close();
-    if (me.role === "player" && !next.active) {
+    if (!preview && me.role === "player" && !next.active) {
       document.getElementById("workspace")!.hidden = true;
       header.hidden = true;
       if (!root.querySelector("#choosePC[open]")) choose();
@@ -715,10 +786,7 @@ export function joinHosted(
       document.getElementById("workspace")!.hidden = true;
       header.hidden = false;
       title.textContent = "Waiting for a shared page";
-      if (me.role === "player" && !header.querySelector(".newNote"))
-        button(header, "New note · you + GM", () =>
-          send({ op: "create", title: "My notes" }),
-        ).className = "newNote";
+
       started = false;
       return;
     }
@@ -739,6 +807,7 @@ export function joinHosted(
       full = true;
     }
     (w.layout.disabled ??= {})[w.scope ?? ""] = next.disabled;
+    if (w.active.boardOnly) w.layout.tabletop = true;
     if (!w.tabletopEnabled || !w.active.boardId) w.layout.tabletop = false;
     w.layout.tabs = w.layout.tabs.filter((id) => w.pages.has(id));
     if (!w.layout.tabs.includes(w.active.id)) w.layout.tabs.push(w.active.id);
@@ -760,7 +829,7 @@ export function joinHosted(
     document.getElementById("workspace")!.hidden = false;
     if (pagesChanged && w.active.database) full = true;
     if (full || own || pagesChanged) refresh(full);
-    if (changedPC && w.active.typeId === "five.pc" && w.enabled("five.revised"))
+    if (changedPC && !preview && types.get(w.active.typeId)?.sheet?.open)
       document.querySelector<HTMLButtonElement>(".folioOpen")?.click();
     if (pagesChanged && !full)
       window.dispatchEvent(new Event("property-update"));
@@ -794,7 +863,8 @@ export function joinHosted(
     if (socket && socket.readyState < 2) return;
     join.disabled = true;
     socket = new WebSocket(location.origin.replace(/^http/, "ws") + "/live");
-    socket.onopen = () => socket.send(JSON.stringify({ op: "join", world }));
+    socket.onopen = () =>
+      socket.send(JSON.stringify({ op: "join", world, preview }));
     socket.onclose = (e) => {
       join.disabled = false;
       login.hidden = false;
@@ -938,7 +1008,7 @@ export function joinHosted(
     el(
       d,
       "p",
-      "Inherits from parent pages. Sharing a scene shows all its tokens. Owners edit and move linked tokens. Editors only edit. Controllers only move.",
+      "Inherits from parent pages. Sharing includes scene notes. Hidden tokens and GM sections stay private. Owners edit and move linked tokens. Editors only edit. Controllers only move.",
     );
     for (const member of [
       { id: "*", name: "Everyone", role: "" },

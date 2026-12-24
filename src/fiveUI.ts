@@ -1,3 +1,6 @@
+import { registerEntries, collections } from "./library";
+import { recordType, pkg } from "./packages/revised";
+import { isType } from "./packages/policy";
 import { startingSaves } from "./packages/pc";
 import raw from "./packages/revised.txt?raw";
 import {
@@ -54,17 +57,59 @@ function dice(host: HTMLElement, expr: string, label = expr) {
     b.title = r.values.join(" + ");
   });
 }
-export async function browse(w: Workspace, show: (p: Page) => void) {
+
+const source = new Workspace();
+let root: Page;
+const dbs = new Map<string, Page>(),
+  pages = new Map<string, Page>();
+export async function indexLibrary() {
+  if (root) return;
+  const rows = await library();
+  root = source.create("core.page", "5e Revised", null);
+  for (const name of new Set(rows.map((r) => r.group)))
+    dbs.set(name, source.create("core.database", name, root.id));
+  collections.set(pkg, {
+    packageId: pkg,
+    title: root.title,
+    groups: [...dbs.values()].map((db) => ({
+      title: db.title,
+      count: rows.filter((r) => r.group === db.title).length,
+      open: (w, show) => void browse(w, show, { group: db.title }),
+    })),
+  });
+  registerEntries(
+    rows.map((r) => ({
+      id: "pkg:" + pkg + ":" + r.id,
+      title: r.name,
+      typeId: recordType(r),
+      group: r.group,
+      packageId: pkg,
+      open: (w, show) => void browse(w, show, { record: r }),
+    })),
+  );
+}
+export async function browse(
+  w: Workspace,
+  show: (p: Page) => void,
+  context: {
+    group?: string;
+    record?: Record5;
+    base?: string;
+    character?: Page;
+  } = {},
+) {
+  if (!w.enabled(pkg)) return;
+  await indexLibrary();
   const d = window5();
   const top = add(d, "header");
-  add(top, "strong", "5e Revised");
+  add(top, "strong", root.title);
   const q = add(top, "input");
   q.type = "search";
   q.placeholder = "Search the compendium";
   q.ariaLabel = "Search 5e";
   q.focus();
   const spectator = document.body.dataset.role === "spectator";
-  if (!spectator)
+  if (w.referee && !context.character)
     action(top, "New character", () => {
       d.close();
       void builder(w, show);
@@ -84,14 +129,18 @@ export async function browse(w: Workspace, show: (p: Page) => void) {
       "This work includes material from the System Reference Document 5.2 (“SRD 5.2”) by Wizards of the Coast LLC, available at https://www.dndbeyond.com/srd. The SRD 5.2 is licensed under the Creative Commons Attribution 4.0 International License, available at https://creativecommons.org/licenses/by/4.0/legalcode. Formatting and mechanics adapted.",
     ),
   );
-  const rows = await library();
-  let group = "All";
-  const source = new Workspace(),
-    dbs = new Map<string, Page>();
-  for (const name of new Set(rows.map((r) => r.group)))
-    dbs.set(name, source.create("core.database", name, null));
-  const pages = new Map<string, Page>();
+  const rows = (await library()).filter(
+    (r) => !context.base || isType(recordType(r), context.base),
+  );
+  let group = context.record?.group ?? context.group ?? "All";
+  let selected = context.record;
+  if (selected) q.value = selected.name;
   function inspect(r: Record5) {
+    for (const b of list.querySelectorAll("button[data-record]"))
+      b.setAttribute(
+        "aria-current",
+        String((b as HTMLElement).dataset.record === r.id),
+      );
     let p = pages.get(r.id);
     if (!p) {
       p = materialize(source, r, dbs.get(r.group)!.id);
@@ -104,15 +153,24 @@ export async function browse(w: Workspace, show: (p: Page) => void) {
     const chips = add(detail, "nav");
     for (const [k, v] of Object.entries(r.fields))
       add(chips, "span", k + " · " + v);
-    if (!spectator)
+    if (w.referee && !context.character)
       action(detail, "Customize in campaign", () => {
         const copy = materialize(w, r);
         w.commit(copy);
         d.close();
         show(copy);
       }).className = "accent";
-    const party = w.list.filter((p) => p.typeId === "five.pc" && w.editable(p));
-    if (party.length && (r.group === "Equipment" || r.kind === "spell")) {
+    const party = w.list.filter(
+      (p) =>
+        isType(p.typeId, "five.pc") &&
+        w.editable(p) &&
+        (r.kind === "spell" || w.referee || w.personalParent(p.id)) &&
+        (!context.character || p === context.character),
+    );
+    if (
+      party.length &&
+      (isType(recordType(r), "core.item") || r.kind === "spell")
+    ) {
       const bar = add(detail, "nav"),
         who = add(bar, "select");
       who.ariaLabel = "Character";
@@ -149,10 +207,11 @@ export async function browse(w: Workspace, show: (p: Page) => void) {
         },
       );
     }
-    for (const expr of new Set(
-      String(r.fields.damage ?? "").match(/\d+d\d+(?: *[+-] *\d+)?/g),
-    ))
-      dice(detail, expr);
+    if (!spectator && !w.preview)
+      for (const expr of new Set(
+        String(r.fields.damage ?? "").match(/\d+d\d+(?: *[+-] *\d+)?/g),
+      ))
+        dice(detail, expr);
     if (r.kind === "npc" || /extended|External reference|@/.test(r.text))
       add(
         detail,
@@ -173,9 +232,16 @@ export async function browse(w: Workspace, show: (p: Page) => void) {
     nav.replaceChildren();
     list.replaceChildren();
     detail.replaceChildren();
-    for (const g of ["All", ...dbs.keys()])
+    for (const g of [
+      "All",
+      ...[...dbs.values()]
+        .map((p) => p.title)
+        .filter((g) => rows.some((r) => r.group === g)),
+    ])
       action(nav, g, () => {
         group = g;
+        q.value = "";
+        selected = undefined;
         draw();
       }).setAttribute("aria-pressed", String(group === g));
     const term = q.value.trim().toLowerCase();
@@ -198,6 +264,7 @@ export async function browse(w: Workspace, show: (p: Page) => void) {
     function more() {
       for (const r of result.slice(i, i + 80)) {
         const b = action(list, r.name, () => inspect(r));
+        b.dataset.record = r.id;
         add(b, "small", types.get("five." + r.kind)!.label.slice(5));
       }
       i += 80;
@@ -210,14 +277,19 @@ export async function browse(w: Workspace, show: (p: Page) => void) {
     }
     more();
     list.scrollTop = 0;
-    if (result.length) inspect(result[0]);
+    if (result.length)
+      inspect(selected && result.includes(selected) ? selected : result[0]);
     else add(detail, "p", "No matches. Try another name or category.");
   }
-  q.oninput = draw;
+  q.oninput = () => {
+    selected = undefined;
+    draw();
+  };
   draw();
 }
 
 export async function builder(w: Workspace, show: (p: Page) => void, p?: Page) {
+  if (p ? !w.editable(p) : !w.referee) return;
   const rows = await library(),
     d = window5();
   d.classList.add("creator");
@@ -291,7 +363,8 @@ export async function builder(w: Workspace, show: (p: Page) => void, p?: Page) {
         "five.pc",
         fields.Name.value.trim() || "Adventurer",
         w.list.find(
-          (x) => w.editable(x) && x.database?.defaultType === "core.pc",
+          (x) =>
+            w.editable(x) && isType(x.database?.defaultType ?? "", "core.pc"),
         )?.id ??
           w.scope ??
           null,

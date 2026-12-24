@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { check, access } from "./world.mjs";
-const pc = (p) => ["core.pc", "five.pc"].includes(p.typeId);
+import { check, access, seesBoard } from "./world.mjs";
+import { isType } from "../src/packages/policy.ts";
+const pc = (p) => isType(p.typeId, "core.pc");
 const owned = (w, p) =>
   w.acl.some((a) => a.page === p.id && a.right === "owner");
 export function choices(w, u) {
@@ -45,11 +46,7 @@ export function placeParty(w, users) {
     }
     if (
       !b ||
-      access(
-        w,
-        u,
-        w.pages.find((q) => q.boardId === b.id),
-      ) === "none" ||
+      !seesBoard(w, u, b) ||
       b.tokens.some((t) => t.target?.objectId === id)
     )
       continue;

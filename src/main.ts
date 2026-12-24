@@ -1,6 +1,7 @@
 import { joinHosted, lobby } from "./hosted";
-import { characterSheet } from "./character";
-import { browse, builder } from "./fiveUI";
+import "./character";
+import { lookup, collections } from "./library";
+import { browse, builder, indexLibrary } from "./fiveUI";
 import { pkg } from "./packages/revised";
 import "./collections.css";
 import { collection, details, saveType } from "./collections";
@@ -13,6 +14,7 @@ import "./workspace.css";
 import "./access.css";
 import "./play.css";
 import "./studio.css";
+import "./finish.css";
 import { landing, appearance, chooseTheme } from "./home";
 import { section, words } from "./sections";
 
@@ -59,7 +61,7 @@ import { editDocument } from "./editor";
 import { $, click, dialog, input, modal, mountBoard, notify } from "./tabletop";
 const icons = () => {
   for (const root of document.querySelectorAll(
-    "#sidebar,#bar,#sub,.kind,#results,#scenePicker",
+    "#sidebar,#bar,#sub,.kind,#results,#scenePicker,.pageDock",
   ))
     createIcons({
       root,
@@ -106,6 +108,7 @@ function scenePicker() {
   menu.id = "scenePicker";
   menu.popover = "auto";
   menu.innerHTML = `<div class="sceneLine"><input type="search" aria-label="Filter scenes" placeholder="Find a scene…" autofocus><button title="Pin scenes to sidebar" aria-label="Pin scenes to sidebar"><i data-lucide="pin"></i></button></div><div class="sceneList"></div><div class="sceneLine"><button id="makeScene">＋ New scene</button><button id="importScene">Import</button><button id="sample">Sample</button></div>`;
+  if (!ws.referee) (menu.lastElementChild as HTMLElement).hidden = true;
   document.body.append(menu);
   const pos = trigger.getBoundingClientRect();
   menu.style.left = Math.max(6, Math.min(innerWidth - 340, pos.left)) + "px";
@@ -197,8 +200,8 @@ function scenePicker() {
 function pinPage() {
   const p = ws.active;
   modal(
-    "Pin to Tabletop",
-    '<select id="sectionChoice" aria-label="Page or section"></select><button class="accent">Pin to sidebar</button>',
+    "Pin panel",
+    '<select id="sectionChoice" aria-label="Page or section"></select><button class="accent">Pin</button>',
     () => {
       const heading = select.value || undefined;
       const pins = (ws.layout.pins ??= []);
@@ -215,6 +218,9 @@ function pinPage() {
       ws.commit();
       dialog.close();
       chromeUI();
+      ws.layout.collapsed = false;
+      ws.commit();
+      chromeUI();
       notify("Pinned to sidebar");
     },
   );
@@ -225,12 +231,19 @@ function pinPage() {
       select.add(new Option(words(n), words(n)));
 }
 function drawPins() {
-  const host = $("pins");
-  host.replaceChildren();
-  host.hidden = true;
+  const docks = {
+    left: $("pins"),
+    right: $("rightDock"),
+    bottom: $("bottomDock"),
+  };
+  for (const host of Object.values(docks)) {
+    host.replaceChildren();
+    host.hidden = true;
+  }
   const pages = new Set(ws.list.map((p) => p.id));
   for (const pin of ws.layout.pins ?? []) {
     if (!pages.has(pin.page)) continue;
+    const host = docks[pin.dock ?? "left"] ?? docks.left;
     if (host.hidden)
       host.innerHTML = '<div class="sectionlabel">Pinned panels</div>';
     host.hidden = false;
@@ -249,6 +262,19 @@ function drawPins() {
     );
     if (ws.layout.tabletop && sheetFor(ws, p.typeId))
       button(row, "Open sheet", "user", () => revealEntity(p));
+    row.className = "pinTools";
+    const dock = document.createElement("select");
+    dock.ariaLabel = "Dock " + title;
+    for (const side of ["Left", "Right", "Bottom"])
+      dock.add(new Option(side, side.toLowerCase()));
+    dock.value = pin.dock ?? "left";
+    dock.onchange = () => {
+      pin.dock = dock.value as typeof pin.dock;
+      if (pin.dock === "left") ws.layout.collapsed = false;
+      ws.commit();
+      chromeUI();
+    };
+    row.append(dock);
     button(row, "Move to top", "arrow-up", () => {
       ws.layout.pins = [pin, ...ws.layout.pins!.filter((x) => x !== pin)];
       ws.commit();
@@ -324,6 +350,10 @@ function scenes() {
 function switchMode(tabletop: boolean, requested?: Page) {
   const l = ws.layout;
   if (!!l.tabletop === tabletop) return;
+  if (!tabletop && !requested && ws.active.boardOnly)
+    requested =
+      ws.pages.get(ws.activePC ?? "") ?? ws.list.find((p) => !p.boardOnly);
+  if (!tabletop && !requested && ws.active.boardOnly) return;
   const target = ws.changePerspective(tabletop, innerWidth < 760, requested);
   [back, otherBack] = [otherBack, back];
   [forward, otherForward] = [otherForward, forward];
@@ -371,6 +401,10 @@ function open(p: Page, view?: View, record = true) {
     notify("Open this page from its campaign");
     return;
   }
+  if (p.boardOnly) {
+    if (!ws.tabletopEnabled) return;
+    view = "board";
+  }
   if (view === "board" && !ws.tabletopEnabled) view = "document";
   const l = ws.layout;
   if (view === "board" && p.boardId && !l.tabletop) return switchMode(true, p);
@@ -416,10 +450,14 @@ function closeTab(p: Page) {
 }
 function parentSelect(selected: string | null, exclude?: Page) {
   const el = $("parent") as HTMLSelectElement;
-  if (!ws.scope) el.add(new Option("Workspace", ""));
+  if (ws.referee && !ws.scope) el.add(new Option("Workspace", ""));
   const skip = exclude ? descendants(ws.list, exclude.id) : [];
   for (const page of ws.list)
-    if (ws.editable(page) && !skip.includes(page))
+    if (
+      ws.editable(page) &&
+      !skip.includes(page) &&
+      (ws.referee || ws.personalParent(page.id))
+    )
       el.add(new Option(page.title, page.id));
   el.value = selected ?? ws.scope ?? "";
 }
@@ -429,11 +467,10 @@ function create(
   requested?: string,
 ) {
   if (!ws.referee) {
-    if (scene || document.body.dataset.role === "spectator") {
-      notify("Ask the GM to create this");
-      return;
-    }
-    if (parent && !ws.editable(ws.pages.get(parent)!)) parent = null;
+    if (scene || ws.preview || !ws.activePC) return;
+    parent =
+      ws.personalParent(parent) || ws.personalParent(ws.activePC) || null;
+    if (!parent) return;
   }
   modal(
     scene ? "New scene" : "New page",
@@ -534,6 +571,8 @@ function manage(p: Page) {
     for (const [id, type] of creationTypes(ws))
       if (!["core.campaign", "table.scene", "core.database"].includes(id))
         kind.add(new Option(type.label, id));
+    if (![...kind.options].some((o) => o.value === p.typeId))
+      kind.add(new Option(definition(p).label + " (current)", p.typeId));
     kind.value = p.typeId;
     kind.id = "retype";
     wrap.append(kind);
@@ -640,45 +679,47 @@ function palette(commands = false) {
     ...dialog.querySelectorAll<HTMLButtonElement>("[data-mode]"),
   ];
   const extra: Command[] = [
-    ...(ws.enabled(pkg)
-      ? [
-          {
-            label: "Browse 5e compendium",
-            run: () => void browse(ws, revealEntity),
-          },
-          {
-            label: "Build 5e character",
-            run: () => void builder(ws, revealEntity),
-          },
-        ]
-      : []),
     { label: "Go to Campaigns", run: home },
-    {
-      label: "Create New Campaign",
-      run: () => {
-        if (ws.remote) return;
-        home();
-        $("newCampaign").click();
-      },
-    },
     { label: "Change appearance", run: () => chooseTheme(ws) },
     { label: "Toggle sidebar", run: toggleSidebar },
     { label: "Call McGummer", run: () => $("summon").click() },
     { label: "Search workspace", run: find },
-    { label: "Page settings", run: () => manage(ws.active) },
   ];
+  if (!ws.remote)
+    extra.push({
+      label: "Create New Campaign",
+      run: () => {
+        home();
+        $("newCampaign").click();
+      },
+    });
+  if (ws.referee)
+    extra.push({ label: "Page settings", run: () => manage(ws.active) });
+  if (ws.enabled(pkg)) {
+    extra.push({
+      label: "Browse 5e compendium",
+      run: () => void browse(ws, revealEntity),
+    });
+    if (ws.referee)
+      extra.push({
+        label: "Build 5e character",
+        run: () => void builder(ws, revealEntity),
+      });
+  }
   if (ws.tabletopEnabled) {
     extra.push({
       label: ws.layout.tabletop ? "Switch to Notebook" : "Switch to Tabletop",
       run: () => switchMode(!ws.layout.tabletop),
     });
-    if (ws.layout.tabletop && ws.active.boardId)
-      extra.push(
-        { label: "Scene settings", run: () => $("sceneSettings").click() },
-        { label: "Switch scene", run: scenePicker },
-      );
-    if (!ws.layout.tabletop)
-      extra.push({ label: "Pin to Tabletop", run: pinPage });
+    if (ws.layout.tabletop && ws.active.boardId) {
+      if (ws.referee)
+        extra.push({
+          label: "Scene settings",
+          run: () => $("sceneSettings").click(),
+        });
+      extra.push({ label: "Switch scene", run: scenePicker });
+    }
+    if (!ws.layout.tabletop) extra.push({ label: "Pin panel", run: pinPage });
   }
   function highlight() {
     for (const [i, b] of [...list.children].entries())
@@ -727,6 +768,14 @@ function palette(commands = false) {
                   : follow(page, blockId),
           }),
         );
+    if (!cmd) {
+      const hits = lookup(ws, field.value).map((e) => ({
+        label: e.title,
+        hint: e.group + " · 5e",
+        run: () => e.open(ws, revealEntity),
+      }));
+      options.splice(Math.min(6, options.length), 0, ...hits);
+    }
     if (!options.length) list.textContent = "No matches";
     options.forEach(({ label, hint }, i) => {
       const el = document.createElement("button");
@@ -832,6 +881,20 @@ function find() {
         b.append(note);
         b.removeAttribute("aria-label");
       }
+    if (!scope.value)
+      for (const e of lookup(ws, input("search").value)) {
+        const b = button(
+          results,
+          e.title,
+          "book-open",
+          () => {
+            dialog.close();
+            e.open(ws, revealEntity);
+          },
+          e.title + " · " + e.group,
+        );
+        b.type = "button";
+      }
     if (!results.childElementCount) results.textContent = "No matches";
     icons();
   };
@@ -860,6 +923,10 @@ function chromeUI() {
     active = ws.active;
   const table = !!l.tabletop;
   $("workspace").classList.toggle("playing", table);
+  $("newroot").hidden = !ws.referee;
+  for (const id of ["new", "plusPage"])
+    $(id).hidden = !ws.referee && (table || !ws.personalParent(ws.activePC));
+  $("dice").hidden = ws.preview || document.body.dataset.role === "spectator";
   $("findLabel").textContent = table ? "Find a scene" : "Find a page";
   $("treeLabel").textContent = table ? "Scenes" : "Workspace";
   $("new").lastChild!.textContent = table ? "New scene" : "New page";
@@ -897,7 +964,9 @@ function chromeUI() {
   input("next").disabled = !forward.some((id) => ws.pages.has(id));
   input("prev").disabled = !back.some((id) => ws.pages.has(id));
   for (const id of ["tree", "tabs", "crumbs", "modes"]) $(id).replaceChildren();
-  const entries = ws.list.filter((p) => !table || visible.has(p.id));
+  const entries = ws.list.filter((p) =>
+    table ? visible.has(p.id) : !p.boardOnly,
+  );
   function tree(parent: string | null, depth = 0) {
     for (const p of entries.filter((item) => item.parentId === parent)) {
       const row = document.createElement("div");
@@ -929,21 +998,51 @@ function chromeUI() {
         p.title,
       );
       if (p === active) link.setAttribute("aria-current", "page");
-      button(row, "Page actions for " + p.title, "ellipsis", () => manage(p));
-      button(
-        row,
-        (table ? "New scene in " : "Add inside ") + p.title,
-        "plus",
-        () => create(p.id),
-      );
+      if (ws.referee)
+        button(row, "Page actions for " + p.title, "ellipsis", () => manage(p));
+      if (ws.referee || (!table && ws.personalParent(p.id)))
+        button(
+          row,
+          (table ? "New scene in " : "Add inside ") + p.title,
+          "plus",
+          () => create(p.id),
+        );
       $("tree").append(row);
       if (!closed) tree(p.id, depth + 1);
     }
   }
   tree(null);
+  if (!table)
+    for (const collection of collections.values()) {
+      if (!ws.enabled(collection.packageId)) continue;
+      const nav = document.createElement("details");
+      nav.className = "packageTree";
+      const summary = document.createElement("summary");
+      summary.textContent = collection.title + " · Library";
+      nav.append(summary);
+      nav.open = !!l.libraries?.includes(collection.packageId);
+      nav.ontoggle = () => {
+        const ids = new Set(l.libraries);
+        if (nav.open === ids.has(collection.packageId)) return;
+        if (nav.open) ids.add(collection.packageId);
+        else ids.delete(collection.packageId);
+        l.libraries = [...ids];
+        ws.commit();
+      };
+      for (const db of collection.groups)
+        button(
+          nav,
+          db.title,
+          "database",
+          () => db.open(ws, revealEntity),
+          db.title + " · " + db.count,
+        );
+      $("tree").append(nav);
+    }
   for (const id of table ? [] : l.tabs) {
     const p = ws.pages.get(id);
     if (!p) continue;
+    if (p.boardOnly) continue;
     const tab = document.createElement("div");
     tab.className = "tab" + (p === active ? " selected" : "");
     const link = button(
@@ -1008,6 +1107,11 @@ function render() {
   if (ws.layout.tabletop && !p.boardId) {
     const blank = document.createElement("article");
     pane.append(blank);
+    if (!ws.referee) {
+      blank.textContent =
+        "Your GM can place your character on a scene to open the board.";
+      return;
+    }
     blank.innerHTML =
       "<h2>Your first scene</h2><p>Start with a blank grid, then add a map or tokens.</p>";
     button(
@@ -1085,11 +1189,12 @@ function render() {
     refreshTags();
     extra.prepend(tags);
   }
-  if (p.typeId === "five.pc" && ws.enabled(pkg)) {
+  const presentation = kind.sheet?.open;
+  if (presentation && ws.enabled(kind.packageId ?? "")) {
     const trigger = document.createElement("button");
     trigger.className = "folioOpen";
     trigger.textContent = "Open character sheet";
-    trigger.onclick = () => characterSheet(ws, p, render);
+    trigger.onclick = () => presentation(ws, p, render);
     extra.prepend(trigger);
   }
   details(host, ws, p, follow);
@@ -1112,8 +1217,15 @@ async function start() {
   const hosted =
     location.protocol !== "file:" && !location.search.includes("offline=1");
   if (hosted && !new URLSearchParams(location.search).get("campaign")) {
+    ws.layout.theme = localStorage.getItem("gummer.theme") ?? undefined;
     appearance(ws);
+    brand();
     return lobby();
+  }
+  try {
+    await indexLibrary();
+  } catch {
+    notify("Package library unavailable");
   }
   ws.status = (text) => {
     if ($("homeSave")) $("homeSave").hidden = !ws.failed;
@@ -1134,6 +1246,18 @@ async function start() {
     return;
   }
   if (innerWidth < 760) ws.layout.collapsed = true;
+  for (const id of ["rightDock", "bottomDock"]) {
+    const dock = document.createElement("aside");
+    dock.id = id;
+    dock.hidden = true;
+    dock.className = "pageDock";
+    dock.ariaLabel = id === "rightDock" ? "Right panels" : "Bottom panels";
+    $(id === "rightDock" ? "workspace" : "desk").append(dock);
+  }
+  const chat = button($("sidebar"), "Chat · Coming soon", "", () => {}, "Chat");
+  chat.disabled = true;
+  chat.id = "chatTab";
+  $("five").after(chat);
   if (!hosted)
     ws.layout.tabletop ??=
       !!ws.active.boardId && ws.layout.views[ws.active.id] === "board";

@@ -6,7 +6,7 @@ import {
   timingSafeEqual,
 } from "node:crypto";
 import { promisify } from "node:util";
-import { check } from "./world.mjs";
+import { ownsPC, check } from "./world.mjs";
 const derive = promisify(scrypt);
 const secret = () => randomBytes(32).toString("base64url");
 const hash = (s) => createHash("sha256").update(s).digest("hex");
@@ -190,12 +190,21 @@ CREATE TABLE IF NOT EXISTS invites(id TEXT PRIMARY KEY, world TEXT, role TEXT,ke
         const info = i ? { role: i.role, title: room(i.world).w.title } : null;
         if (!me) return { info };
         const campaigns = sql(
-          `SELECT w.id,json_extract(w.body,'$.title') title,i.role FROM worlds w LEFT JOIN identities i ON i.world=w.id AND i.account=? WHERE i.id IS NOT NULL OR ?=1`,
+          `SELECT i.id member,w.id,json_extract(w.body,'$.title') title,i.role FROM worlds w LEFT JOIN identities i ON i.world=w.id AND i.account=? WHERE i.id IS NOT NULL OR ?=1`,
         ).all(me.id, me.admin);
         return {
           me,
           info,
-          campaigns,
+          campaigns: campaigns.map(({ member, ...c }) => {
+            if (c.role !== "player") return c;
+            const world = room(c.id).w;
+            const pc = world.pages.find(
+              (p) =>
+                p.id === world.activePC?.[member] &&
+                ownsPC(world, { id: member, role: c.role }, p),
+            );
+            return { ...c, character: pc?.title };
+          }),
           ...(me.admin
             ? {
                 users: sql("SELECT id,name,admin FROM accounts").all(),

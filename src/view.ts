@@ -267,6 +267,7 @@ export class Table extends Phaser.Scene {
       const r = g.step * t.size * 0.455,
         im = this.asset(this.resolveArt(t));
       c.save();
+      if (t.hidden) c.globalAlpha = 0.42;
       c.translate(t.x, t.y);
       c.beginPath();
       c.arc(0, 0, r, 0, Math.PI * 2);
@@ -316,9 +317,11 @@ export class Table extends Phaser.Scene {
       if (z * g.step * t.size > 40 || t.id === this.selected)
         this.label(
           c,
-          t.properties?.status
-            ? t.name + " · " + String(t.properties.status)
-            : t.name,
+          t.hidden
+            ? "Hidden · " + t.name
+            : t.properties?.status
+              ? t.name + " · " + String(t.properties.status)
+              : t.name,
           t.x,
           t.y + r + 14 / z,
         );

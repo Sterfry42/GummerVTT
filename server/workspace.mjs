@@ -1,5 +1,6 @@
 import { parseBoard } from "../src/model.ts";
-import { access, check } from "./world.mjs";
+import { personalType, isType } from "../src/packages/policy.ts";
+import { access, check, ownsPC, hasSecret, restoreSecrets } from "./world.mjs";
 const id = (x) =>
   typeof x === "string" &&
   /^[a-z0-9_-]{1,100}$/i.test(x) &&
@@ -37,12 +38,8 @@ export function patch(w, u, m) {
   check(u.role !== "spectator");
   const rights = new Map(w.pages.map((p) => [p.id, access(w, u, p)]));
   const root = w.pages.find((p) => !p.parentId);
-  // Generated character sheets can enqueue a child notes database first.
-  const creating = new Set(
-    (m.pages ?? [])
-      .filter((r) => r.page && !pages.has(r.key))
-      .map((r) => r.key),
-  );
+  const personal = new Set();
+  let onboarding = false;
   const touched = new Set();
   for (const { key, base, page, doc } of m.pages ?? []) {
     check(id(key) && !touched.has(key));
@@ -97,19 +94,29 @@ export function patch(w, u, m) {
     const copy = structuredClone(page);
     delete copy.right;
     if (!gm) {
+      check(!hasSecret(doc));
+      delete copy.boardOnly;
       if (!old) {
         check(
           !copy.boardId &&
-            copy.typeId !== "table.scene" &&
-            copy.typeId !== "core.campaign" &&
-            !copy.typeId.startsWith("custom."),
+            !(
+              copy.typeId.startsWith("five.") &&
+              w.disabled.includes("five.revised")
+            ),
         );
-        check(
-          !copy.parentId ||
-            creating.has(copy.parentId) ||
-            ["edit", "owner"].includes(rights.get(copy.parentId)),
-        );
-        if (!copy.parentId) copy.parentId = root.id;
+        if (isType(copy.typeId, "core.pc")) {
+          check(!onboarding && m.onboarding === true && !copy.parentId);
+          onboarding = true;
+          copy.parentId =
+            w.pages.find(
+              (p) =>
+                isType(p.database?.defaultType, "core.pc") &&
+                p.parentId === root.id,
+            )?.id ?? root.id;
+        } else {
+          check(personalType(copy.typeId) && id(copy.parentId));
+          personal.add(key);
+        }
         w.acl.push(
           { page: key, user: "*", right: "none" },
           { page: key, user: u.id, right: "owner" },
@@ -120,6 +127,7 @@ export function patch(w, u, m) {
         check(old.typeId === copy.typeId && old.boardId === copy.boardId);
         // The stored parent may be hidden in the recipient's projection.
         copy.parentId = old.parentId;
+        restoreSecrets(docs.get(key), doc);
       }
     }
     check(
@@ -160,6 +168,14 @@ export function patch(w, u, m) {
       check(q && !seen.has(q.id), "Broken page hierarchy");
       seen.add(q.id);
       q = pages.get(q.parentId);
+    }
+    if (personal.has(p.id)) {
+      let node = pages.get(p.parentId);
+      while (node && !isType(node.typeId, "core.pc")) {
+        check(["owner", "edit"].includes(rights.get(node.id)));
+        node = pages.get(node.parentId);
+      }
+      check(ownsPC(w, u, node));
     }
     if (p.boardId) {
       check(boards.has(p.boardId) && !referenced.has(p.boardId));

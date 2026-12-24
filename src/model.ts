@@ -9,6 +9,7 @@ export const colors = [
 export const portraits = ["ranger", "smith", "mage", "wolf"];
 export type Point = { x: number; y: number };
 export interface Token extends Point {
+  hidden?: boolean;
   instance?: {
     id: string;
     properties: Record<string, unknown>;

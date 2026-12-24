@@ -392,7 +392,7 @@ export function details(root: HTMLElement, w: Workspace, p: Page, open: Open) {
     const hits = backlinks(w, p.id);
     const links = el(root, "div", "inbound");
     links.hidden = true;
-    if (w.editable(p))
+    if (w.editable(p) && (w.referee || w.schema.fields.length))
       btn(
         bar,
         "Add property",
@@ -538,9 +538,15 @@ function viewSettings(
     [["", "Automatic"], ...creationTypes(w).map(([id, t]) => [id, t.label])],
     db.database!.defaultType,
   );
-  if (db.database!.defaultType === "table.scene" && !w.tabletopEnabled)
+  const current = db.database!.defaultType;
+  if (current && ![...defaultChoice.options].some((o) => o.value === current))
     defaultChoice.add(
-      new Option("Scene (disabled)", "table.scene", true, true),
+      new Option(
+        (types.get(current)?.label ?? current) + " (current)",
+        current,
+        true,
+        true,
+      ),
     );
   const nested = el(label(root, "Include nested pages"), "input");
   nested.type = "checkbox";
@@ -785,95 +791,97 @@ export function collection(
       v.layout === "table" ? "LayoutGrid" : "Table2",
       "",
     );
-    btn(
-      tools,
-      "Add column",
-      () =>
-        attachField(w, (f) => {
-          if (!v.columns.includes(f.id)) v.columns.push(f.id);
-          w.commit(db);
-          draw();
-        }),
-      "Columns3",
-      "",
-    );
-    btn(
-      tools,
-      "Add page",
-      () => {
-        const root = box(
-          "Add page",
-          () => {
-            const parent =
-              v.scope === "children" || v.scope === "workspace"
-                ? db.id
-                : v.scope;
-            if (!w.pages.has(parent)) {
-              notify("Select an existing source first");
-              return;
-            }
-            const p = w.create(type.value, name.value.trim(), parent);
-            for (const id of v.columns)
-              if (w.schema.fields.some((f) => f.id === id))
-                p.properties[id] ??= null;
-            for (const r of v.rules)
-              if (r.op === "eq") {
-                const f = w.schema.fields.find((f) => f.id === r.key);
-                if (f)
-                  p.properties[r.key] = ["relation", "tags"].includes(f.kind)
-                    ? [r.value]
-                    : f.kind === "check"
-                      ? r.value === "true"
-                      : f.kind === "number"
-                        ? Number(r.value)
-                        : r.value;
-              }
-            w.commit(p);
-            dialog.close();
-            draw();
-            window.dispatchEvent(new Event("page-tree"));
-            open(p);
-          },
-          "Create page",
-        );
-        const name = fieldName(root, "Page title");
-        const type = options(
-          label(root, "Type"),
-          "Type",
-          creationTypes(w).map(([id, t]) => [id, t.label]),
-          defaultType(w, db, v),
-        );
-        if (v.scope === "children") {
-          const linked = el(root, "div", "choices");
-          el(
-            root,
-            "small",
-            "",
-            "Checked pages appear here without moving in the sidebar.",
-          ).before(linked);
-          const selected = new Set(data.members);
-          for (const p of w.list)
-            if (p.id !== db.id && p.parentId !== db.id) {
-              const cb = el(el(linked, "label", "", p.title), "input");
-              cb.type = "checkbox";
-              cb.checked = selected.has(p.id);
-              cb.onchange = () => {
-                if (cb.checked) selected.add(p.id);
-                else selected.delete(p.id);
-              };
-            }
-          btn(root, "Save existing page links", () => {
-            data.members = [...selected];
+    if (w.referee || w.schema.fields.length)
+      btn(
+        tools,
+        "Add column",
+        () =>
+          attachField(w, (f) => {
+            if (!v.columns.includes(f.id)) v.columns.push(f.id);
             w.commit(db);
-            dialog.close();
             draw();
-          });
-        }
-        name.focus();
-      },
-      "Plus",
-      "New",
-    ).className = "mint";
+          }),
+        "Columns3",
+        "",
+      );
+    if (w.referee || w.personalParent(db.id))
+      btn(
+        tools,
+        "Add page",
+        () => {
+          const root = box(
+            "Add page",
+            () => {
+              const parent =
+                v.scope === "children" || v.scope === "workspace"
+                  ? db.id
+                  : v.scope;
+              if (!w.pages.has(parent)) {
+                notify("Select an existing source first");
+                return;
+              }
+              const p = w.create(type.value, name.value.trim(), parent);
+              for (const id of v.columns)
+                if (w.schema.fields.some((f) => f.id === id))
+                  p.properties[id] ??= null;
+              for (const r of v.rules)
+                if (r.op === "eq") {
+                  const f = w.schema.fields.find((f) => f.id === r.key);
+                  if (f)
+                    p.properties[r.key] = ["relation", "tags"].includes(f.kind)
+                      ? [r.value]
+                      : f.kind === "check"
+                        ? r.value === "true"
+                        : f.kind === "number"
+                          ? Number(r.value)
+                          : r.value;
+                }
+              w.commit(p);
+              dialog.close();
+              draw();
+              window.dispatchEvent(new Event("page-tree"));
+              open(p);
+            },
+            "Create page",
+          );
+          const name = fieldName(root, "Page title");
+          const type = options(
+            label(root, "Type"),
+            "Type",
+            creationTypes(w).map(([id, t]) => [id, t.label]),
+            defaultType(w, db, v),
+          );
+          if (v.scope === "children") {
+            const linked = el(root, "div", "choices");
+            el(
+              root,
+              "small",
+              "",
+              "Checked pages appear here without moving in the sidebar.",
+            ).before(linked);
+            const selected = new Set(data.members);
+            for (const p of w.list)
+              if (p.id !== db.id && p.parentId !== db.id) {
+                const cb = el(el(linked, "label", "", p.title), "input");
+                cb.type = "checkbox";
+                cb.checked = selected.has(p.id);
+                cb.onchange = () => {
+                  if (cb.checked) selected.add(p.id);
+                  else selected.delete(p.id);
+                };
+              }
+            btn(root, "Save existing page links", () => {
+              data.members = [...selected];
+              w.commit(db);
+              dialog.close();
+              draw();
+            });
+          }
+          name.focus();
+        },
+        "Plus",
+        "New",
+      ).className = "mint";
     const info = el(host, "div", "summary");
     const boxRows = el(host, "div", "resultRows");
     function update() {

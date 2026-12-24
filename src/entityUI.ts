@@ -1,4 +1,6 @@
-import { characterSheet } from "./character";
+import { lookup } from "./library";
+import { isType } from "./packages/policy";
+import "./character";
 import { checks } from "./fiveUI";
 import { creationTypes } from "./catalog";
 import {
@@ -129,8 +131,11 @@ export function entities(
   filter.add(new Option("All entities", ""));
   filter.add(new Option("Recently used", "recent"));
   const options = creationTypes(w).filter(([id]) => sheetFor(w, id));
-  for (const [id] of options)
-    filter.add(new Option(sheetFor(w, id)!.group, id));
+  const filters = new Set([
+    ...options.map(([id]) => id),
+    ...w.list.filter((p) => sheetFor(w, p.typeId)).map((p) => p.typeId),
+  ]);
+  for (const id of filters) filter.add(new Option(sheetFor(w, id)!.group, id));
   if (Array.from(filter.options).some((o) => o.value === rememberedFilter))
     filter.value = rememberedFilter;
   const root = campaign(w, scene);
@@ -192,7 +197,7 @@ export function entities(
     const type = document.createElement("select");
     type.ariaLabel = "Entity type";
     for (const [id, t] of options) type.add(new Option(t.label, id));
-    if (sheetFor(w, filter.value)) type.value = filter.value;
+    if (options.some(([id]) => id === filter.value)) type.value = filter.value;
     ask(
       "New entity",
       "",
@@ -206,7 +211,7 @@ export function entities(
       type,
     );
   }
-  btn(tools, "+ New", create, "accent");
+  if (options.length) btn(tools, "+ New", create, "accent");
   search.oninput = filter.onchange = () => list();
   function add(p: Page, point: Point = table.center, n = 1) {
     if (!sheetFor(w, p.typeId)?.placeable) return;
@@ -237,7 +242,7 @@ export function entities(
         (!filter.value ||
           (filter.value === "recent"
             ? recent.includes(p.id)
-            : filter.value === p.typeId)) &&
+            : isType(p.typeId, filter.value))) &&
         p.title.toLowerCase().includes(query),
     );
     found.sort((a, b) =>
@@ -245,7 +250,15 @@ export function entities(
         ? recent.indexOf(a.id) - recent.indexOf(b.id)
         : a.title.localeCompare(b.title),
     );
-    if (!found.length)
+    const hits =
+      filter.value === "recent" ? [] : lookup(w, query, filter.value, 20);
+    if (hits.length) {
+      el(records, "small", "Package results");
+      for (const ref of hits)
+        btn(records, ref.title + " · " + ref.group, () => ref.open(w, inspect));
+      if (found.length) el(records, "small", "Campaign");
+    }
+    if (!found.length && !hits.length)
       el(records, "p", "No matches. Try another filter or create an entity.");
     for (const p of found) {
       const spec = sheetFor(w, p.typeId)!;
@@ -351,7 +364,8 @@ export function entities(
     const select = document.createElement("select");
     select.ariaLabel = "Character type";
     select.add(new Option("NPC", "core.npc"));
-    select.add(new Option("Player Character", "core.pc"));
+    for (const [id, t] of options)
+      if (isType(id, "core.pc")) select.add(new Option(t.label, id));
     ask(
       t.instance
         ? "Promote to character"
@@ -539,13 +553,13 @@ export function entities(
         btn(row, "+", () => adjust(1));
         update();
       }
-      const pc = w.enabled("five.revised") && p.typeId === "five.pc";
+      const pc = w.enabled(definition(p).packageId ?? "") && spec.open;
       if (pc)
         btn(
           body,
           "Open character sheet",
           () =>
-            characterSheet(w, p, () => {
+            pc(w, p, () => {
               changed(p);
               draw();
             }),
@@ -614,10 +628,7 @@ export function entities(
           };
         }
       }
-      const isItem = (id?: string) =>
-        /^(core\.item|five\.(equipment|weapon|loot|tool|consumable))$/.test(
-          id ?? "",
-        );
+      const isItem = (id?: string) => isType(id ?? "", "core.item");
       const inv = spec.inventory;
       if (!spec.document) {
         for (const node of w.docs.get(p.id)?.content ?? []) {

@@ -51,9 +51,10 @@ export function commandsFor(
   extra: Command[] = [],
 ): Command[] {
   const term = query.trim();
+  const canRoll = !w.preview && (w.referee || !!w.activePC);
   const expression = term.replace(/^roll\s+/i, "");
   const result: Command[] = [];
-  if (/^(?:roll\s+)?\d*d\d/i.test(term)) {
+  if (canRoll && /^(?:roll\s+)?\d*d\d/i.test(term)) {
     try {
       const { label } = parseDice(expression);
       result.push({ label: "Roll " + label, run: () => roll(expression) });
@@ -70,7 +71,15 @@ export function commandsFor(
       label: "Create New " + t.label,
       run: () => create(id),
     })),
-    { label: "Roll dice", hint: "Try 3d20 or Roll 2d6 + 3", run: () => roll() },
+    ...(canRoll
+      ? [
+          {
+            label: "Roll dice",
+            hint: "Try 3d20 or Roll 2d6 + 3",
+            run: () => roll(),
+          },
+        ]
+      : []),
     ...extra,
   ];
   const words = term.toLowerCase().split(/\s+/);

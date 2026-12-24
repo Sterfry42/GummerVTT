@@ -1,3 +1,4 @@
+import { isType } from "../src/packages/policy.ts";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual as equal } from "node:util";
 import { newBoard, parseBoard } from "../src/model.ts";
@@ -63,7 +64,7 @@ export function prepare(x) {
 }
 export function access(world, user, p) {
   if (user.role === "gm") return "owner";
-  const direct = p;
+
   while (p) {
     const entries = world.acl.filter((a) => a.page === p.id);
     const grant =
@@ -73,14 +74,79 @@ export function access(world, user, p) {
       return user.role === "spectator" && grant.right !== "none"
         ? "view"
         : grant.right;
-    if (direct === p && p.boardId && p.boardId === world.present) return "view";
+
     p = world.pages.find((x) => x.id === p.parentId);
   }
   return "none";
 }
+
+export function ownsPC(w, u, p) {
+  return (
+    !!p &&
+    u.role === "player" &&
+    isType(p.typeId, "core.pc") &&
+    access(w, u, p) === "owner"
+  );
+}
+export function seesBoard(w, u, b) {
+  const scene = w.pages.find((p) => p.boardId === b.id);
+  if (!scene) return false;
+  if (access(w, u, scene) !== "none") return true;
+  const grants = w.acl.filter((a) => a.page === scene.id);
+  if (
+    (grants.find((a) => a.user === u.id) ?? grants.find((a) => a.user === "*"))
+      ?.right === "none"
+  )
+    return false;
+  return (
+    b.id === w.present ||
+    b.tokens.some(
+      (t) =>
+        !t.hidden &&
+        ownsPC(
+          w,
+          u,
+          w.pages.find((p) => p.id === t.target?.objectId),
+        ),
+    )
+  );
+}
+export function publicDoc(n) {
+  if (!n.content) return n;
+  return {
+    ...n,
+    content: n.content.filter((c) => c.type !== "gmSection").map(publicDoc),
+  };
+}
+// A player saves the visible document. Preserve secret subtrees, including
+// nested ones, or reject an ambiguous edit instead of dropping GM content.
+export function restoreSecrets(before, after) {
+  const children = before?.content ?? [];
+  for (const [index, node] of children.entries()) {
+    if (node.type === "gmSection") {
+      const next = children
+        .slice(index + 1)
+        .find((n) => n.type !== "gmSection");
+      const dest = (after.content ??= []);
+      const pos = next?.attrs?.id
+        ? dest.findIndex((n) => n.attrs?.id === next.attrs.id)
+        : -1;
+      dest.splice(pos < 0 ? index : pos, 0, node);
+    } else if (hasSecret(node)) {
+      const matches = after.content?.filter(
+        (n) => n.type === node.type && n.attrs?.id === node.attrs?.id,
+      );
+      check(matches?.length === 1, "Cannot remove a protected block");
+      restoreSecrets(node, matches[0]);
+    }
+  }
+}
+export function hasSecret(n) {
+  return n.type === "gmSection" || !!n.content?.some(hasSecret);
+}
 function canMove(world, u, id, t) {
   if (u.role === "gm") return true;
-  if (u.role !== "player") return false;
+  if (t.hidden || u.role !== "player") return false;
   const override = world.controls.find(
     (a) => a.board === id && a.token === t.id,
   );
@@ -92,35 +158,58 @@ export function project(w, u) {
   const gm = u.role === "gm";
   const pages = w.pages.filter((p) => access(w, u, p) !== "none");
   const visible = new Set(pages.map((p) => p.id));
+  const shells = [];
+  for (const [id, b] of w.boards) {
+    const scene = w.pages.find((p) => p.boardId === id);
+    if (scene && !visible.has(scene.id) && seesBoard(w, u, b)) {
+      const { title, typeId, revision } = scene;
+      shells.push({
+        id: scene.id,
+        title,
+        typeId,
+        revision,
+        boardId: id,
+        boardOnly: true,
+        parentId: null,
+        properties: {},
+        right: "view",
+      });
+    }
+  }
   const boards = w.boards
-    .filter(([id]) => pages.some((p) => p.boardId === id))
+    .filter(([, b]) => seesBoard(w, u, b))
     .map(([id, b]) => [
       id,
       {
         ...b,
-        tokens: b.tokens.map((t) => {
-          const { name, x, y, color, size, art } = t;
-          return {
-            ...(gm
-              ? t
-              : {
-                  id: t.id,
-                  name,
-                  x,
-                  y,
-                  color,
-                  size,
-                  art,
-                  target: visible.has(t.target?.objectId)
-                    ? t.target
-                    : undefined,
-                }),
-            movable: canMove(w, u, id, t),
-          };
-        }),
+        tokens: b.tokens
+          .filter((t) => gm || !t.hidden)
+          .map((t) => {
+            const { name, x, y, color, size, art } = t;
+            return {
+              ...(gm
+                ? t
+                : {
+                    id: t.id,
+                    name,
+                    x,
+                    y,
+                    color,
+                    size,
+                    art,
+                    target: visible.has(t.target?.objectId)
+                      ? t.target
+                      : undefined,
+                  }),
+              movable: canMove(w, u, id, t),
+            };
+          }),
       },
     ]);
-  const documents = w.documents.filter(([id]) => visible.has(id));
+  const documents = w.documents
+    .filter(([id]) => visible.has(id))
+    .map(([id, d]) => [id, gm ? d : publicDoc(d)]);
+  for (const p of shells) documents.push([p.id, { type: "doc", content: [] }]);
   const fields = new Set();
   if (!gm)
     for (const page of pages) {
@@ -148,11 +237,13 @@ export function project(w, u) {
     rolls: w.rolls,
     boards,
     documents,
-    pages: pages.map((p) => ({
-      ...p,
-      parentId: visible.has(p.parentId) ? p.parentId : null,
-      right: access(w, u, p),
-    })),
+    pages: pages
+      .map((p) => ({
+        ...p,
+        parentId: visible.has(p.parentId) ? p.parentId : null,
+        right: access(w, u, p),
+      }))
+      .concat(shells),
     ...(gm ? { acl: w.acl, controls: w.controls } : {}),
   };
 }
@@ -218,7 +309,12 @@ export function apply(w, u, m, users) {
     );
     const id = randomUUID(),
       now = Date.now(),
-      root = w.pages.find((q) => !q.parentId);
+      root = gm
+        ? w.pages.find((q) => !q.parentId)
+        : (w.pages.find(
+            (q) => q.id === w.activePC?.[u.id] && ownsPC(w, u, q),
+          ) ?? w.pages.find((q) => ownsPC(w, u, q)));
+    check(root);
     const page = {
       id,
       title: m.title,
@@ -274,15 +370,7 @@ export function apply(w, u, m, users) {
     if (m.user !== "inherit")
       w.controls.push({ board: board.id, token: token.id, user: m.user });
   } else if (m.op === "move") {
-    check(
-      token &&
-        access(
-          w,
-          u,
-          w.pages.find((x) => x.boardId === board.id),
-        ) !== "none" &&
-        canMove(w, u, board.id, token),
-    );
+    check(token && seesBoard(w, u, board) && canMove(w, u, board.id, token));
     check(
       [m.x, m.y].every((n) => Number.isFinite(n) && Math.abs(n) <= 1e7),
       "Invalid position",
@@ -314,6 +402,7 @@ export function apply(w, u, m, users) {
     check(p && ["owner", "edit"].includes(access(w, u, p)));
     check(m.base === p.revision, "Page changed elsewhere. Reopen and retry.");
     const doc = w.documents.find(([id]) => id === p.id)[1];
+    check(gm || !hasSecret(doc));
     updateDocument(
       doc,
       m.doc,

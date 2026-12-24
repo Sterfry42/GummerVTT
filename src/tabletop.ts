@@ -131,7 +131,8 @@ export function mountBoard(
   const table = new Table();
   table.board = board;
   table.canMove = (t) =>
-    ws.referee || !!(t as Token & { movable?: boolean }).movable;
+    ws.referee ||
+    (!ws.preview && !!(t as Token & { movable?: boolean }).movable);
   function resolveArt(t: Token) {
     const linked = ws.pages.get(t.target?.objectId ?? "");
     return linked && sheetFor(ws, linked.typeId)?.document
@@ -285,7 +286,8 @@ export function mountBoard(
     const linked = ws.pages.get(t.target?.objectId ?? "");
     if (library && linked && sheetFor(ws, linked.typeId))
       library.inspect(linked, t);
-    else editor(t);
+    else if (ws.referee) editor(t);
+    else if (linked) open(linked, "document");
   }
   function render() {
     library?.sync();
@@ -304,6 +306,12 @@ export function mountBoard(
       actions.append(name);
       const linked = ws.pages.get(selected.target?.objectId ?? "");
       const spec = linked && sheetFor(ws, linked.typeId);
+      if (ws.referee)
+        action(selected.hidden ? "Reveal" : "Hide", () => {
+          selected.hidden = !selected.hidden;
+          commit();
+          render();
+        });
       if (ws.remote && ws.referee)
         action("Control", () => ws.remote!.control(id, selected.id));
       if (!ws.referee) {
@@ -364,11 +372,16 @@ export function mountBoard(
       row.className = "token" + (t.id === table.selected ? " selected" : "");
       row.innerHTML =
         '<button title="Edit token"><span class="avatar"></span><b></b></button><button title="Locate token"><i data-lucide="crosshair"></i></button>';
-      row.querySelector("b")!.textContent = t.name;
+      row.querySelector("b")!.textContent =
+        (t.hidden ? "Hidden · " : "") + t.name;
       avatar(row.querySelector("span")!, t);
       const [edit, focus] = row.querySelectorAll("button");
       edit.onclick = () => inspect(t);
-      edit.setAttribute("aria-label", "Edit token " + t.name);
+      if (!ws.referee) {
+        edit.title = "Locate token";
+        edit.onclick = () => locate(t);
+      }
+      edit.setAttribute("aria-label", edit.title + " " + t.name);
       focus.setAttribute("aria-label", "Locate token " + t.name);
       focus.setAttribute("aria-pressed", String(t.id === table.selected));
       focus.onclick = () => locate(t);
@@ -613,7 +626,7 @@ export function mountBoard(
     const key = e.key.toLowerCase(),
       t = board.find(table.selected);
     if (e.ctrlKey || e.metaKey) {
-      if (key === "z") {
+      if (ws.referee && key === "z") {
         e.preventDefault();
         $(e.shiftKey ? "redo" : "undo").click();
       }
