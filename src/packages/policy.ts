@@ -1,0 +1,30 @@
+// Shared by the headless host and the browser. Package code and UI are not
+// required to resolve built-in ancestry on the server.
+export const legacyItems = [
+  "equipment",
+  "weapon",
+  "loot",
+  "tool",
+  "consumable",
+];
+export const parents = new Map<string, string>([
+  ["five.pc", "core.pc"],
+  ["five.npc", "core.generic"],
+  ["five.rule", "core.rule"],
+  ["five.item", "core.item"],
+  ...legacyItems.map((k): [string, string] => ["five." + k, "five.item"]),
+]);
+export function isType(type: string, base: string) {
+  const seen = new Set<string>();
+  while (type && !seen.has(type)) {
+    if (type === base) return true;
+    seen.add(type);
+    type = parents.get(type) ?? "";
+  }
+  return false;
+}
+export function personalType(type: string) {
+  return (
+    ["core.page", "core.database"].includes(type) || isType(type, "core.item")
+  );
+}

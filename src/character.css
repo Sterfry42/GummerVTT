@@ -1,0 +1,297 @@
+button.folioOpen,
+.sheet button.folioOpen {
+  background: var(--tint);
+  color: var(--mint);
+  border: 1px solid var(--line);
+  padding: 10px 16px;
+  border-radius: 9px;
+  height: auto;
+  font-weight: 700;
+  margin: 8px 0;
+}
+dialog.folio {
+  --edge: #9bbac52e;
+  --sky: #9ce7cf;
+  --muted: #b4c2d0;
+  display: flex;
+  flex-direction: column;
+  background: #151b24;
+  color: #edf3f9;
+  border: 1px solid #475962;
+  border-radius: 18px;
+  width: min(770px, 96vw);
+  max-width: 96vw;
+  height: min(825px, 94dvh);
+  max-height: 94dvh;
+  padding: 0;
+  box-shadow: 0 26px 95px #0008;
+  font:
+    14px/1.45 "Manrope Variable",
+    sans-serif;
+  color-scheme: dark;
+}
+.folio::backdrop {
+  background: #050813ad;
+  backdrop-filter: blur(4px);
+}
+.folio :is(button, select, input, textarea) {
+  font: inherit;
+  color: inherit;
+  background: #ffffff09;
+  border: 1px solid var(--edge);
+  border-radius: 7px;
+  min-width: 0;
+  min-height: 32px;
+  padding: 5px 10px;
+}
+.folio button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  font-weight: 650;
+}
+.folio option {
+  background: #202936;
+}
+.folio button:hover,
+.folio button[aria-pressed="true"] {
+  background: #87eacc20;
+  color: var(--sky);
+  border-color: #87eacc55;
+}
+.folio :focus-visible {
+  outline: 2px solid var(--sky);
+}
+.folio .f-head,
+.folio .f-line,
+.folio .f-tabs {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+}
+.folio .f-head {
+  padding: 20px 24px;
+  background: linear-gradient(110deg, #1e3940, #202938 65%, #242737);
+}
+.f-head > div,
+.f-line > span,
+.f-line > strong:first-child {
+  flex: 1;
+  min-width: 0;
+}
+.folio h2 {
+  font:
+    600 27px Georgia,
+    serif;
+  margin: 0 0 3px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.folio small {
+  color: var(--muted);
+  font-size: 12px;
+}
+.folio .sigil,
+.folio img {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  width: 54px;
+  height: 54px;
+  flex: none;
+  object-fit: cover;
+  border: 1px solid #9ce7cf77;
+  color: var(--sky);
+  font:
+    28px Georgia,
+    serif;
+  background: #142831;
+}
+.folio .f-tabs {
+  padding: 10px 20px;
+  overflow: auto;
+  flex: none;
+  border-bottom: 1px solid var(--edge);
+  gap: 3px;
+}
+.folio .f-tabs button {
+  flex: 1;
+  background: transparent;
+  border-color: transparent;
+}
+.folio .f-body {
+  overflow: auto;
+  padding: 14px 24px 24px;
+  flex: 1;
+  scrollbar-width: thin;
+}
+.folio .f-stats,
+.folio .f-abilities {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 8px;
+  margin-top: 14px;
+}
+.folio .f-abilities {
+  grid-template-columns: repeat(6, 1fr);
+}
+.folio .f-abilities > div,
+.folio .f-stats label,
+.folio .f-block {
+  background: #1d2531;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  padding: 12px 4px 6px;
+  display: grid;
+  text-align: center;
+  justify-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+.folio .f-abilities > div > div {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+.folio .f-abilities > div > button,
+.folio .f-stats input {
+  font-size: 22px;
+  font-weight: 750;
+  color: var(--sky);
+  text-align: center;
+  width: 90%;
+  padding: 3px;
+  appearance: textfield;
+}
+.folio .f-abilities > div > div button {
+  font-size: 12px;
+  padding: 4px;
+  border: none;
+}
+.folio input[type="checkbox"] {
+  accent-color: var(--sky);
+  min-height: 0;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  cursor: pointer;
+}
+.folio input[type="number"]::-webkit-inner-spin-button {
+  appearance: none;
+}
+.folio .f-line input[type="number"] {
+  width: 56px;
+  text-align: center;
+}
+.folio progress {
+  width: 100%;
+  accent-color: var(--sky);
+  height: 10px;
+  margin: 8px 0;
+}
+.folio .f-block {
+  display: block;
+  text-align: left;
+  padding: 14px 18px;
+  margin-top: 14px;
+}
+.folio .f-block h3 {
+  font-size: 12px;
+  letter-spacing: 1.6px;
+  text-transform: uppercase;
+  color: var(--sky);
+  margin: 0 0 8px;
+}
+.folio .f-line {
+  flex-wrap: wrap;
+  padding: 4px 0;
+}
+.folio .f-line + .f-line,
+.folio details + details {
+  border-top: 1px solid var(--edge);
+}
+.folio .f-line button {
+  min-width: 38px;
+}
+.folio .f-block label {
+  display: grid;
+  gap: 4px;
+  margin-top: 8px;
+  color: var(--muted);
+}
+.folio textarea {
+  width: 100%;
+  resize: vertical;
+  min-height: 62px;
+}
+.folio summary {
+  font-weight: 650;
+  padding: 10px 0;
+  cursor: pointer;
+}
+.folio p {
+  white-space: pre-wrap;
+  line-height: 1.65;
+}
+.folio .f-result {
+  display: block;
+  padding: 14px 24px;
+  background: #192e32;
+  color: var(--sky);
+  font-weight: 700;
+  border-top: 1px solid var(--edge);
+}
+.folio select {
+  max-width: 100%;
+}
+@media (max-width: 690px) {
+  .folio .f-abilities {
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .folio .f-body,
+  .folio .f-head,
+  .folio .f-tabs {
+    padding: 10px;
+  }
+  .folio h2 {
+    font-size: 20px;
+  }
+  .folio .f-stats {
+    gap: 3px;
+    font-size: 11px;
+  }
+  .folio .f-stats input {
+    font-size: 17px;
+  }
+  .folio .f-head img,
+  .folio .sigil {
+    width: 36px;
+    height: 36px;
+  }
+  .folio .f-tabs button {
+    font-size: 12px;
+    padding: 5px;
+  }
+  .folio .f-head small {
+    font-size: 10px;
+  }
+}
+body[data-theme] dialog.folio {
+  background: #151b24;
+  color: #edf3f9;
+  color-scheme: dark;
+}
+body[data-theme] dialog.folio :is(input, textarea, select) {
+  color: #edf3f9;
+  background: #111923;
+}
+body[data-theme] dialog.folio .f-tabs button[aria-pressed="true"] {
+  background: #87eacc20;
+  color: #9ce7cf;
+}
+.folio .f-head,
+.folio .f-result {
+  flex: none;
+}

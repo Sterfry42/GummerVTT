@@ -1,3 +1,4 @@
+import { parents } from "./policy.ts";
 import { character, item, type Sheet } from "./sheets.ts";
 import { type JSONContent } from "@tiptap/core";
 export type Ref = { objectId: string; blockId?: string };
@@ -11,6 +12,7 @@ export interface Identity {
 }
 export interface Page extends Identity {
   parentId: string | null;
+  boardOnly?: boolean;
   database?: import("../catalog.ts").Database;
   documentVersion?: number;
   templateUnlocked?: boolean;
@@ -27,6 +29,10 @@ export interface Page extends Identity {
 export type Doc = JSONContent;
 export type View = "document" | "board" | "database";
 export type PageType = {
+  parentTypeId?: string;
+  replaces?: string;
+  legacy?: boolean;
+  packageId?: string;
   sheet?: Sheet;
   label: string;
   icon: string;
@@ -35,6 +41,7 @@ export type PageType = {
   suggested: string[];
 };
 interface Package {
+  name?: string;
   id: string;
   version: string;
   types: Record<string, PageType>;
@@ -49,7 +56,8 @@ export function register(pkg: Package) {
   if (packages.has(pkg.id)) throw Error("Duplicate package");
   for (const [key, type] of Object.entries(pkg.types)) {
     if (types.has(key)) throw Error("Duplicate type");
-    types.set(key, type);
+    if (type.parentTypeId) parents.set(key, type.parentTypeId);
+    types.set(key, { ...type, packageId: pkg.id });
   }
   for (const [id, sheet] of Object.entries(pkg.presentations ?? {})) {
     const type = types.get(id);
@@ -71,6 +79,7 @@ function reference(
 }
 register({
   id: "gummer.standard",
+  name: "Standard notebook",
   version: "1",
   views: ["document", "database"],
   types: {
@@ -130,6 +139,7 @@ register({
     "detailsContent",
     "detailsSummary",
     "callout",
+    "gmSection",
     "image",
     "pageLink",
     "inventory",
@@ -139,6 +149,7 @@ register({
 });
 register({
   id: "gummer.tabletop",
+  name: "Tabletop",
   version: "1",
   views: ["board"],
   types: {

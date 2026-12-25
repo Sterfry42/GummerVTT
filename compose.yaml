@@ -1,0 +1,13 @@
+services:
+  gummer:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      GUMMER_ADMIN: ${GUMMER_ADMIN:?Set GUMMER_ADMIN in .env}
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-}
+    volumes:
+      - campaigns:/data
+volumes:
+  campaigns:

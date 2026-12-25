@@ -1,0 +1,131 @@
+dialog.five {
+  width: min(920px, 96vw);
+  max-width: 96vw;
+  background: var(--paper);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 20px;
+  font:
+    14px/1.55 Manrope,
+    sans-serif;
+}
+.five::backdrop {
+  background: #070911aa;
+}
+.five :is(header, nav),
+.checks {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0;
+}
+.five header input {
+  flex: 1;
+  min-width: 140px;
+}
+.five button,
+.checks button,
+.five nav span {
+  padding: 7px 10px;
+  border-radius: 7px;
+  background: var(--hover);
+  color: inherit;
+  border: 1px solid var(--line);
+  cursor: pointer;
+}
+.five button:hover,
+.five [aria-pressed="true"],
+.five button.accent,
+.checks button:hover,
+#sidebar #five {
+  color: var(--mint);
+  background: var(--tint);
+}
+.five section {
+  display: grid;
+  grid-template-columns: 32% 1fr;
+  height: 58vh;
+  border-block: 1px solid var(--line);
+  margin: 12px 0;
+}
+.five section > div {
+  overflow: auto;
+  min-width: 0;
+  padding: 16px;
+  overflow-wrap: anywhere;
+}
+.five section > div:first-child {
+  border-right: 1px solid var(--line);
+  padding-left: 0;
+}
+.five section > div:first-child button {
+  display: block;
+  text-align: left;
+  width: 100%;
+  margin-top: 5px;
+}
+.five small {
+  display: block;
+  color: var(--dim);
+}
+.five p,
+.checks p {
+  white-space: pre-line;
+}
+.five h2 {
+  margin: 3px 0 10px;
+}
+dialog.creator {
+  width: 500px;
+}
+.creator form {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.creator label {
+  display: grid;
+  gap: 3px;
+  text-transform: capitalize;
+  min-width: 0;
+}
+.creator :is(input, select) {
+  width: 100%;
+  min-width: 0;
+}
+.creator small {
+  grid-column: 1/-1;
+}
+.checks details {
+  width: 100%;
+  cursor: pointer;
+}
+.checks button {
+  font-size: 12px;
+}
+#sidebar #five {
+  margin-top: 6px;
+  justify-content: center;
+}
+#pins .pinBody {
+  resize: vertical;
+  min-height: 48px;
+  max-height: 40vh;
+  overflow: auto;
+}
+@media (max-width: 600px) {
+  dialog.five {
+    padding: 8px;
+  }
+  .five section > div {
+    padding: 6px;
+  }
+  .five button {
+    padding: 5px;
+  }
+  .five section {
+    height: 49vh;
+  }
+}

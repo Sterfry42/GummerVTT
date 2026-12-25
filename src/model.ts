@@ -9,6 +9,7 @@ export const colors = [
 export const portraits = ["ranger", "smith", "mage", "wolf"];
 export type Point = { x: number; y: number };
 export interface Token extends Point {
+  hidden?: boolean;
   instance?: {
     id: string;
     properties: Record<string, unknown>;
@@ -19,6 +20,7 @@ export interface Token extends Point {
   id: string;
   name: string;
   size: number;
+  flipped?: boolean;
   color: string;
   art: string;
 }
@@ -147,6 +149,7 @@ export function parseBoard(json: string): BoardData {
       !valid(t.name) ||
       !num(t.x) ||
       !num(t.y) ||
+      (t.flipped !== undefined && typeof t.flipped !== "boolean") ||
       !Number.isInteger(t.size) ||
       !num(t.size, 1, 6) ||
       !art(t.art, portraits) ||

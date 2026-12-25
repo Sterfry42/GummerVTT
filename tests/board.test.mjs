@@ -31,6 +31,16 @@ test("duplicate keeps art and has an independent identity", () => {
   b.remove(src.id);
   assert.equal(b.find(copy.id).art, src.art);
 });
+test("flipping changes only the saved placement", () => {
+  const board = new Board(newBoard(true));
+  const original = board.data.tokens[0];
+  const copy = board.add(original, original);
+  copy.flipped = true;
+  const saved = parseBoard(JSON.stringify(board.data));
+  assert.equal(saved.tokens.find((t) => t.id === copy.id).flipped, true);
+  assert.equal(original.flipped, undefined);
+  assert.equal(copy.art, original.art);
+});
 test("save round trip preserves stable references", () => {
   const data = newBoard(true);
   assert.deepEqual(parseBoard(JSON.stringify(data)), data);
@@ -41,6 +51,7 @@ test("reject corrupt grids, duplicate identities and external images", () => {
     (b) => b.tokens.push(b.tokens[0]),
     (b) => (b.background = "https://example.com/map.png"),
     (b) => (b.tokens[0].size = -1),
+    (b) => (b.tokens[0].flipped = "yes"),
   ]) {
     const data = newBoard(true);
     corrupt(data);

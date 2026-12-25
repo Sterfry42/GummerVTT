@@ -32,6 +32,7 @@ function themeChoices(host: HTMLElement, w: Workspace) {
     b.innerHTML = `<i style="background:linear-gradient(110deg,${side} 35%,${paper} 35% 75%,${accent} 75%)"></i>${name}`;
     b.setAttribute("aria-pressed", String(id === selected));
     b.onclick = () => {
+      localStorage.setItem("gummer.theme", id);
       w.layout.theme = id;
       w.layout.light = id === "light";
       w.commit();
@@ -116,6 +117,7 @@ export function landing(w: Workspace, enter: (id: string) => void) {
           {
             "gummer.standard": "Standard · required",
             "gummer.tabletop": "Tabletop",
+            "five.revised": "5e Revised · SRD 5.2",
           } as Record<string, string>
         )[pkg.id] ?? pkg.id,
         check,
@@ -154,6 +156,20 @@ export function landing(w: Workspace, enter: (id: string) => void) {
     ].join("  ·  ");
     row.querySelector("button")!.onclick = () => enter(root?.id ?? "");
     if (root) {
+      const backup = document.createElement("button");
+      backup.textContent = "Export for server";
+      backup.onclick = () => {
+        const a = document.createElement("a");
+        a.download = "campaign.gummer.json";
+        a.href = URL.createObjectURL(
+          new Blob([JSON.stringify(w.campaignSnapshot(root.id))], {
+            type: "application/json",
+          }),
+        );
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+      };
+      row.append(backup);
       const gear = document.createElement("button");
       gear.title = "Campaign settings · " + name;
       gear.setAttribute("aria-label", gear.title);

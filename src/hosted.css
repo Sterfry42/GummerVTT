@@ -1,0 +1,189 @@
+.serverMenu,
+.live {
+  color: var(--ink);
+  font:
+    14px/1.45 "Manrope Variable",
+    sans-serif;
+}
+.serverMenu {
+  background: var(--side);
+  padding: 15px 18px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  margin-top: 18px;
+}
+.serverMenu summary {
+  cursor: pointer;
+  color: var(--mint);
+  font-weight: 700;
+}
+.serverMenu > div,
+.liveHeader,
+.liveDialog > div {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.serverMenu > div,
+.liveDialog > div {
+  margin: 12px 0;
+}
+.serverMenu :is(input, select),
+.liveDialog span {
+  flex: 1;
+  min-width: 120px;
+}
+.live {
+  display: contents;
+}
+.liveHeader {
+  position: fixed;
+  z-index: 100;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  max-width: 94vw;
+  width: 510px;
+  background: var(--side);
+  border: 1px solid var(--line);
+  border-radius: 15px;
+  padding: 24px;
+}
+.liveHeader div {
+  display: flex;
+  gap: 8px;
+}
+.liveHeader b,
+.liveHeader small {
+  width: 100%;
+}
+.liveDialog {
+  width: min(480px, 94vw);
+  padding: 22px;
+  overflow: auto;
+}
+.liveDialog input {
+  display: block;
+  width: 100%;
+  margin: 6px 0;
+}
+.live :is(button, select, input),
+.serverMenu :is(button, input, select) {
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--ink);
+  padding: 7px 10px;
+  max-width: 100%;
+}
+.live button:hover,
+.serverMenu button:hover {
+  background: var(--tint);
+}
+.liveDialog label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-block: 8px;
+}
+.liveDialog label input {
+  width: auto;
+}
+#bar #session,
+#sub #sharePage {
+  background: var(--tint);
+  color: var(--mint);
+  width: auto;
+  font-size: 12px;
+  padding-inline: 10px;
+}
+body:is([data-role="player"], [data-role="spectator"])
+  :is(#more, .branch button:nth-child(n + 3)),
+body:is([data-role="player"], [data-role="spectator"])
+  .playing
+  :is(#plusPage, #newroot, #new),
+body[data-role="spectator"]
+  :is(#new, #plusPage, #newroot, #dice, .entityDrawer .accent),
+.readOnly .format,
+.readOnly .tableTools,
+.readOnly .inventoryDB :is(select, input, button:not(:first-child)),
+.readOnlyDb .dbTools button,
+.readOnlyDb .viewTabs button:last-child,
+.readOnly .prose [data-id] > button[title="Replace image"] {
+  display: none;
+}
+.lobby {
+  position: fixed;
+  inset: 0;
+  overflow: auto;
+  background: var(--paper);
+  padding: clamp(18px, 7vh, 90px) 14px;
+}
+.accountCard,
+.accountError {
+  max-width: 720px;
+  margin: auto;
+}
+.accountCard {
+  background: var(--side);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  padding: clamp(18px, 4vw, 42px);
+}
+.accountCard small {
+  color: var(--mint);
+  font-weight: 750;
+  letter-spacing: 0.12em;
+}
+.accountCard :is(div, form) {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 14px 0;
+}
+.accountCard :is(input, span) {
+  flex: 1;
+  min-width: 140px;
+}
+.accountCard form {
+  display: grid;
+}
+.accountCard details {
+  border-top: 1px solid var(--line);
+  padding: 14px 0;
+}
+.accountCard summary {
+  cursor: pointer;
+  font-weight: 650;
+}
+.live .campaignEntry {
+  width: 100%;
+  justify-content: flex-start;
+  margin-top: 8px;
+}
+.live button,
+.live select {
+  height: auto;
+  min-height: 38px;
+  overflow-wrap: anywhere;
+}
+.accountError {
+  position: sticky;
+  bottom: 0;
+  background: var(--side);
+  color: var(--ink);
+}
+.accountError:not(:empty) {
+  padding: 16px;
+  border-left: 4px solid coral;
+}
+#bar button.shortcut {
+  width: auto;
+  max-width: 140px;
+  overflow: hidden;
+}
+.liveDialog button {
+  margin: 4px;
+}

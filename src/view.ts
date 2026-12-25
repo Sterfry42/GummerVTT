@@ -13,11 +13,15 @@ export type Tool = "select" | "hand" | "measure";
 
 export class Table extends Phaser.Scene {
   board!: Board;
+  alwaysLabels = localStorage.getItem("gummer.labels") === "always";
+  private hovered = "";
   resolveArt = (t: Token) => t.art;
+  activeTurn = "";
   selected = "";
   tool: Tool = "select";
   center = { x: 0, y: 0 };
   zoom = 1;
+  canMove = (_token: Token) => true;
   onChange = () => {};
   onSelect = () => {};
   onZoom = () => {};
@@ -78,13 +82,17 @@ export class Table extends Phaser.Scene {
       this.drag = {
         start,
         world,
-        origin: { ...(token || this.center) },
-        token,
+        origin: { ...(token && this.canMove(token) ? token : this.center) },
+        token: token && this.canMove(token) ? token : undefined,
         measure: this.tool === "measure" && !e.button,
         moved: false,
         id: e.pointerId,
       };
       if (this.drag.measure) this.measurement = [world, world];
+      this.invalidate();
+    };
+    canvas.onpointerleave = () => {
+      this.hovered = "";
       this.invalidate();
     };
     canvas.onpointermove = (e) => {
@@ -105,6 +113,12 @@ export class Table extends Phaser.Scene {
         }
       }
       const d = this.drag;
+      const hover =
+        e.pointerType === "touch" ? "" : (this.hit(this.toWorld(p))?.id ?? "");
+      if (hover !== this.hovered) {
+        this.hovered = hover;
+        this.invalidate();
+      }
       canvas.style.cursor =
         this.tool === "hand"
           ? "grab"
@@ -260,12 +274,31 @@ export class Table extends Phaser.Scene {
       }
       c.strokeStyle = "rgba(235,246,255," + g.opacity / 100 + ")";
       c.lineWidth = 1 / z;
-      c.stroke();
+      if (map?.naturalWidth) {
+        c.save();
+        const bounds = new Path2D();
+        bounds.rect(
+          -map.naturalWidth / 2,
+          -map.naturalHeight / 2,
+          map.naturalWidth,
+          map.naturalHeight,
+        );
+        c.clip(bounds);
+        c.stroke();
+        c.restore();
+        bounds.rect(tl.x, tl.y, br.x - tl.x, br.y - tl.y);
+        c.save();
+        c.clip(bounds, "evenodd");
+        c.globalAlpha = 0.2;
+        c.stroke();
+        c.restore();
+      } else c.stroke();
     }
     for (const t of tokens) {
       const r = g.step * t.size * 0.455,
         im = this.asset(this.resolveArt(t));
       c.save();
+      if (t.hidden) c.globalAlpha = 0.42;
       c.translate(t.x, t.y);
       c.beginPath();
       c.arc(0, 0, r, 0, Math.PI * 2);
@@ -278,6 +311,7 @@ export class Table extends Phaser.Scene {
       c.save();
       c.clip();
       if (im?.naturalWidth) {
+        if (t.flipped) c.scale(-1, 1);
         const side = Math.min(im.width, im.height);
         c.drawImage(
           im,
@@ -304,6 +338,13 @@ export class Table extends Phaser.Scene {
       c.strokeStyle = t.color;
       c.lineWidth = 3 / z;
       c.stroke();
+      if (t.id === this.activeTurn) {
+        c.beginPath();
+        c.arc(0, 0, r + 11 / z, 0, Math.PI * 2);
+        c.lineWidth = 4 / z;
+        c.strokeStyle = "#ffc95e";
+        c.stroke();
+      }
       if (t.id === this.selected) {
         c.beginPath();
         c.arc(0, 0, r + 6 / z, 0, Math.PI * 2);
@@ -312,12 +353,14 @@ export class Table extends Phaser.Scene {
         c.stroke();
       }
       c.restore();
-      if (z * g.step * t.size > 40 || t.id === this.selected)
+      if (this.alwaysLabels || t.id === this.hovered || t.id === this.selected)
         this.label(
           c,
-          t.properties?.status
-            ? t.name + " · " + String(t.properties.status)
-            : t.name,
+          t.hidden
+            ? "Hidden · " + t.name
+            : t.properties?.status
+              ? t.name + " · " + String(t.properties.status)
+              : t.name,
           t.x,
           t.y + r + 14 / z,
         );

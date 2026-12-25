@@ -1,3 +1,5 @@
+import { entry } from "./library.ts";
+import { isType, personalType } from "./packages/policy.ts";
 import {
   uid,
   definition,
@@ -153,6 +155,8 @@ export function matches(w: Workspace, p: Page, rule: Rule) {
       b = typeof v === "number" ? Number(rule.value) : rule.value;
     return rule.op === "gt" ? a > b : a < b;
   }
+  if (rule.key === "type" && (rule.op === "eq" || rule.op === "neq"))
+    return isType(p.typeId, rule.value) !== (rule.op === "neq");
   const eq = Array.isArray(v)
     ? v.includes(rule.value)
     : normalize(v) === needle;
@@ -197,7 +201,11 @@ export interface Hit {
 }
 function prose(w: Workspace, n: Doc): string {
   if (n.type === "pageLink")
-    return w.pages.get(n.attrs?.objectId)?.title ?? "Missing page";
+    return (
+      w.pages.get(n.attrs?.objectId)?.title ??
+      entry(w, n.attrs?.objectId)?.title ??
+      "Missing page"
+    );
   return n.text ?? n.content?.map((c) => prose(w, c)).join("") ?? "";
 }
 export function quantity(page: Page, field: Field, target: string) {
@@ -301,15 +309,30 @@ export function remapLinks(
 }
 
 export function creationTypes(w: Workspace) {
+  const replaced = new Set(
+    [...types.values()]
+      .filter((t) => w.enabled(t.packageId ?? ""))
+      .map((t) => t.replaces),
+  );
   return [...types].filter(
     ([id]) =>
-      id !== "core.campaign" && (w.tabletopEnabled || id !== "table.scene"),
+      w.enabled(types.get(id)?.packageId ?? "") &&
+      !types.get(id)?.legacy &&
+      !replaced.has(id) &&
+      (w.referee || (w.personalParent(w.activePC) && personalType(id))) &&
+      id !== "core.campaign" &&
+      (w.referee || !id.startsWith("custom.")) &&
+      ((w.referee && w.tabletopEnabled) || id !== "table.scene"),
   );
 }
 export function defaultType(w: Workspace, db?: Page, view?: SavedView) {
   const preferred =
     db?.database?.defaultType ??
     view?.rules.find((r) => r.key === "type" && r.op === "eq")?.value;
+  const replacement =
+    preferred &&
+    creationTypes(w).find(([, t]) => t.replaces === preferred)?.[0];
+  if (replacement) return replacement;
   return preferred && creationTypes(w).some(([id]) => id === preferred)
     ? preferred
     : "core.page";

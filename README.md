@@ -1,10 +1,10 @@
 # Gummer VTT
 
-A single-browser, local-first tabletop. Open The Emberwilds or create a campaign from the home screen. No account or server required.
+A server-first tabletop with a shared Notebook and Tabletop, campaign roles and one-time invitations. See [hosting and upgrades](HOSTING.md) before starting an existing server.
 
 ## Run
 
-Use Node 22.18+ or 24 and npm.
+Use Node 24 and npm. Choose the admin password in the terminal on first run, or set GUMMER_ADMIN for unattended setup. Sign in as **admin**.
 
 ```sh
 npm ci
@@ -17,7 +17,7 @@ npm run dev
 
 ## Campaigns and appearance
 
-Use the house button to return to Campaigns. Each campaign remembers its tabs and perspective. Existing top-level pages outside campaigns appear in **Other pages**. Campaigns share the local template catalog and storage. These views do not enforce access permissions.
+Use the house button to return to Campaigns. Server campaigns live in SQLite. The optional offline collection uses browser storage and does not enforce multiplayer permissions.
 
 The gear on a campaign changes its name and built-in packages. Standard supplies the Notebook. Disabling Tabletop keeps scenes and hides the board tools. Choose Studio, Dark, Midnight blue, Light or Christmas on the home screen or from the sidebar. Appearance applies to this browser across campaigns.
 
@@ -25,7 +25,7 @@ The gear on a campaign changes its name and built-in packages. Standard supplies
 
 | Shortcut inside a campaign | Action |
 | --- | --- |
-| Ctrl/Cmd+P | Search pages in Notebook or entities in Tabletop. Switch scopes with the tabs. |
+| Ctrl/Cmd+P | Search pages in Notebook or entities, tokens and scenes in Tabletop. |
 | Ctrl/Cmd+Shift+P or F1 | Search commands, including every saved page type. |
 | Ctrl/Cmd+K | Keep using workspace search with individual block matches and scene search. |
 
@@ -35,7 +35,7 @@ If the browser reserves a shortcut, use the magnifier beside the dice. Typing `>
 
 Choose Standard or Blank when creating a campaign. To append the standard outline to an existing campaign, use **Page settings → Add campaign outline** on its root page. The outline creates Summary and three nested databases with editable blocks. Removing an embed preserves the underlying database. Deleting the database page itself also deletes its children.
 
-**Player Characters**, **Campaign Pages** and **Sessions** default to Player Character, Page and Session respectively. New lets you override the type. Database Settings changes the default across views. No type filters are added. A character outside the gallery remains searchable in Entities. A new scene contains Board and Notes. Use the slash menu to add the same blocks yourself.
+**Player Characters**, **Campaign Pages** and **Sessions** default to Player Character, Page and Session respectively. New lets you override the type. Database Settings changes the default across views. No type filters are added. A character outside the gallery remains searchable in the Entity Browser. A new scene contains Board and Notes. Use the slash menu to add the same blocks yourself.
 
 Document-backed sheets warn before a structural change removes a binding. Confirming unlocks that page across reloads. Page settings can restore warnings. Edits to values, images and prose work normally. Location, Faction and Rule templates open as reference sheets in Tabletop.
 
@@ -45,7 +45,7 @@ Click the scene name to filter scenes by name or folder, import a .gum file, loa
 
 The scene gear also handles renaming, notes and exporting the current scene.
 
-Use the gear beside the scene name to load a PNG, JPEG or WebP map. Grid settings control square size, offsets, opacity and snap. Changing the grid keeps token centers in world coordinates. Open **Entities** to place a character or drag a portrait file onto the board for an instant marker. Select a marker to edit it or create or assign a character. The crosshair finds it on the map.
+Use the gear beside the scene name to load a PNG, JPEG or WebP map. Grid settings control square size, offsets, opacity and snap. Changing the grid keeps token centers in world coordinates. Open **Panels → Entity Browser** to place a character or drag a portrait file onto the board for an instant marker. Select a marker to edit it or create or assign a character. The crosshair finds it on the map.
 
 | Action | Control |
 | --- | --- |
@@ -54,11 +54,12 @@ Use the gear beside the scene name to load a PNG, JPEG or WebP map. Grid setting
 | Select, pan, measure | V, H, M |
 | Edit | Double-click a token or click its row |
 | Snap | S toggles, Alt-drag bypasses once |
-| Entities, duplicate, delete | T, Ctrl/Cmd+D, Delete |
+| Entity Browser, duplicate, delete | T, Ctrl/Cmd+D, Delete |
 | Undo, redo | Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z |
-| Recenter | F |
+| Flip selected token | F |
+| Recenter | Shift+F |
 
-IndexedDB autosaves multiple scene pages per browser origin. Export a .gum file to take an individual board to another device. Local file storage differs by browser. The board menu imports saves. Version 1 stores JSON with uploaded images inline and built-in art by key. The last 50 board changes can be undone until reload.
+Offline mode uses IndexedDB to autosave multiple scene pages per browser origin. Export a .gum file to take an individual board to another device. Local file storage differs by browser. The board menu imports saves. Version 1 stores JSON with uploaded images inline and built-in art by key. The last 50 board changes can be undone until reload.
 
 ## Structure
 
@@ -79,7 +80,7 @@ Type / at the start of a line for blocks or @ to insert a page link. Select text
 
 **Persistence.** Use one editing window per origin. The first launch upgrades the old IndexedDB store without removing the v1 current record. The new database stores pages, structured Tiptap documents, board records, derived links, assets and local layout separately. Failed reads never initialize the sample. A stale writer stops instead of overwriting a newer workspace. Save options provide a raw recovery JSON download for manual recovery. The app has no recovery JSON importer yet.
 
-**Scope.** The .gum export in Tabletop contains that board and its images only. It does not include notes or linked pages. Keep the same browser and origin for the notebook. Asset references are stored independently and loaded into memory at startup. This release has local editing only. The two built-in package manifests in src/packages/registry.ts define the initial types and block names. Runtime package installation, gameplay rules, multiplayer and authorization are future work.
+**Scope.** The .gum export in Tabletop contains that board and its images only. It does not include notes or linked pages.
 
 - src/main.ts owns the workspace shell and navigation.
 - src/editor.ts mounts the editor, custom blocks, links and board views.
@@ -97,20 +98,20 @@ Fresh sample workspaces include Campaign Cards. Older workspaces keep their page
 - **Types.** Page settings → Save as page type creates a workspace template from the current document and its property keys. New pages get fresh block IDs, empty properties and references to the same embedded resources. Retyping an existing note preserves its content.
 - **Inline views.** Type /database to create and embed a collection. Use /link followed by a database or view name to insert a saved view of an existing collection. /table remains a plain text table.
 
-The schema and templates persist in IndexedDB. Page properties store authored relation targets by ID. Backlinks and search are derived locally from the current records. There is no server, external content import or full-workspace .gum export in this release.
+Server campaigns persist their schema and templates alongside pages. Backlinks and search derive from visible records.
 
 
 ## Phase 2E · Notebook and Tabletop
 
 Switch workspaces from the top bar at any time. Notebook keeps the page tree, tabs and database views. Tabletop remembers the last scene. Expand its sidebar to browse scenes grouped by their parent pages. Ctrl/Cmd+K starts with scenes in Tabletop and can expand to the whole workspace. **Open scene** in Notebook jumps to that specific scene. Camera, selected token, tool and document scroll are remembered during the session.
 
-Select a token for contextual actions. Open Entities → On scene for the roster. The dice button works in either workspace. Tap a die for an immediate roll or enter a formula such as 2d6+3. Click a previous formula to reroll. The latest 20 rolls stay in memory until reload.
+Select a token for contextual actions. Open Panels → Scene Contents for the roster. The Inspector follows selection. Choose a dock and pin a panel to keep it open across scenes. Panels also controls always-visible token labels. The dice button works in either workspace. Tap a die for an immediate roll or enter a formula such as 2d6+3. Click a previous formula to reroll. The latest 20 rolls stay in memory until reload.
 
-The glasses summon or dismiss McGummer locally. Pet him with a click, drag to move, double-click to nap or right-click to walk across the window. He has no access to campaign data. Reduced motion follows the system preference.
+The glasses summon or dismiss McGummer locally. Pet him with a click, drag to move, double-click to nap or right-click for help, activity settings and movement. Click to interrupt his smithing. Visibility and activity preferences stay on this device. You can choose a local audio file in McGummer settings for the anvil. Use a single short tap under 0.8 seconds. It lasts for this session only. Reduced motion follows the system preference.
 
 ## Phase 2F · Characters and items
 
-In Tabletop, open **Entities** on the right. Search entities in the current campaign, or switch to **On scene** for the current tokens. Click a row for a movable sheet. Use + to place a character at the center, drag onto the map for precise placement, or use the row menu to place a group. Double-click a linked token to open its sheet. Use Placement for its size and ring on this board.
+In Tabletop, open **Panels → Entity Browser**. Search entities in the current campaign or open **Scene Contents** for the current tokens. Click a row for a movable sheet. Use + to place a character at the center, drag onto the map for precise placement, or use the row menu to place a group. Double-click a linked token to open its sheet. Use Placement for its size and ring on this board.
 
 - **Player Characters** and **NPCs** share their page’s health and inventory across placements. Each linked placement uses the current Token image, then Portrait, then initials. The page cover is independent.
 - **Generic NPCs** start each encounter placement with independent values copied from the definition. Try placing five wolves, damaging one, then promoting it to a named NPC. Its inventory and health follow it. Board undo can remove the link without deleting the new page.
@@ -132,4 +133,24 @@ A heading includes everything until the next heading at the same level or higher
 
 Use the Portrait and Token blocks to change artwork. Inventory is a specialized embedded database of item references, quantities and equipped flags. Player Notes embeds the character’s own child database. Notes have no access controls in local play. Existing standard sheets migrate on first open. Back up valuable browser data before trying development builds.
 
-T opens Entities. Drag an image to the board to place a standalone marker without a dialog. Choose Create character or Assign on a selected marker, or leave it standalone. For a plain marker open Entities → On scene → New marker.
+T opens the Entity Browser. Drag an image to the board to place a standalone marker without a dialog. Choose Create character or Assign on a selected marker, or leave it standalone. For a plain marker open Panels → Scene Contents → New marker.
+
+## 5e Revised preview
+
+Expand **5e Revised** under Libraries. Open a record, then choose **Actions** in Notebook or use the card in Tabletop. Choose **Customize in campaign** to make an editable standalone page. Package records load on demand in a separate in-memory workspace. Campaign settings can hide the browser and new 5e types without deleting existing pages. Pins are sidebar previews with open, reorder, resize and collapse controls.
+
+Use **Build 5e character** in the command palette to start a 5e page. Browse Libraries as read-only databases in Notebook or searchable lists in Tabletop. Drag a monster onto the board to create a campaign copy. Drop spells and items on the floating 5e player character panel. Choose **Open character sheet** from Notebook or a Tabletop entity window. Advance updates single-class features from Foundry ItemGrant records. Enter final scores, then tick the skills and saves that use proficiency. Configure maximum slots under Spells. Damage uses temporary HP first. Check HP, AC, equipment, resources and spell slots manually. The builder uses the fixed hit-die average for starting levels above one. Subsequent advancement preserves edited HP. Spell learning records names without enforcing class restrictions. Readied attacks, optional feature selection, multiclassing and effect automation are outside this preview.
+
+### Updating the bundled data
+
+Use Python 3 with PyYAML (LibYAML enabled) and the source archive of [foundryvtt/dnd5e release-6.1.2](https://github.com/foundryvtt/dnd5e/tree/release-6.1.2). From this repository run
+
+```sh
+python scripts/foundry.py /path/to/dnd5e-release-6.1.2/packs/_source
+npm test
+npm run offline
+```
+
+The build-time importer reads unpacked YAML, resolves journal and item references, and emits a compressed JSON snapshot. It cannot open installed LevelDB packs, live worlds, purchased modules or arbitrary systems. Record IDs retain the source pack and ID. Item and actor imports require explicit CC-BY-4.0 metadata. Only the system's public reference journals are used. No art or executable macros are bundled. See THIRD-PARTY.txt for credits.
+
+Descriptions come from source markup with formatting flattened, secrets removed and selected references expanded. Review unresolved references, inline commands and actor actions against the source before play. Damage buttons roll individual dice terms without applying situational modifiers. The snapshot is a subset of the system, not a verbatim edition of the SRD. Regeneration replaces the bundled data only. Customized copies do not receive automatic updates.

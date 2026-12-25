@@ -133,3 +133,45 @@
     animation: none !important;
   }
 }
+
+#dorc[data-facing="left"] > svg {
+  scale: -1 1;
+}
+#dorc .forge {
+  display: none;
+  position: absolute;
+  bottom: 0;
+  left: 55%;
+  width: 64%;
+  pointer-events: none;
+}
+#dorc[data-facing="left"] .forge {
+  left: -19%;
+}
+#dorc.working .forge {
+  display: block;
+}
+#dorc.working .hammer {
+  transform-origin: 15px 26px;
+  animation: hammer 0.8s infinite;
+}
+#dorc.working .sleeve {
+  animation: dorcRock 0.4s infinite alternate;
+}
+@keyframes hammer {
+  0%,
+  100% {
+    transform: rotate(4deg);
+  }
+  75% {
+    transform: rotate(-65deg);
+  }
+}
+#dorc.reading .noggin {
+  transform: translateY(6px) rotate(-8deg);
+}
+#dorcMenu strong {
+  display: block;
+  padding: 7px 10px;
+  color: var(--mint);
+}

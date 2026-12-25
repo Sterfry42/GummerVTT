@@ -1,0 +1,72 @@
+.tabletop .turnTracker {
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(325px, calc(100% - 24px));
+  background: var(--side);
+  color: var(--ink);
+  z-index: 5;
+  padding: 10px;
+  display: grid;
+  gap: 6px;
+  max-height: 65%;
+  overflow: auto;
+  font-size: 13px;
+  border: 1px solid var(--line);
+}
+.tabletop .turnTracker[hidden] {
+  display: none;
+}
+.turnTracker :is(div, label) {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px;
+}
+.turnTracker .turnRows {
+  overflow: auto;
+  max-height: 32vh;
+}
+.turnTracker [aria-current] {
+  background: var(--tint);
+  box-shadow: inset 3px 0 var(--mint);
+  border-radius: 6px;
+}
+.tabletop .turnTracker :is(button, input, select) {
+  padding: 4px 6px;
+  color: inherit;
+  background: var(--paper);
+  font-size: 12px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  height: 30px;
+  min-width: 0;
+}
+.tabletop .turnTracker button:hover,
+.tabletop .turnTracker .accent {
+  color: var(--mint);
+  background: var(--tint);
+}
+.tabletop .turnTracker input[type="number"] {
+  width: 53px;
+}
+.turnTracker :is(b, .turnName) {
+  flex: 1;
+  text-align: left;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.tabletop .turnTracker .turnName {
+  display: block;
+  background: none;
+  border: none;
+}
+.turnTracker button:disabled {
+  opacity: 0.35;
+}
+.turnTracker b[role="status"] {
+  cursor: move;
+  touch-action: none;
+  user-select: none;
+}

@@ -11,6 +11,11 @@ export type Sheet = {
   health?: [string, string];
   notes?: boolean;
   // An installed package can replace the whole presentation, including the editor.
+  open?: (
+    w: import("../storage.ts").Workspace,
+    page: Page,
+    refresh: () => void,
+  ) => void;
   render?: (host: HTMLElement, page: Page, save: () => void) => void;
 };
 

@@ -1,0 +1,83 @@
+import { key, modifier, proficiency } from "./revised.ts";
+import type { Page } from "./registry.ts";
+
+export const skills: Record<string, string[]> = {
+  str: ["Athletics"],
+  dex: ["Acrobatics", "Sleight of Hand", "Stealth"],
+  int: ["Arcana", "History", "Investigation", "Nature", "Religion"],
+  wis: ["Animal Handling", "Insight", "Medicine", "Perception", "Survival"],
+  cha: ["Deception", "Intimidation", "Performance", "Persuasion"],
+};
+export const trained = (p: Page, group: string) =>
+  new Set(
+    String(p.properties[key(group)] ?? "")
+      .toLowerCase()
+      .split(/[,;]/)
+      .map((s) => s.trim())
+      .filter(Boolean),
+  );
+export function bonus(p: Page, ability: string, skill?: string) {
+  const prof =
+    skill &&
+    trained(p, skill === "save" ? "saves" : "skills").has(
+      skill === "save" ? ability : skill.toLowerCase(),
+    );
+  return (
+    modifier(Number(p.properties[key(ability)])) +
+    (prof ? proficiency(Number(p.properties[key("level")])) : 0)
+  );
+}
+export function healthChange(p: Page, amount: number) {
+  const a = p.properties;
+  const hp = Number(a[key("hp")]),
+    temp = Number(a["standard.temp"]),
+    max = Number(a[key("max")]);
+  if (![hp, temp, max, amount].every(Number.isFinite)) return;
+  const absorb = amount < 0 ? Math.min(Math.max(0, temp), -amount) : 0;
+  a["standard.temp"] = temp - absorb;
+  a[key("hp")] = Math.max(
+    0,
+    amount > 0
+      ? Math.max(hp, Math.min(max, hp + amount))
+      : hp + amount + absorb,
+  );
+  if (hp === 0 && Number(a[key("hp")]) > 0)
+    a[key("success")] = a[key("failure")] = 0;
+}
+// Keep any pre-existing freeform slot notes above the tracker.
+const marker = "[5e slots] ";
+export function slots(p: Page) {
+  const lines = String(p.properties[key("slots")] ?? "").split("\n");
+  const last = lines.at(-1) ?? "";
+  const encoded = last.startsWith(marker) ? last.slice(marker.length) : "";
+  const valid = /^\d+\/\d+(,\d+\/\d+){8}$/.test(encoded);
+  if (valid) lines.pop();
+  const counts = (valid ? encoded.split(",") : Array(9).fill("0/0")).map(
+    (s: string) => s.split("/").map(Number),
+  );
+  return {
+    counts,
+    store() {
+      p.properties[key("slots")] = [
+        ...lines.filter((s, i) => i || s),
+        marker + counts.map((pair) => pair.join("/")).join(","),
+      ].join("\n");
+    },
+  };
+}
+
+// Defaults apply once. A level change should never undo manual proficiency edits.
+export const startingSaves: Record<string, string> = {
+  Barbarian: "str, con",
+  Bard: "dex, cha",
+  Cleric: "wis, cha",
+  Druid: "int, wis",
+  Fighter: "str, con",
+  Monk: "str, dex",
+  Paladin: "wis, cha",
+  Ranger: "str, dex",
+  Rogue: "dex, int",
+  Sorcerer: "con, cha",
+  Warlock: "wis, cha",
+  Wizard: "int, wis",
+};

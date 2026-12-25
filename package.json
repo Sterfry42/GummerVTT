@@ -3,13 +3,16 @@
   "version": "0.1.0",
   "scripts": {
     "test": "node --experimental-strip-types --test tests/*.test.mjs",
-    "dev": "vite",
+    "dev": "node server/dev.mjs",
     "build": "tsc && vite build",
     "preview": "vite preview",
-    "offline": "npm run build && node scripts/offline.mjs"
+    "offline": "npm run build && node scripts/offline.mjs",
+    "start": "node server/index.mjs"
   },
   "type": "module",
   "dependencies": {
+    "@fastify/static": "^11.0.0",
+    "@fastify/websocket": "^11.3.8",
     "@fontsource-variable/manrope": "^5.3.2",
     "@tiptap/core": "^3.35.3",
     "@tiptap/extension-details": "^3.35.3",
@@ -21,6 +24,7 @@
     "@tiptap/extension-unique-id": "^3.35.3",
     "@tiptap/pm": "^3.35.3",
     "@tiptap/starter-kit": "^3.35.3",
+    "fastify": "^5.12.10",
     "lucide": "^1.95.0",
     "phaser": "^3.90.0",
     "typescript": "5.9",

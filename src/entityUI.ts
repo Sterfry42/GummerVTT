@@ -1,3 +1,9 @@
+import { boardPanels } from "./panels";
+import { lookup, entry } from "./library";
+import { isType } from "./packages/policy";
+import "./character";
+import { checks } from "./fiveUI";
+import { creationTypes } from "./catalog";
 import {
   readSheet,
   writeSheet,
@@ -6,7 +12,7 @@ import {
   section as findSection,
   words,
 } from "./sections";
-import { type Page, types, definition } from "./packages/registry";
+import { type Page, definition } from "./packages/registry";
 import { assetId, type Workspace } from "./storage";
 import type { Board, Point, Token } from "./model";
 import { url, type Table } from "./view";
@@ -105,29 +111,30 @@ export function entities(
   open: (p: Page, v?: "document" | "board") => void,
 ) {
   const area = shell.querySelector<HTMLElement>(".playfield")!;
-  const drawer = el(area, "section", "", "entityDrawer panel");
-  drawer.hidden = true;
-  const toggle = btn(
-    shell.querySelector("header")!,
-    "Entities",
-    () => show(drawer.hidden),
-    "libraryToggle",
-  );
-  toggle.setAttribute("aria-expanded", "false");
   const roster = shell.querySelector("aside")!;
-  const tabs = el(drawer, "div", "", "entityLine");
-  const library = btn(tabs, "Entities", () => tab(false));
-  const onScene = btn(tabs, "On scene", () => tab(true));
-  btn(tabs, "×", () => show(false)).setAttribute("aria-label", "Close browser");
-  const browser = el(drawer, "div", "", "browse");
+  roster.querySelector<HTMLElement>(".heading")!.hidden = true;
+  const inspector = document.createElement("div");
+  inspector.className = "inspector";
+  const browser = document.createElement("div");
+  browser.className = "browse";
+  let group: { packageId: string; group: string } | undefined;
+  const clear = btn(browser, "", () => {
+    group = undefined;
+    clear.hidden = true;
+    list();
+  });
+  clear.hidden = true;
   const tools = el(browser, "div", "", "entityLine");
   const filter = el(tools, "select");
   filter.ariaLabel = "Entity type";
   filter.add(new Option("All entities", ""));
   filter.add(new Option("Recently used", "recent"));
-  const options = Array.from(types).filter(([id]) => sheetFor(w, id));
-  for (const [id] of options)
-    filter.add(new Option(sheetFor(w, id)!.group, id));
+  const options = creationTypes(w).filter(([id]) => sheetFor(w, id));
+  const filters = new Set([
+    ...options.map(([id]) => id),
+    ...w.list.filter((p) => sheetFor(w, p.typeId)).map((p) => p.typeId),
+  ]);
+  for (const id of filters) filter.add(new Option(sheetFor(w, id)!.group, id));
   if (Array.from(filter.options).some((o) => o.value === rememberedFilter))
     filter.value = rememberedFilter;
   const root = campaign(w, scene);
@@ -146,33 +153,82 @@ export function entities(
     string,
     { node: HTMLElement; draw: () => void; token?: Token; page: Page }
   >();
-  function tab(tokens: boolean) {
-    browser.hidden = tokens;
-    roster.hidden = !tokens;
-    library.classList.toggle("active", !tokens);
-    onScene.classList.toggle("active", tokens);
-    if (tokens) {
-      drawer.append(roster);
-      roster.classList.remove("closed");
-      roster.querySelector<HTMLElement>(".heading")!.hidden = true;
+  const panels = boardPanels(shell, w, [
+    {
+      id: "entities",
+      title: "Entity Browser",
+      scope: "campaign",
+      content: browser,
+      onOpen: () => {
+        list();
+        search.focus();
+      },
+    },
+    { id: "scene", title: "Scene Contents", scope: "view", content: roster },
+    {
+      id: "inspector",
+      title: "Inspector",
+      scope: "context",
+      content: inspector,
+    },
+  ]);
+  const show = panels.controls.get("entities")!;
+  const chatTab = document.getElementById("chatTab")!;
+  const chat = btn(panels.menu, "Chat", () => {
+    panels.menu.hidePopover();
+    chatTab.click();
+  });
+  panels.menu.addEventListener("beforetoggle", () => {
+    chat.ariaPressed = chatTab.ariaPressed;
+  });
+  const labels = btn(panels.menu, "Always show labels", () => {
+    table.alwaysLabels = !table.alwaysLabels;
+    localStorage.setItem(
+      "gummer.labels",
+      table.alwaysLabels ? "always" : "hover",
+    );
+    labels.setAttribute("aria-pressed", String(table.alwaysLabels));
+    table.invalidate();
+  });
+  labels.setAttribute("aria-pressed", String(table.alwaysLabels));
+  shell.addEventListener("library-group", (e) => {
+    group = (e as CustomEvent).detail;
+    clear.hidden = false;
+    clear.textContent = group!.group + " ×";
+    search.value = filter.value = "";
+    show(true);
+  });
+  function selection(t: Token | undefined, actions: HTMLElement) {
+    inspector.replaceChildren();
+    if (!t) {
+      el(inspector, "p", "Select a token to inspect it.");
+      return;
+    }
+    el(inspector, "strong", t.name);
+    el(
+      inspector,
+      "p",
+      [
+        t.target ? "Linked token" : "Marker",
+        t.hidden ? "Hidden" : "Visible",
+        t.flipped ? "Flipped" : "",
+        t.properties?.status,
+      ]
+        .filter(Boolean)
+        .join(" · "),
+    );
+    el(
+      inspector,
+      "p",
+      "X " + Math.round(t.x) + "   Y " + Math.round(t.y) + " · Size " + t.size,
+    );
+    const hp = actions.querySelector("span");
+    if (hp) el(inspector, "p", hp.textContent!);
+    for (const action of actions.querySelectorAll("button")) {
+      const b = btn(inspector, action.textContent!, () => action.click());
+      b.ariaLabel = action.ariaLabel || b.textContent;
     }
   }
-  function show(yes: boolean) {
-    drawer.hidden = !yes;
-    toggle.setAttribute("aria-expanded", String(yes));
-    toggle.classList.toggle("active", yes);
-    if (yes) {
-      list();
-      if (!browser.hidden) search.focus();
-    }
-  }
-  drawer.onkeydown = (e) => {
-    if (e.key === "Escape") {
-      show(false);
-      toggle.focus();
-    }
-  };
-  tab(false);
   function touch(p: Page) {
     const i = recent.indexOf(p.id);
     if (i >= 0) recent.splice(i, 1);
@@ -189,7 +245,7 @@ export function entities(
     const type = document.createElement("select");
     type.ariaLabel = "Entity type";
     for (const [id, t] of options) type.add(new Option(t.label, id));
-    if (sheetFor(w, filter.value)) type.value = filter.value;
+    if (options.some(([id]) => id === filter.value)) type.value = filter.value;
     ask(
       "New entity",
       "",
@@ -203,8 +259,9 @@ export function entities(
       type,
     );
   }
-  btn(tools, "+ New", create, "accent");
+  if (options.length) btn(tools, "+ New", create, "accent");
   search.oninput = filter.onchange = () => list();
+  if (w.layout.panels?.entities?.pinned) list();
   function add(p: Page, point: Point = table.center, n = 1) {
     if (!sheetFor(w, p.typeId)?.placeable) return;
     const step = board.data.grid.step * (p.tokenStyle?.size ?? 1);
@@ -229,20 +286,44 @@ export function entities(
     rememberedFilter = filter.value;
     records.replaceChildren();
     const query = search.value.trim().toLowerCase();
-    const found = pages().filter(
-      (p) =>
-        (!filter.value ||
-          (filter.value === "recent"
-            ? recent.includes(p.id)
-            : filter.value === p.typeId)) &&
-        p.title.toLowerCase().includes(query),
-    );
+    const found = group
+      ? []
+      : pages().filter(
+          (p) =>
+            (!filter.value ||
+              (filter.value === "recent"
+                ? recent.includes(p.id)
+                : isType(p.typeId, filter.value))) &&
+            p.title.toLowerCase().includes(query),
+        );
     found.sort((a, b) =>
       filter.value === "recent"
         ? recent.indexOf(a.id) - recent.indexOf(b.id)
         : a.title.localeCompare(b.title),
     );
-    if (!found.length)
+    const hits =
+      filter.value === "recent"
+        ? []
+        : lookup(w, query, filter.value, group ? Infinity : 20, group);
+    if (hits.length) {
+      el(records, "small", "Package results");
+      for (const ref of hits) {
+        const b = btn(records, ref.title + " · " + ref.group, () =>
+          ref.open(w, inspect),
+        );
+        const placeable =
+          w.referee && ref.copy && sheetFor(w, ref.typeId)?.placeable;
+        if (placeable || ref.give) {
+          b.draggable = true;
+          b.title = placeable
+            ? "Drag to place a campaign copy"
+            : "Drag onto a compatible character sheet";
+          b.ondragstart = (e) => e.dataTransfer!.setData(entityDrag, ref.id);
+        }
+      }
+      if (found.length) el(records, "small", "Campaign");
+    }
+    if (!found.length && !hits.length)
       el(records, "p", "No matches. Try another filter or create an entity.");
     for (const p of found) {
       const spec = sheetFor(w, p.typeId)!;
@@ -263,13 +344,14 @@ export function entities(
               (view.properties[spec.health[1]] ?? "–")
             : ""),
       );
-      b.draggable = true;
+      b.draggable = w.referee;
       b.ondragstart = (e) => {
         e.dataTransfer!.setData(entityDrag, p.id);
         e.dataTransfer!.effectAllowed = "copy";
       };
-      if (spec.placeable)
+      if (w.referee && spec.placeable)
         btn(row, "+", () => add(p)).title = "Place at map center";
+      if (!w.referee) continue;
       const more = btn(row, "⋯", () => menu(p));
       more.ariaLabel = "Actions for " + p.title;
       row.oncontextmenu = (e) => {
@@ -330,8 +412,9 @@ export function entities(
         ) + "px";
     }
   }
-  function sync() {
+  function sync(remote = false) {
     for (const [key, win] of windows) {
+      if (remote && !win.token) win.draw();
       if (
         win.token &&
         (!board.data.tokens.includes(win.token) ||
@@ -346,7 +429,8 @@ export function entities(
     const select = document.createElement("select");
     select.ariaLabel = "Character type";
     select.add(new Option("NPC", "core.npc"));
-    select.add(new Option("Player Character", "core.pc"));
+    for (const [id, t] of options)
+      if (isType(id, "core.pc")) select.add(new Option(t.label, id));
     ask(
       t.instance
         ? "Promote to character"
@@ -397,6 +481,10 @@ export function entities(
     windows.get(t.instance?.id ?? p.id)?.draw();
   }
   function inspect(p: Page, t?: Token) {
+    if (!w.editable(p)) {
+      open(p, "document");
+      return;
+    }
     const spec = sheetFor(w, p.typeId);
     if (!spec) return;
     if (!t?.instance) t = undefined;
@@ -414,6 +502,7 @@ export function entities(
     const win = el(area, "section", "", "sheet panel");
     for (const other of windows.values()) other.node.style.zIndex = "6";
     win.style.zIndex = "7";
+    window.dispatchEvent(new CustomEvent("workspace-panel", { detail: win }));
     win.tabIndex = -1;
     win.ariaLabel = p.title;
     const offset = (windows.size % 5) * 24;
@@ -426,6 +515,10 @@ export function entities(
     win.style.maxHeight = "calc(100% - " + (20 + offset) + "px)";
     const grip = el(win, "div", "", "entityLine gripSheet");
     el(grip, "b", t ? "Encounter · " + p.title : definition(p).label);
+    if (!t)
+      btn(grip, "Pin", () =>
+        window.dispatchEvent(new CustomEvent("pin-entity", { detail: p.id })),
+      );
     btn(grip, "×", () => close(key)).ariaLabel = "Close sheet";
     movable(win, grip, area);
     win.onpointerdown = () => {
@@ -526,7 +619,21 @@ export function entities(
         btn(row, "+", () => adjust(1));
         update();
       }
-      for (const f of spec.fields) {
+      const pc = w.enabled(definition(p).packageId ?? "") && spec.open;
+      if (pc)
+        btn(
+          body,
+          "Open character sheet",
+          () =>
+            pc(w, p, () => {
+              changed(p);
+              draw();
+            }),
+          "folioOpen",
+        );
+      if (w.enabled("five.revised") && p.typeId === "five.npc")
+        void checks(w, body, data);
+      for (const f of pc ? [] : spec.fields) {
         if (spec.health?.includes(f.id) || spec.inventory === f.id) continue;
         if (spec.document && !Object.hasOwn(data.properties, f.id)) continue;
         const label = el(
@@ -583,9 +690,11 @@ export function entities(
                   ? input.checked
                   : input.value;
             save();
+            if (p.typeId === "five.pc" || p.typeId === "five.npc") draw();
           };
         }
       }
+      const isItem = (id?: string) => isType(id ?? "", "core.item");
       const inv = spec.inventory;
       if (!spec.document) {
         for (const node of w.docs.get(p.id)?.content ?? []) {
@@ -607,10 +716,10 @@ export function entities(
         const selector = el(section, "select");
         selector.ariaLabel = "Add item";
         selector.add(new Option("Add or drop an item…", ""));
-        for (const q of pages().filter((q) => q.typeId === "core.item"))
+        for (const q of pages().filter((q) => isItem(q.typeId)))
           selector.add(new Option(q.title, q.id));
         function change(id: string, n: number) {
-          if (w.pages.get(id)?.typeId !== "core.item" && n > 0) return;
+          if (!isItem(w.pages.get(id)?.typeId) && n > 0) return;
           adjustItem(data, inv!, id, n);
           save();
           draw();
@@ -624,7 +733,17 @@ export function entities(
         win.ondrop = (e) => {
           e.preventDefault();
           win.classList.remove("receiving");
-          change(e.dataTransfer!.getData(entityDrag), 1);
+          const id = e.dataTransfer!.getData(entityDrag);
+          const ref = entry(w, id);
+          if (ref) {
+            if (!t && ref.give?.(w, p)) {
+              draw();
+              render();
+              window.dispatchEvent(new Event("page-tree"));
+            } else notify("This entry cannot be added to this sheet.");
+            return;
+          }
+          change(id, 1);
         };
         const items = data.properties[inv];
         if (Array.isArray(items))
@@ -653,7 +772,7 @@ export function entities(
             btn(row, "+", () => change(id, 1));
           }
       }
-      if (spec.placeable && !t) {
+      if (w.referee && spec.placeable && !t) {
         const config = el(body, "details");
         el(config, "summary", "Token appearance");
         const style = p.tokenStyle ?? {};
@@ -692,7 +811,8 @@ export function entities(
       }
       const links = el(body, "div", "", "entityLine links");
       if (t) btn(links, "Promote to NPC", () => convert(t!));
-      else if (spec.placeable) btn(links, "Place", () => add(p), "accent");
+      else if (w.referee && spec.placeable)
+        btn(links, "Place", () => add(p), "accent");
       const notesId = findSection(
         w.docs.get(p.id)!,
         "Player Notes",
@@ -732,5 +852,5 @@ export function entities(
       notify("Create a character in Entities first");
     }
   }
-  return { inspect, quick, convert, add, sync, fit, assign, show };
+  return { selection, inspect, quick, convert, add, sync, fit, assign, show };
 }

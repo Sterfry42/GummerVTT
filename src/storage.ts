@@ -1,3 +1,4 @@
+import { isType, personalType } from "./packages/policy.ts";
 import { setImage, readSheet, seedDocument } from "./sections.ts";
 import {
   newView,
@@ -10,6 +11,7 @@ import {
 import { newBoard, parseBoard, type BoardData } from "./model.ts";
 import {
   definition,
+  types,
   uid,
   block,
   template,
@@ -32,7 +34,7 @@ const stores = [
   "definitions",
 ] as const;
 type Store = (typeof stores)[number];
-type Write = [Store, string, unknown?];
+export type Write = [Store, string, unknown?];
 const request = <T>(req: IDBRequest<T>) =>
   new Promise<T>((resolve, reject) => {
     req.onsuccess = () => resolve(req.result);
@@ -74,13 +76,93 @@ export type Layout = Navigation & {
   light: boolean;
   theme?: string;
   disabled?: Record<string, string[]>;
-  pins?: { page: string; heading?: string }[];
+  libraries?: string[];
+  panels?: Record<string, import("./panels").Placement>;
+  pins?: {
+    page: string;
+    heading?: string;
+    folded?: boolean;
+    dock?: "left" | "right" | "bottom";
+    height?: string;
+  }[];
   sessions?: Record<
     string,
     Navigation & { tabletop?: boolean; other?: Navigation }
   >;
 };
+export interface WorkspaceWriter {
+  save(batch: Write[]): void;
+  gm: boolean;
+  busy: boolean;
+  event?(board: string, command: import("./events.ts").Command): void;
+  choose?(): void;
+  roll(expr: string, mode: number, caption?: string, actor?: string): void;
+  control(board: string, token: string): void;
+  move(
+    board: string,
+    token: string,
+    x: number,
+    y: number,
+    flipped?: boolean,
+  ): void;
+}
 export class Workspace {
+  remote?: WorkspaceWriter;
+  constructor(remote?: WorkspaceWriter) {
+    this.remote = remote;
+  }
+  events: import("./events.ts").Combat[] = [];
+  activePC?: string;
+  preview = false;
+  personalParent(id?: string | null) {
+    if (this.referee) return id;
+    let p = this.pages.get(id ?? "");
+    while (p && this.editable(p)) {
+      if (isType(p.typeId, "core.pc"))
+        return (p as Page & { right?: string }).right === "owner" ? id : null;
+      p = this.pages.get(p.parentId ?? "");
+    }
+    return null;
+  }
+  editable(p: Page) {
+    if (this.preview || p.boardOnly) return false;
+    return (
+      !this.remote ||
+      this.remote.gm ||
+      (!("right" in p) && p.createdBy === this.user) ||
+      ["edit", "owner"].includes((p as Page & { right: string }).right)
+    );
+  }
+  get referee() {
+    return !this.remote || this.remote.gm;
+  }
+  campaignSnapshot(root: string) {
+    const pages = descendants([...this.pages.values()], root);
+    const ids = new Set(pages.map((p) => p.id)),
+      boardIds = new Set(pages.map((p) => p.boardId));
+    const data = {
+      schema: {
+        fields: this.schema.fields,
+        templates: this.schema.templates.filter((t) =>
+          pages.some(
+            (p) =>
+              p.typeId === t.id ||
+              p.database?.defaultType === t.id ||
+              p.id === t.notesId,
+          ),
+        ),
+      },
+      pages,
+      documents: [...this.docs].filter(([id]) => ids.has(id)),
+      boards: [...this.boards].filter(([id]) => boardIds.has(id)),
+      disabled: this.layout.disabled?.[root] ?? [],
+    };
+    const refs = new Set(
+      JSON.stringify(data).match(/asset:[a-f0-9-]{36}/gi) ?? [],
+    );
+    return { ...data, assets: [...assets].filter(([id]) => refs.has(id)) };
+  }
+
   schema: Schema = { fields: [], templates: [] };
   field(key: string) {
     return [...builtins, ...this.schema.fields].find((f) => f.id === key);
@@ -89,7 +171,7 @@ export class Workspace {
     this.pending.push(["definitions", "catalog", structuredClone(this.schema)]);
   }
   db!: IDBDatabase;
-  user = uid();
+  user: string = uid();
   pages = new Map<string, Page>();
   docs = new Map<string, Doc>();
   boards = new Map<string, BoardData>();
@@ -135,6 +217,9 @@ export class Workspace {
         p = this.pages.get(p.parentId)!;
       return !roots.has(p.id);
     });
+  }
+  enabled(pkg: string) {
+    return !this.layout.disabled?.[this.scope ?? ""]?.includes(pkg);
   }
   get tabletopEnabled() {
     return !this.layout.disabled?.[this.scope ?? ""]?.includes(
@@ -449,6 +534,18 @@ export class Workspace {
     parentId: string | null,
     board?: BoardData,
   ) {
+    if (!this.referee) {
+      parentId =
+        this.personalParent(parentId) ||
+        this.personalParent(this.activePC) ||
+        null;
+      if (
+        !parentId ||
+        !personalType(typeId) ||
+        !this.enabled(types.get(typeId)?.packageId ?? "")
+      )
+        throw Error("Select an owned character first");
+    }
     if (this.scope && !parentId && typeId !== "core.campaign")
       parentId = this.scope;
     const now = Date.now();
@@ -666,12 +763,16 @@ export class Workspace {
         other,
       });
     }
+    if (this.remote) {
+      this.remote.save(this.pending.splice(0));
+      return;
+    }
     this.pending.push(["settings", "layout", structuredClone(this.layout)]);
     this.status("Saving…");
     queueMicrotask(() => void this.flush());
   }
   get unsaved() {
-    return this.writing || this.pending.length > 0;
+    return !!this.remote?.busy || this.writing || this.pending.length > 0;
   }
   // A single transaction publishes references, assets, records and the revision together.
   async flush() {
