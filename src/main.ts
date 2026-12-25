@@ -1,7 +1,12 @@
 import { joinHosted, lobby } from "./hosted";
 import "./character";
-import { lookup, collections } from "./library";
-import { browse, builder, indexLibrary } from "./fiveUI";
+import {
+  lookup,
+  collections,
+  type Entry,
+  type LibraryDatabase,
+} from "./library";
+import { builder, indexLibrary } from "./fiveUI";
 import { pkg } from "./packages/revised";
 import "./collections.css";
 import { collection, details, saveType } from "./collections";
@@ -15,6 +20,7 @@ import "./access.css";
 import "./play.css";
 import "./studio.css";
 import "./finish.css";
+import "./shell.css";
 import { landing, appearance, chooseTheme } from "./home";
 import { section, words } from "./sections";
 
@@ -356,6 +362,7 @@ function switchMode(tabletop: boolean, requested?: Page) {
     requested =
       ws.pages.get(ws.activePC ?? "") ?? ws.list.find((p) => !p.boardOnly);
   if (!tabletop && !requested && ws.active.boardOnly) return;
+  window.dispatchEvent(new Event("workspace-mode"));
   const target = ws.changePerspective(tabletop, innerWidth < 760, requested);
   [back, otherBack] = [otherBack, back];
   [forward, otherForward] = [otherForward, forward];
@@ -668,7 +675,7 @@ function palette(commands = false) {
     "Quick open",
     `
  <div id="palette">
- <div class="scopes"><button type="button" data-mode="pages">Pages</button><button type="button" data-mode="entities">Entities</button><button type="button" data-mode="commands">Commands</button></div>
+ <div class="scopes"><button type="button" data-mode="${ws.layout.tabletop ? "entities" : "pages"}">Quick open</button><button type="button" data-mode="commands">Commands</button></div>
  <input id="paletteQuery" role="combobox" aria-autocomplete="list" aria-controls="suggestions" aria-expanded="true" autocomplete="off" spellcheck="false">
  <div id="suggestions" role="listbox" aria-label="Results"></div>
  <small>↑ ↓ Navigate　 Enter Choose　 Esc Close</small></div>`,
@@ -698,10 +705,6 @@ function palette(commands = false) {
   if (ws.referee)
     extra.push({ label: "Page settings", run: () => manage(ws.active) });
   if (ws.enabled(pkg)) {
-    extra.push({
-      label: "Browse 5e compendium",
-      run: () => void browse(ws, revealEntity),
-    });
     if (ws.referee)
       extra.push({
         label: "Build 5e character",
@@ -718,6 +721,18 @@ function palette(commands = false) {
         extra.push({
           label: "Scene settings",
           run: () => $("sceneSettings").click(),
+        });
+      for (const [id, title] of Object.entries({
+        entities: "Entity Browser",
+        scene: "Scene Contents",
+        inspector: "Inspector",
+      }))
+        extra.push({
+          label: "Open " + title,
+          run: () =>
+            document
+              .querySelector("#content.full .tabletop")
+              ?.dispatchEvent(new CustomEvent("open-panel", { detail: id })),
         });
       extra.push({ label: "Switch scene", run: scenePicker });
     }
@@ -742,8 +757,8 @@ function palette(commands = false) {
     field.placeholder = cmd
       ? "Type a command or dice expression…"
       : mode === "entities"
-        ? "Find an entity…"
-        : "Find a page…";
+        ? "Entities, tokens, scenes or dice…"
+        : "Pages, library entries or dice…";
     field.setAttribute("aria-label", field.placeholder);
     options = cmd
       ? commandsFor(
@@ -771,10 +786,41 @@ function palette(commands = false) {
           }),
         );
     if (!cmd) {
+      const q = field.value.trim().toLowerCase();
+      if (ws.layout.tabletop && q) {
+        const board = ws.boards.get(ws.active.boardId ?? "");
+        const shell = document.querySelector("#content.full .tabletop");
+        options.unshift(
+          ...(board?.tokens ?? [])
+            .filter((t) => t.name.toLowerCase().includes(q))
+            .map((t) => ({
+              label: t.name,
+              hint: "Token · Current scene",
+              run: () =>
+                shell?.dispatchEvent(
+                  new CustomEvent("locate-token", { detail: t.id }),
+                ),
+            })),
+        );
+        options.push(
+          ...scenes()
+            .filter((p) => p.title.toLowerCase().includes(q))
+            .map((p) => ({
+              label: p.title,
+              hint: "Scene",
+              run: () => open(p, "board"),
+            })),
+        );
+      }
+      if (/^(?:roll\s+)?\d*d\d/.test(q))
+        options.unshift(...commandsFor(ws, q, () => {}, diceTray).slice(0, 1));
       const hits = lookup(ws, field.value).map((e) => ({
         label: e.title,
-        hint: e.group + " · 5e",
-        run: () => e.open(ws, revealEntity),
+        hint:
+          e.group +
+          " · " +
+          (collections.get(e.packageId)?.title ?? e.packageId),
+        run: () => openReference(e),
       }));
       options.splice(Math.min(6, options.length), 0, ...hits);
     }
@@ -891,7 +937,7 @@ function find() {
           "book-open",
           () => {
             dialog.close();
-            e.open(ws, revealEntity);
+            openReference(e);
           },
           e.title + " · " + e.group,
         );
@@ -929,7 +975,6 @@ function chromeUI() {
   for (const id of ["new", "plusPage"])
     $(id).hidden = !ws.referee && (table || !ws.personalParent(ws.activePC));
   $("dice").hidden = ws.preview || document.body.dataset.role === "spectator";
-  $("findLabel").textContent = table ? "Find a scene" : "Find a page";
   $("treeLabel").textContent = table ? "Scenes" : "Workspace";
   $("new").lastChild!.textContent = table ? "New scene" : "New page";
   $("newroot").title = table ? "New top-level scene" : "New top-level page";
@@ -947,12 +992,6 @@ function chromeUI() {
   for (const b of $("perspective").querySelectorAll("button"))
     b.setAttribute("aria-pressed", String((b.id === "playMode") === table));
   $("perspective").hidden = !ws.tabletopEnabled;
-  $("five").hidden = !ws.enabled(pkg);
-  $("five").onclick = () =>
-    void browse(ws, (p) => {
-      chromeUI();
-      revealEntity(p);
-    });
   $("pinPage").hidden = !ws.tabletopEnabled;
   drawPins();
   updateChat();
@@ -1015,33 +1054,51 @@ function chromeUI() {
     }
   }
   tree(null);
-  if (!table)
-    for (const collection of collections.values()) {
-      if (!ws.enabled(collection.packageId)) continue;
-      const nav = document.createElement("details");
-      nav.className = "packageTree";
-      const summary = document.createElement("summary");
-      summary.textContent = collection.title + " · Library";
-      nav.append(summary);
-      nav.open = !!l.libraries?.includes(collection.packageId);
-      nav.ontoggle = () => {
-        const ids = new Set(l.libraries);
-        if (nav.open === ids.has(collection.packageId)) return;
-        if (nav.open) ids.add(collection.packageId);
-        else ids.delete(collection.packageId);
-        l.libraries = [...ids];
-        ws.commit();
-      };
-      for (const db of collection.groups)
-        button(
-          nav,
-          db.title,
-          "database",
-          () => db.open(ws, revealEntity),
-          db.title + " · " + db.count,
-        );
-      $("tree").append(nav);
+  let firstLibrary = true;
+  for (const collection of collections.values()) {
+    if (!ws.enabled(collection.packageId)) continue;
+    if (firstLibrary) {
+      const label = document.createElement("div");
+      label.className = "sectionlabel";
+      label.textContent = "Libraries";
+      $("tree").append(label);
+      firstLibrary = false;
     }
+    const nav = document.createElement("details");
+    nav.className = "packageTree";
+    const summary = document.createElement("summary");
+    summary.textContent = collection.title;
+    nav.append(summary);
+    nav.open = !!l.libraries?.includes(collection.packageId);
+    nav.ontoggle = () => {
+      const ids = new Set(l.libraries);
+      if (nav.open === ids.has(collection.packageId)) return;
+      if (nav.open) ids.add(collection.packageId);
+      else ids.delete(collection.packageId);
+      l.libraries = [...ids];
+      ws.commit();
+    };
+    for (const db of collection.groups)
+      button(
+        nav,
+        db.title,
+        "database",
+        () => {
+          if (innerWidth < 760 && !l.collapsed) toggleSidebar();
+          const shell = document.querySelector("#content.full .tabletop");
+          if (table && shell)
+            shell.dispatchEvent(
+              new CustomEvent("library-group", {
+                detail: { packageId: collection.packageId, group: db.title },
+              }),
+            );
+          else if (!table && db.load) libraryDatabase(db.load());
+          else db.open(ws, revealEntity);
+        },
+        db.title + " · " + db.count,
+      );
+    $("tree").append(nav);
+  }
   for (const id of table ? [] : l.tabs) {
     const p = ws.pages.get(id);
     if (!p) continue;
@@ -1096,7 +1153,93 @@ function chromeUI() {
     .querySelector(".selected")
     ?.scrollIntoView({ block: "nearest", inline: "nearest" });
 }
+function openReference(entry: Entry) {
+  const group = collections
+    .get(entry.packageId)
+    ?.groups.find((g) => g.title === entry.group);
+  if (!ws.layout.tabletop && group?.load) libraryDatabase(group.load(), entry);
+  else entry.open(ws, revealEntity);
+}
+function libraryDatabase(
+  { source, db, entries }: LibraryDatabase,
+  initial?: Entry,
+) {
+  dispose();
+  $("sub").hidden = true;
+  const pane = $("content");
+  pane.replaceChildren();
+  pane.scrollTop = 0;
+  pane.classList.remove("full");
+  const article = document.createElement("article");
+  article.className = "databasePage";
+  pane.append(article);
+  const title = document.createElement("h2");
+  title.textContent = db.title;
+  const host = document.createElement("div");
+  button(
+    article,
+    "Return to " + ws.active.title,
+    "arrow-left",
+    render,
+    ws.active.title,
+  );
+  article.append(title, host);
+  let closeDoc = () => {};
+  const back = () => {
+    closeDoc();
+    closeDoc = () => {};
+    host.hidden = false;
+    detail.replaceChildren();
+    pane.scrollTop = previous;
+  };
+  let previous = 0;
+  const detail = document.createElement("div");
+  article.append(detail);
+  function readPage(p: Page) {
+    previous = pane.scrollTop;
+    host.hidden = true;
+    button(detail, "Back to database", "arrow-left", back, db.title);
+    const heading = document.createElement("h2");
+    heading.textContent = p.title;
+    detail.append(heading);
+    const entry = entries.get(p.id)!;
+    button(
+      detail,
+      "Open actions",
+      "ellipsis",
+      () => entry.open(ws, revealEntity),
+      "Actions",
+    );
+    const body = document.createElement("div");
+    detail.append(body);
+    details(body, source, p, () => {});
+    const doc = document.createElement("div");
+    detail.className = "readOnly typedDocument";
+    doc.id = "editor";
+    detail.append(doc);
+    closeDoc = editDocument(
+      doc,
+      source,
+      p,
+      () => {},
+      () => {},
+    );
+    pane.scrollTop = 0;
+    icons();
+  }
+  const closeDb = collection(host, source, db, readPage);
+  if (initial) {
+    const id = [...entries].find(([, entry]) => entry.id === initial.id)?.[0];
+    if (id) readPage(source.pages.get(id)!);
+  }
+  dispose = () => {
+    closeDoc();
+    closeDb();
+  };
+  icons();
+}
 function render() {
+  $("sub").hidden = false;
   if (shown) scroll.set(shown, $("content").scrollTop);
   dispose();
   dispose = () => {};
@@ -1217,6 +1360,18 @@ function render() {
   }
 }
 async function start() {
+  document.addEventListener(
+    "pointerdown",
+    () => document.body.classList.add("pointerFocus"),
+    true,
+  );
+  document.addEventListener(
+    "keydown",
+    (e) => {
+      if (e.key === "Tab") document.body.classList.remove("pointerFocus");
+    },
+    true,
+  );
   const hosted =
     location.protocol !== "file:" && !location.search.includes("offline=1");
   if (hosted && !new URLSearchParams(location.search).get("campaign")) {
@@ -1239,8 +1394,8 @@ async function start() {
     if (!hosted) await ws.open();
     brand();
     appearance(ws);
-    if (!/Mac|iPhone|iPad/.test(navigator.platform))
-      $("find").querySelector("kbd")!.textContent = "Ctrl K";
+    if (/Mac|iPhone|iPad/.test(navigator.platform))
+      $("quickOpen").querySelector("kbd")!.textContent = "⌘ P";
   } catch (e) {
     console.error(e);
     document.body.innerHTML =
@@ -1260,7 +1415,7 @@ async function start() {
   const chat = button($("sidebar"), "Chat", "", () => {}, "Chat");
   updateChat = setupChat(ws, chat);
   chat.id = "chatTab";
-  $("five").after(chat);
+  $("treeLabel").parentElement!.before(chat);
   if (!hosted)
     ws.layout.tabletop ??=
       !!ws.active.boardId && ws.layout.views[ws.active.id] === "board";
@@ -1319,7 +1474,7 @@ async function start() {
   click("plusPage", () => create());
   click("newroot", () => create(null));
   click("more", () => manage(ws.active));
-  click("find", find);
+
   click("theme", () => chooseTheme(ws));
   click("campaigns", home);
   window.addEventListener("pin-entity", (e) => {

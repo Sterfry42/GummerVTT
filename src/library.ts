@@ -1,12 +1,19 @@
 import type { Workspace } from "./storage";
 import type { Page } from "./packages/registry";
 import { isType } from "./packages/policy.ts";
+export type LibraryDatabase = {
+  source: Workspace;
+  db: Page;
+  entries: Map<string, Entry>;
+};
 export type Entry = {
   id: string;
   title: string;
   group: string;
   typeId: string;
   packageId: string;
+  give?: (w: Workspace, pc: Page) => boolean;
+  copy?: (w: Workspace) => Page;
   open: (workspace: Workspace, show: (page: Page) => void) => void;
 };
 export const collections = new Map<
@@ -14,7 +21,12 @@ export const collections = new Map<
   {
     packageId: string;
     title: string;
-    groups: { title: string; count: number; open: Entry["open"] }[];
+    groups: {
+      title: string;
+      count: number;
+      load?: () => LibraryDatabase;
+      open: Entry["open"];
+    }[];
   }
 >();
 const index = new Map<string, Entry>();
@@ -25,9 +37,15 @@ export function entry(w: Workspace, id: string) {
   const e = index.get(id);
   return e && w.enabled(e.packageId) ? e : undefined;
 }
-export function lookup(w: Workspace, term: string, base = "", limit = 30) {
+export function lookup(
+  w: Workspace,
+  term: string,
+  base = "",
+  limit = 30,
+  group?: { packageId: string; group: string },
+) {
   const q = term.trim().toLowerCase();
-  if (!q && !base) return [];
+  if (!q && !base && !group) return [];
   const rank = (e: Entry) =>
     e.title.toLowerCase() === q
       ? 0
@@ -38,6 +56,8 @@ export function lookup(w: Workspace, term: string, base = "", limit = 30) {
     .filter(
       (e) =>
         w.enabled(e.packageId) &&
+        (!group ||
+          (group.packageId === e.packageId && group.group === e.group)) &&
         (!base || isType(e.typeId, base)) &&
         (e.title + " " + e.group + " " + e.typeId).toLowerCase().includes(q),
     )

@@ -212,6 +212,7 @@ export function project(w, u) {
                     y,
                     color,
                     size,
+                    flipped: t.flipped,
                     art,
                     target: visible.has(t.target?.objectId)
                       ? t.target
@@ -455,6 +456,10 @@ export function apply(w, u, m, users) {
       "Invalid position",
     );
     board.versionCounter = (board.versionCounter ?? 0) + 1;
+    if (m.flipped !== undefined) {
+      check(typeof m.flipped === "boolean");
+      token.flipped = m.flipped;
+    }
     token.x = m.x;
     token.y = m.y;
   } else if (m.op === "remove") {

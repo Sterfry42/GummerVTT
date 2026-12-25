@@ -45,6 +45,11 @@ function append(entry: Partial<Entry>) {
     audience: visibility,
     ...entry,
   });
+  if (entry.roll) {
+    window.dispatchEvent(
+      new CustomEvent("workspace-roll", { detail: entry.roll }),
+    );
+  }
   local = local.slice(-500);
   try {
     localStorage.setItem(key, JSON.stringify(local));

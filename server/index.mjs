@@ -290,7 +290,7 @@ export async function server({
                 !data.tokens.find((t) => t.id === token).hidden)
             )
               send(c.ws, {
-                move: { board, token, x, y },
+                move: { board, token, x, y, flipped: m.flipped },
                 ack: c === client ? m.seq : undefined,
               });
         } else broadcast(r, client, m.seq);

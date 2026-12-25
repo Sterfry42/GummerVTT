@@ -1,4 +1,4 @@
-import { registerEntries, collections } from "./library";
+import { registerEntries, collections, type Entry } from "./library";
 import { recordType, pkg } from "./packages/revised";
 import { isType } from "./packages/policy";
 import { startingSaves } from "./packages/pc";
@@ -64,6 +64,38 @@ function dice(w: Workspace, host: HTMLElement, expr: string, label = expr) {
   });
 }
 
+function giveRecord(w: Workspace, pc: Page, r: Record5) {
+  if (!w.editable(pc) || !isType(pc.typeId, "five.pc") || !w.enabled(pkg))
+    return false;
+  if (
+    r.kind !== "spell" &&
+    (!isType(recordType(r), "core.item") ||
+      (!w.referee && !w.personalParent(pc.id)))
+  )
+    return false;
+  const sheet = readSheet(w, pc);
+  if (r.kind === "spell") {
+    const known = new Set(
+      String(sheet.properties[key("spells")] ?? "")
+        .split(", ")
+        .filter(Boolean),
+    );
+    known.add(r.name);
+    sheet.properties[key("spells")] = [...known].join(", ");
+  } else {
+    const inv = "standard.inventory",
+      ids = sheet.properties[inv] as string[];
+    if (!Array.isArray(ids)) return;
+    const item =
+      w.list.find((i) => i.semanticKey === r.id && ids.includes(i.id)) ??
+      materialize(w, r, pc.id);
+    if (ids.includes(item.id)) sheet.quantities![inv][item.id]++;
+    else ids.push(item.id);
+  }
+  writeSheet(w, pc, sheet);
+  w.commit(pc);
+  return true;
+}
 const source = new Workspace();
 let root: Page;
 const dbs = new Map<string, Page>(),
@@ -74,25 +106,50 @@ export async function indexLibrary() {
   root = source.create("core.page", "5e Revised", null);
   for (const name of new Set(rows.map((r) => r.group)))
     dbs.set(name, source.create("core.database", name, root.id));
+  source.preview = true;
+  source.commit = () => {};
+  const entries = new Map<string, Entry>();
   collections.set(pkg, {
     packageId: pkg,
     title: root.title,
     groups: [...dbs.values()].map((db) => ({
       title: db.title,
+      load: () => {
+        db.database!.views[0].columns = ["type"];
+        for (const r of rows)
+          if (r.group === db.title) {
+            let page = pages.get(r.id);
+            if (!page) {
+              page = materialize(source, r, db.id);
+              pages.set(r.id, page);
+            }
+            entries.set(page.id, refs.get(r.id)!);
+          }
+        return { source, db, entries };
+      },
       count: rows.filter((r) => r.group === db.title).length,
       open: (w, show) => void browse(w, show, { group: db.title }),
     })),
   });
-  registerEntries(
-    rows.map((r) => ({
-      id: "pkg:" + pkg + ":" + r.id,
-      title: r.name,
-      typeId: recordType(r),
-      group: r.group,
-      packageId: pkg,
-      open: (w, show) => void browse(w, show, { record: r }),
-    })),
+  const refs = new Map<string, Entry>(
+    rows.map((r) => [
+      r.id,
+      {
+        copy: (w) => materialize(w, r),
+        give:
+          r.kind === "spell" || isType(recordType(r), "core.item")
+            ? (w, pc) => !!giveRecord(w, pc, r)
+            : undefined,
+        id: "pkg:" + pkg + ":" + r.id,
+        title: r.name,
+        typeId: recordType(r),
+        group: r.group,
+        packageId: pkg,
+        open: (w, show) => void browse(w, show, { record: r }),
+      },
+    ]),
   );
+  registerEntries([...refs.values()]);
 }
 export async function browse(
   w: Workspace,
@@ -186,28 +243,7 @@ export async function browse(
         r.kind === "spell" ? "Learn spell" : "Add to inventory",
         () => {
           const pc = w.pages.get(who.value)!;
-          const sheet = readSheet(w, pc);
-          if (r.kind === "spell") {
-            const known = new Set(
-              String(sheet.properties[key("spells")] ?? "")
-                .split(", ")
-                .filter(Boolean),
-            );
-            known.add(r.name);
-            sheet.properties[key("spells")] = [...known].join(", ");
-          } else {
-            const inv = "standard.inventory",
-              ids = sheet.properties[inv] as string[];
-            if (!Array.isArray(ids)) return;
-            const item =
-              w.list.find(
-                (i) => i.semanticKey === r.id && ids.includes(i.id),
-              ) ?? materialize(w, r, pc.id);
-            if (ids.includes(item.id)) sheet.quantities![inv][item.id]++;
-            else ids.push(item.id);
-          }
-          writeSheet(w, pc, sheet);
-          w.commit(pc);
+          if (!giveRecord(w, pc, r)) return;
           d.close();
           show(pc);
         },
@@ -286,6 +322,14 @@ export async function browse(
     if (result.length)
       inspect(selected && result.includes(selected) ? selected : result[0]);
     else add(detail, "p", "No matches. Try another name or category.");
+  }
+  if (context.record) {
+    d.classList.add("libraryCard");
+    q.remove();
+    nav.remove();
+    list.hidden = true;
+    inspect(context.record);
+    return;
   }
   q.oninput = () => {
     selected = undefined;

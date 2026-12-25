@@ -1,4 +1,5 @@
-import { lookup } from "./library";
+import { boardPanels } from "./panels";
+import { lookup, entry } from "./library";
 import { isType } from "./packages/policy";
 import "./character";
 import { checks } from "./fiveUI";
@@ -110,21 +111,19 @@ export function entities(
   open: (p: Page, v?: "document" | "board") => void,
 ) {
   const area = shell.querySelector<HTMLElement>(".playfield")!;
-  const drawer = el(area, "section", "", "entityDrawer panel");
-  drawer.hidden = true;
-  const toggle = btn(
-    shell.querySelector("header")!,
-    "Entities",
-    () => show(drawer.hidden),
-    "libraryToggle",
-  );
-  toggle.setAttribute("aria-expanded", "false");
   const roster = shell.querySelector("aside")!;
-  const tabs = el(drawer, "div", "", "entityLine");
-  const library = btn(tabs, "Entities", () => tab(false));
-  const onScene = btn(tabs, "On scene", () => tab(true));
-  btn(tabs, "×", () => show(false)).setAttribute("aria-label", "Close browser");
-  const browser = el(drawer, "div", "", "browse");
+  roster.querySelector<HTMLElement>(".heading")!.hidden = true;
+  const inspector = document.createElement("div");
+  inspector.className = "inspector";
+  const browser = document.createElement("div");
+  browser.className = "browse";
+  let group: { packageId: string; group: string } | undefined;
+  const clear = btn(browser, "", () => {
+    group = undefined;
+    clear.hidden = true;
+    list();
+  });
+  clear.hidden = true;
   const tools = el(browser, "div", "", "entityLine");
   const filter = el(tools, "select");
   filter.ariaLabel = "Entity type";
@@ -154,33 +153,74 @@ export function entities(
     string,
     { node: HTMLElement; draw: () => void; token?: Token; page: Page }
   >();
-  function tab(tokens: boolean) {
-    browser.hidden = tokens;
-    roster.hidden = !tokens;
-    library.classList.toggle("active", !tokens);
-    onScene.classList.toggle("active", tokens);
-    if (tokens) {
-      drawer.append(roster);
-      roster.classList.remove("closed");
-      roster.querySelector<HTMLElement>(".heading")!.hidden = true;
+  const panels = boardPanels(shell, w, [
+    {
+      id: "entities",
+      title: "Entity Browser",
+      scope: "campaign",
+      content: browser,
+      onOpen: () => {
+        list();
+        search.focus();
+      },
+    },
+    { id: "scene", title: "Scene Contents", scope: "view", content: roster },
+    {
+      id: "inspector",
+      title: "Inspector",
+      scope: "context",
+      content: inspector,
+    },
+  ]);
+  const show = panels.controls.get("entities")!;
+  const labels = btn(panels.menu, "Always show labels", () => {
+    table.alwaysLabels = !table.alwaysLabels;
+    localStorage.setItem(
+      "gummer.labels",
+      table.alwaysLabels ? "always" : "hover",
+    );
+    labels.setAttribute("aria-pressed", String(table.alwaysLabels));
+    table.invalidate();
+  });
+  labels.setAttribute("aria-pressed", String(table.alwaysLabels));
+  shell.addEventListener("library-group", (e) => {
+    group = (e as CustomEvent).detail;
+    clear.hidden = false;
+    clear.textContent = group!.group + " ×";
+    search.value = filter.value = "";
+    show(true);
+  });
+  function selection(t: Token | undefined, actions: HTMLElement) {
+    inspector.replaceChildren();
+    if (!t) {
+      el(inspector, "p", "Select a token to inspect it.");
+      return;
+    }
+    el(inspector, "strong", t.name);
+    el(
+      inspector,
+      "p",
+      [
+        t.target ? "Linked token" : "Marker",
+        t.hidden ? "Hidden" : "Visible",
+        t.flipped ? "Flipped" : "",
+        t.properties?.status,
+      ]
+        .filter(Boolean)
+        .join(" · "),
+    );
+    el(
+      inspector,
+      "p",
+      "X " + Math.round(t.x) + "   Y " + Math.round(t.y) + " · Size " + t.size,
+    );
+    const hp = actions.querySelector("span");
+    if (hp) el(inspector, "p", hp.textContent!);
+    for (const action of actions.querySelectorAll("button")) {
+      const b = btn(inspector, action.textContent!, () => action.click());
+      b.ariaLabel = action.ariaLabel || b.textContent;
     }
   }
-  function show(yes: boolean) {
-    drawer.hidden = !yes;
-    toggle.setAttribute("aria-expanded", String(yes));
-    toggle.classList.toggle("active", yes);
-    if (yes) {
-      list();
-      if (!browser.hidden) search.focus();
-    }
-  }
-  drawer.onkeydown = (e) => {
-    if (e.key === "Escape") {
-      show(false);
-      toggle.focus();
-    }
-  };
-  tab(false);
   function touch(p: Page) {
     const i = recent.indexOf(p.id);
     if (i >= 0) recent.splice(i, 1);
@@ -213,6 +253,7 @@ export function entities(
   }
   if (options.length) btn(tools, "+ New", create, "accent");
   search.oninput = filter.onchange = () => list();
+  if (w.layout.panels?.entities?.pinned) list();
   function add(p: Page, point: Point = table.center, n = 1) {
     if (!sheetFor(w, p.typeId)?.placeable) return;
     const step = board.data.grid.step * (p.tokenStyle?.size ?? 1);
@@ -237,25 +278,41 @@ export function entities(
     rememberedFilter = filter.value;
     records.replaceChildren();
     const query = search.value.trim().toLowerCase();
-    const found = pages().filter(
-      (p) =>
-        (!filter.value ||
-          (filter.value === "recent"
-            ? recent.includes(p.id)
-            : isType(p.typeId, filter.value))) &&
-        p.title.toLowerCase().includes(query),
-    );
+    const found = group
+      ? []
+      : pages().filter(
+          (p) =>
+            (!filter.value ||
+              (filter.value === "recent"
+                ? recent.includes(p.id)
+                : isType(p.typeId, filter.value))) &&
+            p.title.toLowerCase().includes(query),
+        );
     found.sort((a, b) =>
       filter.value === "recent"
         ? recent.indexOf(a.id) - recent.indexOf(b.id)
         : a.title.localeCompare(b.title),
     );
     const hits =
-      filter.value === "recent" ? [] : lookup(w, query, filter.value, 20);
+      filter.value === "recent"
+        ? []
+        : lookup(w, query, filter.value, group ? Infinity : 20, group);
     if (hits.length) {
       el(records, "small", "Package results");
-      for (const ref of hits)
-        btn(records, ref.title + " · " + ref.group, () => ref.open(w, inspect));
+      for (const ref of hits) {
+        const b = btn(records, ref.title + " · " + ref.group, () =>
+          ref.open(w, inspect),
+        );
+        const placeable =
+          w.referee && ref.copy && sheetFor(w, ref.typeId)?.placeable;
+        if (placeable || ref.give) {
+          b.draggable = true;
+          b.title = placeable
+            ? "Drag to place a campaign copy"
+            : "Drag onto a compatible character sheet";
+          b.ondragstart = (e) => e.dataTransfer!.setData(entityDrag, ref.id);
+        }
+      }
       if (found.length) el(records, "small", "Campaign");
     }
     if (!found.length && !hits.length)
@@ -437,6 +494,7 @@ export function entities(
     const win = el(area, "section", "", "sheet panel");
     for (const other of windows.values()) other.node.style.zIndex = "6";
     win.style.zIndex = "7";
+    window.dispatchEvent(new CustomEvent("workspace-panel", { detail: win }));
     win.tabIndex = -1;
     win.ariaLabel = p.title;
     const offset = (windows.size % 5) * 24;
@@ -667,7 +725,17 @@ export function entities(
         win.ondrop = (e) => {
           e.preventDefault();
           win.classList.remove("receiving");
-          change(e.dataTransfer!.getData(entityDrag), 1);
+          const id = e.dataTransfer!.getData(entityDrag);
+          const ref = entry(w, id);
+          if (ref) {
+            if (!t && ref.give?.(w, p)) {
+              draw();
+              render();
+              window.dispatchEvent(new Event("page-tree"));
+            } else notify("This entry cannot be added to this sheet.");
+            return;
+          }
+          change(id, 1);
         };
         const items = data.properties[inv];
         if (Array.isArray(items))
@@ -776,5 +844,5 @@ export function entities(
       notify("Create a character in Entities first");
     }
   }
-  return { inspect, quick, convert, add, sync, fit, assign, show };
+  return { selection, inspect, quick, convert, add, sync, fit, assign, show };
 }

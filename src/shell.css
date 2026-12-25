@@ -1,0 +1,245 @@
+body.pointerFocus
+  #workspace
+  :is(.tabletop, .prose, .sheet, #content, canvas):focus {
+  outline: none !important;
+}
+#documents {
+  display: flex;
+  align-items: center;
+  padding: 4px 12px;
+  background: var(--side);
+  border-bottom: 1px solid var(--line);
+}
+#documents button {
+  height: 31px;
+  min-width: 26px;
+  padding: 0 6px;
+  color: var(--ink);
+}
+#documents svg {
+  width: 16px;
+  height: 16px;
+}
+.playing #documents {
+  display: none;
+}
+#bar #quickOpen {
+  flex: 1 1 360px;
+  max-width: 480px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--dim);
+  justify-content: flex-start;
+  margin-inline: 8px;
+}
+#quickOpen kbd {
+  margin-left: auto;
+  font-size: 11px;
+  white-space: nowrap;
+}
+#quickOpen span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#quickOpen + button {
+  margin-left: auto;
+}
+#desk {
+  container-type: inline-size;
+}
+@container (max-width:740px) {
+  #quickOpen :is(span, kbd),
+  #bar #perspective button span {
+    display: none;
+  }
+  #bar #quickOpen {
+    flex: none;
+    margin: 0;
+    width: 32px;
+  }
+  #bar {
+    overflow: auto;
+  }
+}
+.boardRow {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.boardRow .playfield {
+  min-width: 0;
+  overflow: hidden;
+}
+.boardDock {
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+  background: var(--side);
+  width: min(325px, 32cqw);
+  gap: 4px;
+}
+.boardDock:not(:has(> section:not([hidden]))) {
+  display: none;
+}
+.boardDock.bottom {
+  width: 100%;
+  height: 32%;
+  flex-direction: row;
+}
+.tabletop .boardDock .entityDrawer {
+  position: static;
+  flex: 1 0 240px;
+  width: 100%;
+  border-radius: 8px;
+  box-shadow: none;
+  overflow: auto;
+  padding: 10px;
+  gap: 8px;
+}
+.boardDock.bottom .entityDrawer {
+  min-width: 285px;
+}
+.boardDock .entityDrawer .entityLine:first-child button {
+  flex: none;
+}
+.boardDock .entityDrawer .entityLine:first-child select {
+  flex: none;
+  width: 70px;
+  padding: 3px;
+}
+.boardDock .entityDrawer .entityLine:first-child b {
+  white-space: normal;
+}
+.boardDock .entityDrawer .browse {
+  flex: 1;
+}
+.boardDock .inspector {
+  overflow: auto;
+}
+.inspector button {
+  display: inline-flex;
+  background: var(--hover);
+  margin: 2px;
+}
+.panelMenu,
+#dorcMenu {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  color: var(--ink);
+  border-radius: 12px;
+  box-shadow: 0 8px 28px #0004;
+  padding: 6px;
+  max-height: 75dvh;
+  overflow: auto;
+}
+:is(.panelMenu, #dorcMenu) button {
+  width: 100%;
+  justify-content: flex-start;
+  color: inherit;
+  height: 33px;
+  font-size: 13px;
+}
+:is(.panelMenu, #dorcMenu) button:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+.panelMenu button[aria-pressed="true"] {
+  background: var(--tint);
+  color: var(--mint);
+}
+.tabletop .playfield > .panel {
+  border-radius: 12px;
+  box-shadow: 0 5px 18px #0004;
+  border: 1px solid var(--line);
+}
+.tabletop .selectionBar button {
+  flex: none;
+}
+@container (max-width:840px) {
+  .boardRow {
+    flex-wrap: wrap;
+  }
+  .boardRow .playfield {
+    order: -1;
+    flex: 1 0 100%;
+    min-height: 45%;
+  }
+  .boardRow .boardDock {
+    flex: 1;
+    max-height: 44%;
+    min-width: min(100%, 265px);
+  }
+  .boardRow .boardDock .entityDrawer {
+    flex-basis: 190px;
+  }
+}
+dialog.five {
+  max-height: 94dvh;
+  overflow: auto;
+}
+dialog.five nav button {
+  width: auto;
+  height: auto;
+  min-height: 32px;
+  white-space: normal;
+  flex: none;
+  max-width: 100%;
+}
+dialog.five nav {
+  padding: 0;
+}
+dialog.five,
+dialog.five section > div,
+.boardDock,
+.entityList,
+#suggestions {
+  scrollbar-width: thin;
+  scrollbar-color: var(--dim) transparent;
+}
+dialog.five section {
+  grid-template-columns: minmax(115px, 32%) minmax(0, 1fr);
+  height: clamp(240px, 53dvh, 660px);
+}
+dialog.five section :is(select, input) {
+  max-width: 100%;
+}
+@media (max-width: 600px) {
+  dialog.five section > div + div {
+    padding: 8px;
+  }
+  dialog.five section h2 {
+    font-size: 20px;
+  }
+  dialog.five > nav {
+    max-height: 17dvh;
+    overflow: auto;
+  }
+}
+
+dialog.libraryCard {
+  width: min(680px, 96vw);
+}
+dialog.libraryCard section {
+  display: block;
+  height: auto;
+  max-height: 62dvh;
+  overflow: auto;
+}
+dialog.libraryCard header strong {
+  margin-right: auto;
+}
+.entityList > button {
+  height: auto;
+  min-height: 34px;
+  justify-content: flex-start;
+  text-align: left;
+  padding-block: 6px;
+  white-space: normal;
+}
+.databasePage > .readOnly #editor {
+  white-space: normal;
+}

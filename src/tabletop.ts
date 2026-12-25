@@ -1,6 +1,7 @@
 import { tracker } from "./tracker";
 import { diceTray } from "./tray";
 import { artwork, readSheet } from "./sections";
+import { entry } from "./library";
 import { entities, entityDrag } from "./entityUI";
 import { sheetFor } from "./entities";
 import Phaser from "phaser";
@@ -215,14 +216,36 @@ export function mountBoard(
   }
   if (!listeners.has(id)) listeners.set(id, new Set());
   listeners.get(id)!.add(sync);
+  function flip(t: Token) {
+    if (table.canMove(t)) {
+      t.flipped = !t.flipped;
+      commit();
+    }
+  }
+  shell.addEventListener("locate-token", (e) => {
+    const t = board.find((e as CustomEvent).detail);
+    if (t) locate(t);
+  });
   function commit() {
     if (!ws.referee && ws.remote) {
       const t = board.find(table.selected),
         prev = t && last.tokens.find((x) => x.id === t.id);
-      if (t && prev && table.canMove(t) && (prev.x !== t.x || prev.y !== t.y)) {
-        ws.remote.move(id, t.id, t.x, t.y);
+      if (
+        t &&
+        prev &&
+        table.canMove(t) &&
+        (prev.x !== t.x || prev.y !== t.y || prev.flipped !== t.flipped)
+      ) {
+        ws.remote.move(
+          id,
+          t.id,
+          t.x,
+          t.y,
+          prev.flipped !== t.flipped ? t.flipped : undefined,
+        );
         const current = ws.boards.get(id)?.tokens.find((x) => x.id === t.id);
         if (current) {
+          current.flipped = t.flipped;
           current.x = t.x;
           current.y = t.y;
         }
@@ -400,6 +423,7 @@ export function mountBoard(
         action("Assign", () => library.assign(selected));
       if (ws.referee)
         action(linked ? "Placement" : "Edit", () => editor(selected));
+      if (table.canMove(selected)) action("Flip", () => flip(selected));
       if (ws.referee) action("Duplicate", () => duplicate(selected));
       const page = ws.pages.get(selected.target?.objectId ?? "");
       if (page) action("Notes", () => open(page, "document"));
@@ -410,6 +434,7 @@ export function mountBoard(
       });
       actions.lastElementChild!.setAttribute("aria-label", "Deselect token");
     }
+    library?.selection(selected, actions);
     $("name").textContent = page.title;
 
     input("undo").disabled = !undo.length;
@@ -643,7 +668,7 @@ export function mountBoard(
   click("help", () =>
     modal(
       "Controls",
-      "<label>Cycle tokens<b>[ / ]</b></label><label>Move token<b>Drag or arrows</b></label><label>Edit / deselect<b>Enter / Esc</b></label><label>Pan without selection<b>Arrows</b></label><label>Zoom<b>+ / −</b></label><label>Open sheet<b>Double-click or Enter</b></label><label>Edit token<b>Selection or On scene</b></label><label>Pan<b>Drag empty space</b></label><label>Zoom<b>Scroll or pinch</b></label><label>Select / Pan / Measure<b>V / H / M</b></label><label>Entities<b>T</b></label><label>Duplicate<b>Ctrl / ⌘ D</b></label><label>Delete selected<b>Delete</b></label><label>Toggle snap<b>S</b></label><label>Ignore snap<b>Alt + drag</b></label><label>Recenter<b>F</b></label><label>Board files<b>Scene menu & settings</b></label>",
+      "<label>Cycle tokens<b>[ / ]</b></label><label>Move token<b>Drag or arrows</b></label><label>Edit / deselect<b>Enter / Esc</b></label><label>Pan without selection<b>Arrows</b></label><label>Zoom<b>+ / −</b></label><label>Open sheet<b>Double-click or Enter</b></label><label>Edit token<b>Selection or Scene Contents</b></label><label>Pan<b>Drag empty space</b></label><label>Zoom<b>Scroll or pinch</b></label><label>Select / Pan / Measure<b>V / H / M</b></label><label>Entity Browser<b>T</b></label><label>Duplicate<b>Ctrl / ⌘ D</b></label><label>Delete selected<b>Delete</b></label><label>Toggle snap<b>S</b></label><label>Ignore snap<b>Alt + drag</b></label><label>Flip token<b>F</b></label><label>Recenter<b>Shift + F</b></label><label>Board files<b>Scene menu & settings</b></label>",
     ),
   );
   const tools = shell.querySelectorAll<HTMLButtonElement>("[data-tool]");
@@ -755,7 +780,10 @@ export function mountBoard(
     if (key === "h") select("hand");
     if (key === "m") select("measure");
     if (ws.referee && key === "s") $("snap").click();
-    if (key === "f") table.fit();
+    if (key === "f") {
+      if (e.shiftKey) table.fit();
+      else if (t) flip(t);
+    }
     if (key === "t") library?.show(true);
   };
   const area = $("surface");
@@ -766,7 +794,14 @@ export function mountBoard(
     const f = e.dataTransfer?.files[0];
     const r = area.getBoundingClientRect(),
       point = table.toWorld({ x: e.clientX - r.left, y: e.clientY - r.top });
-    const entity = ws.pages.get(e.dataTransfer?.getData(entityDrag) ?? "");
+    const key = e.dataTransfer?.getData(entityDrag) ?? "";
+    let entity = ws.pages.get(key);
+    const ref = entry(ws, key);
+    if (library && ref?.copy && sheetFor(ws, ref.typeId)?.placeable) {
+      entity = ref.copy(ws);
+      ws.commit(entity);
+      window.dispatchEvent(new Event("page-tree"));
+    }
     if (library && entity) {
       library.add(entity, point);
       return;

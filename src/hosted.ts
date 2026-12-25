@@ -636,8 +636,8 @@ export function joinHosted(
       control,
       choose,
       roll,
-      move(board, token, x, y) {
-        send({ op: "move", board, token, x, y });
+      move(board, token, x, y, flipped) {
+        send({ op: "move", board, token, x, y, flipped });
       },
       save(batch) {
         if (preview) return;
@@ -858,6 +858,11 @@ export function joinHosted(
     if (pagesChanged && !full)
       window.dispatchEvent(new Event("property-update"));
     const entry = next.feed?.at(-1);
+    if (started && entry?.roll && entry.id !== prevRoll?.id) {
+      window.dispatchEvent(
+        new CustomEvent("workspace-roll", { detail: entry.roll }),
+      );
+    }
     if (started && ack === rollSeq && ack) {
       const msg =
         entry?.roll && entry.id !== prevRoll?.id
@@ -939,6 +944,7 @@ export function joinHosted(
         ] as (Scene | undefined)[]) {
           const t = board?.tokens.find((t) => t.id === m.token);
           if (board && t) {
+            if (typeof m.flipped === "boolean") t.flipped = m.flipped;
             t.x = m.x;
             t.y = m.y;
             board.versionCounter = (board.versionCounter ?? 0) + 1;

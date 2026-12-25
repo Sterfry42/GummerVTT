@@ -46,6 +46,10 @@ test("inheritance, explicit denials, token overrides and spectator limits", () =
     x: 12,
     y: 42,
   };
+  act(player, { ...move, flipped: true });
+  assert.equal(project(world, player).boards[0][1].tokens[0].flipped, true);
+  assert.throws(() => act(player, { ...move, flipped: "yes" }));
+  assert.throws(() => act(spectator, { ...move, flipped: false }));
   act(player, move);
   assert.throws(() => act(spectator, move));
   assert.throws(() => act(spectator, { op: "roll", expr: "d20" }));

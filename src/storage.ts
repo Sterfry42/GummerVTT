@@ -77,6 +77,7 @@ export type Layout = Navigation & {
   theme?: string;
   disabled?: Record<string, string[]>;
   libraries?: string[];
+  panels?: Record<string, import("./panels").Placement>;
   pins?: {
     page: string;
     heading?: string;
@@ -97,7 +98,13 @@ export interface WorkspaceWriter {
   choose?(): void;
   roll(expr: string, mode: number, caption?: string, actor?: string): void;
   control(board: string, token: string): void;
-  move(board: string, token: string, x: number, y: number): void;
+  move(
+    board: string,
+    token: string,
+    x: number,
+    y: number,
+    flipped?: boolean,
+  ): void;
 }
 export class Workspace {
   remote?: WorkspaceWriter;

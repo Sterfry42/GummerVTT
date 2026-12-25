@@ -29,11 +29,6 @@
             <i data-lucide="panel-left-close"></i>
           </button>
         </div>
-        <button id="find">
-          <i data-lucide="search"></i><span id="findLabel">Find a page</span>
-          <kbd>⌘ K</kbd>
-        </button>
-        <button id="five">5e · Compendium</button>
         <div class="sectionlabel">
           <span id="treeLabel">Workspace</span
           ><button id="newroot" title="New top-level page">
@@ -58,22 +53,14 @@
             <i data-lucide="panel-left"></i>
           </button>
           <div id="perspective" role="group" aria-label="Workspace mode"></div>
-          <button id="prev" title="Back">
-            <i data-lucide="arrow-left"></i></button
-          ><button id="next" title="Forward">
-            <i data-lucide="arrow-right"></i>
-          </button>
-          <div id="tabs" role="group" aria-label="Open pages"></div>
-          <button id="plusPage" title="Add page">
-            <i data-lucide="plus"></i>
-          </button>
           <div class="spacer"></div>
           <button
             id="quickOpen"
             title="Quick open (Ctrl P) · Commands (Ctrl Shift P)"
             aria-label="Quick open and commands"
           >
-            <i data-lucide="search"></i>
+            <i data-lucide="search"></i><span>Search anything…</span
+            ><kbd>Ctrl P</kbd>
           </button>
           <button id="dice" title="Roll dice" aria-label="Roll dice">
             <i data-lucide="dices"></i>
@@ -87,6 +74,17 @@
             <i data-lucide="glasses"></i>
           </button>
           <button id="saved">Loading…</button>
+        </div>
+        <div id="documents">
+          <button id="prev" title="Back">
+            <i data-lucide="arrow-left"></i></button
+          ><button id="next" title="Forward">
+            <i data-lucide="arrow-right"></i>
+          </button>
+          <div id="tabs" role="group" aria-label="Open pages"></div>
+          <button id="plusPage" title="Add page">
+            <i data-lucide="plus"></i>
+          </button>
         </div>
         <div id="sub">
           <div id="crumbs"></div>
@@ -158,7 +156,7 @@
           ><button id="percent" title="Reset zoom"></button
           ><button id="plus" title="Zoom in"><i data-lucide="plus"></i></button
           ><span class="divider"></span
-          ><button id="fit" title="Recenter board (F)">
+          ><button id="fit" title="Recenter board (Shift + F)">
             <i data-lucide="scan"></i>
           </button>
         </div>
