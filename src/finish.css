@@ -29,8 +29,11 @@ body[data-role="player"] .branch button:nth-child(3) {
   justify-content: space-between;
   opacity: 0.75;
 }
+#chatTab[aria-pressed="true"] {
+  color: var(--mint);
+}
 #chatTab:after {
-  content: "Coming soon";
+  content: "";
   font-size: 11px;
   color: var(--dim);
 }

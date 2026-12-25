@@ -77,6 +77,12 @@ export async function server({
     send(ws, {
       state: {
         ...snapshot,
+        contacts:
+          u.role === "spectator"
+            ? []
+            : members(u.world)
+                .filter((x) => x.role !== "spectator")
+                .map(({ id, name }) => ({ id, name })),
         ...choices(r.w, u),
         pending: u.role === "gm" ? auth.unused(u.world) : [],
       },

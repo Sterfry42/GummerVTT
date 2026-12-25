@@ -13,7 +13,10 @@ import "./hosted.css";
 type Scene = BoardData & { versionCounter?: number };
 type Member = { name: string; id: string; role: string };
 type Shared = Page & { right: string };
+import { syncChat, rollContext, type Entry } from "./chat";
 type State = {
+  feed: Entry[];
+  contacts: { id: string; name: string }[];
   available?: { id: string; title: string }[];
   active?: string;
   present?: string;
@@ -431,8 +434,16 @@ export function joinHosted(
     clearTimeout(timer);
     timer = window.setTimeout(flush, 100);
   }
-  function roll(expr: string, mode = 0) {
-    rollSeq = send({ op: "roll", expr, mode });
+  function roll(expr: string, mode = 0, caption?: string, actor?: string) {
+    const ctx = rollContext();
+    rollSeq = send({
+      op: "roll",
+      expr,
+      mode,
+      ...ctx,
+      actor: actor ?? ctx.actor,
+      caption,
+    });
   }
   function control(board: string, token: string) {
     const d = el(root, "dialog", "", "liveDialog");
@@ -621,6 +632,7 @@ export function joinHosted(
         return hasWork();
       },
       control,
+      choose,
       roll,
       move(board, token, x, y) {
         send({ op: "move", board, token, x, y });
@@ -749,7 +761,7 @@ export function joinHosted(
       w.boards.set(id, structuredClone(b));
       if (!full && ((!own && changed) || pagesChanged)) syncBoard(id);
     }
-    const prevRoll = state?.rolls[0];
+    const prevRoll = state?.feed?.at(-1);
     const changedPC = next.active && state?.active !== next.active;
     const scene = next.pages.find(
       (p) => p.boardId && p.boardId === next.present,
@@ -758,6 +770,12 @@ export function joinHosted(
     const changedChoices =
       JSON.stringify(state?.available) !== JSON.stringify(next.available);
     state = next;
+    syncChat({
+      feed: next.feed ?? [],
+      contacts: next.contacts ?? [],
+      me,
+      send,
+    });
     if (changedChoices || full) {
       const picker = root.querySelector<HTMLDialogElement>("#choosePC[open]");
       if (picker) {
@@ -775,7 +793,7 @@ export function joinHosted(
       return;
     }
     if (changedPC || follow) {
-      const target = changedPC ? w.pages.get(next.active!)! : scene!;
+      const target = scene ?? w.pages.get(next.active!);
       if (target) {
         w.layout.active = target.id;
         w.layout.tabletop = !!target.boardId;
@@ -833,25 +851,22 @@ export function joinHosted(
       document.querySelector<HTMLButtonElement>(".folioOpen")?.click();
     if (pagesChanged && !full)
       window.dispatchEvent(new Event("property-update"));
-    if (
-      started &&
-      next.rolls[0] &&
-      (ack === rollSeq ||
-        JSON.stringify(prevRoll) !== JSON.stringify(next.rolls[0]))
-    ) {
-      const r = next.rolls[0],
-        msg =
-          r.who +
-          " · " +
-          r.label +
-          " [" +
-          r.values.join(", ") +
-          "] → " +
-          r.total;
+    const entry = next.feed?.at(-1);
+    if (started && ack === rollSeq && ack) {
+      const msg =
+        entry?.roll && entry.id !== prevRoll?.id
+          ? entry.who +
+            " · " +
+            entry.roll.label +
+            " [" +
+            entry.roll.values.join(", ") +
+            "] → " +
+            entry.roll.total
+          : "Blind roll sent to GM";
       const out =
         document.querySelector(".folio .f-result") ??
         document.getElementById("outcome");
-      if (out && ack === rollSeq) out.textContent = msg;
+      if (out) out.textContent = msg;
       else notify(msg);
     }
     started = true;

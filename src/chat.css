@@ -1,0 +1,139 @@
+#chatPanel {
+  background: var(--side);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  width: clamp(250px, 23vw, 368px);
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  font-size: 13px;
+}
+#chatPanel[hidden],
+#chatPanel form[hidden] {
+  display: none;
+}
+#chatPanel[data-dock="Left"] {
+  order: -1;
+}
+#chatPanel[data-dock="Bottom"] {
+  height: 32vh;
+  width: 100%;
+}
+#chatPanel[data-dock="Float"] {
+  position: fixed;
+  top: var(--y, 12vh);
+  left: var(--x, 45vw);
+  height: 60vh;
+  resize: both;
+  overflow: hidden;
+  z-index: 15;
+  box-shadow: 0 8px 30px #0003;
+  border-radius: 12px;
+}
+#chatPanel[data-dock="Float"] strong {
+  cursor: move;
+  touch-action: none;
+}
+#chatPanel :is(div, form) > div:not(.chatLog),
+#chatPanel > div:first-child {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+#chatPanel > div:first-child,
+#chatPanel form {
+  padding: 10px;
+  border-block: 1px solid var(--line);
+}
+#chatPanel strong:first-child,
+#chatPanel input,
+#chatPanel form select,
+.chatRoll span {
+  flex: 1;
+  min-width: 0;
+}
+#chatPanel :is(button, input, select) {
+  background: var(--paper);
+  color: inherit;
+  border: 1px solid var(--line);
+  padding: 6px;
+  border-radius: 6px;
+  font: inherit;
+}
+#chatPanel form > div + div {
+  margin-top: 6px;
+}
+#chatPanel form button,
+.chatRoll strong {
+  color: var(--mint);
+  font-weight: 700;
+}
+#chatPanel .chatLog {
+  overflow: auto;
+  flex: 1;
+  overflow-wrap: anywhere;
+  padding: 12px;
+  line-height: 1.5;
+}
+.chatLog section {
+  margin-bottom: 14px;
+}
+.chatLog time {
+  margin-left: auto;
+  font-size: 11px;
+}
+.chatLog time,
+#chatPanel small {
+  color: var(--dim);
+  display: block;
+}
+.chatRoll {
+  background: var(--tint);
+  border-radius: 8px;
+  padding: 8px 12px;
+  margin-top: 4px;
+}
+.chatRoll strong {
+  font-size: 22px;
+}
+#actorHud {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 9px;
+  padding: 6px 12px;
+  background: var(--side);
+  border-top: 1px solid var(--line);
+  overflow: auto;
+  white-space: nowrap;
+  color: var(--ink);
+  font-size: 13px;
+}
+#actorHud:empty {
+  display: none;
+}
+#actorHud img {
+  width: 34px;
+  height: 34px;
+  object-fit: cover;
+  border-radius: 50%;
+}
+#actorHud button {
+  background: var(--tint);
+  color: var(--mint);
+  padding: 6px 10px;
+  border-radius: 6px;
+}
+#actorHud b {
+  margin-right: auto;
+}
+@media (max-width: 850px) {
+  #workspace #chatPanel[data-dock] {
+    position: fixed;
+    inset: auto 0 0 auto;
+    width: min(100vw, 360px);
+    height: 43dvh;
+    z-index: 12;
+  }
+}

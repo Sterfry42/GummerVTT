@@ -93,7 +93,8 @@ export interface WorkspaceWriter {
   save(batch: Write[]): void;
   gm: boolean;
   busy: boolean;
-  roll(expr: string, mode: number): void;
+  choose?(): void;
+  roll(expr: string, mode: number, caption?: string, actor?: string): void;
   control(board: string, token: string): void;
   move(board: string, token: string, x: number, y: number): void;
 }

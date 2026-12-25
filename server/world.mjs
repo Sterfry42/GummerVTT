@@ -234,6 +234,14 @@ export function project(w, u) {
         },
     disabled: w.disabled,
     revision: w.revision,
+    feed: (w.feed ?? []).filter(
+      (e) =>
+        e.audience === "public" ||
+        (e.audience === "gm" && gm) ||
+        (e.audience === "blind" && gm) ||
+        (e.audience !== "blind" && e.sender === u.id) ||
+        (e.audience === "whisper" && e.recipient === u.id),
+    ),
     rolls: w.rolls,
     boards,
     documents,
@@ -417,25 +425,67 @@ export function apply(w, u, m, users) {
     p.revision++;
     p.updatedBy = u.id;
     p.updatedAt = Date.now();
-  } else if (m.op === "roll") {
-    check(
-      u.role !== "spectator" &&
-        typeof m.expr === "string" &&
-        m.expr.length < 32,
-    );
-    const r = roll(m.expr);
-    if (m.mode === 1 || m.mode === -1) {
-      check(/^1d20([+-]\d+)?$/.test(r.label));
-      const other = roll(m.expr);
-      r.total =
-        m.mode === 1
-          ? Math.max(r.total, other.total)
-          : Math.min(r.total, other.total);
-      r.values.push(...other.values);
-      r.label += m.mode === 1 ? " ADV" : " DIS";
+  } else if (m.op === "chat" || m.op === "roll") {
+    check(["gm", "player"].includes(u.role));
+    const audience = m.audience ?? "public";
+    check(["public", "gm", "self", "blind", "whisper"].includes(audience));
+    const entry = {
+      id: randomUUID(),
+      at: Date.now(),
+      sender: u.id,
+      who: u.name,
+      audience,
+      kind: m.op,
+    };
+    if (audience === "whisper") {
+      const recipient = users.find(
+        (a) => a.id === m.recipient && a.role !== "spectator",
+      );
+      check(recipient, "Unknown recipient");
+      entry.recipient = recipient.id;
+      entry.to = recipient.name;
     }
-    w.rolls.unshift({ who: u.name, ...r });
-    w.rolls.length = Math.min(w.rolls.length, 30);
+    if (m.actor) {
+      const actor = w.pages.find((a) => a.id === m.actor);
+      check(actor && (gm || ownsPC(w, u, actor)));
+      entry.actor = actor.id;
+      entry.who = actor.title;
+    }
+    if (m.op === "chat") {
+      check(
+        typeof m.text === "string" && m.text.trim() && m.text.length <= 2000,
+        "Invalid message",
+      );
+      entry.text = m.text.trim();
+      entry.emote = m.emote === true;
+    } else {
+      check([0, 1, -1].includes(m.mode ?? 0));
+      if (m.caption) {
+        check(typeof m.caption === "string" && m.caption.length <= 150);
+        entry.caption = m.caption;
+      }
+      check(
+        u.role !== "spectator" &&
+          typeof m.expr === "string" &&
+          m.expr.length < 32,
+      );
+      const r = roll(m.expr);
+      if (m.mode === 1 || m.mode === -1) {
+        check(/^1d20([+-]\d+)?$/.test(r.label));
+        const other = roll(m.expr);
+        r.total =
+          m.mode === 1
+            ? Math.max(r.total, other.total)
+            : Math.min(r.total, other.total);
+        r.values.push(...other.values);
+        r.label += m.mode === 1 ? " ADV" : " DIS";
+      }
+      entry.roll = r;
+      if (audience === "public") w.rolls.unshift({ who: entry.who, ...r });
+      w.rolls.length = Math.min(w.rolls.length, 30);
+    }
+    (w.feed ??= []).push(entry);
+    if (w.feed.length > 500) w.feed.shift();
   } else throw Error("Unknown action");
   w.revision++;
 }

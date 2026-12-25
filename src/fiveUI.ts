@@ -13,6 +13,7 @@ import {
 import { Workspace } from "./storage";
 import { type Page, types } from "./packages/registry";
 import { readSheet, writeSheet } from "./sections";
+import { recordRoll } from "./chat";
 import { roll } from "./dice";
 import "./five.css";
 
@@ -50,9 +51,14 @@ function window5() {
 function signed(n: number) {
   return n >= 0 ? "+" + n : String(n);
 }
-function dice(host: HTMLElement, expr: string, label = expr) {
+function dice(w: Workspace, host: HTMLElement, expr: string, label = expr) {
   const b = action(host, label, () => {
+    if (w.remote) {
+      w.remote.roll(expr, 0, label);
+      return;
+    }
     const r = roll(expr);
+    recordRoll(r, label);
     b.textContent = label + " → " + r.total;
     b.title = r.values.join(" + ");
   });
@@ -211,7 +217,7 @@ export async function browse(
       for (const expr of new Set(
         String(r.fields.damage ?? "").match(/\d+d\d+(?: *[+-] *\d+)?/g),
       ))
-        dice(detail, expr);
+        dice(w, detail, expr);
     if (r.kind === "npc" || /extended|External reference|@/.test(r.text))
       add(
         detail,
@@ -395,11 +401,11 @@ export async function builder(w: Workspace, show: (p: Page) => void, p?: Page) {
   };
 }
 
-export function checks(host: HTMLElement, data: Page) {
+export function checks(w: Workspace, host: HTMLElement, data: Page) {
   const box = add(host, "div");
   box.className = "checks";
   for (const k of abilities) {
     const m = modifier(Number(data.properties[key(k)]));
-    dice(box, "d20" + signed(m), k.toUpperCase() + " " + signed(m));
+    dice(w, box, "d20" + signed(m), k.toUpperCase() + " " + signed(m));
   }
 }

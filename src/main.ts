@@ -94,6 +94,8 @@ const icons = () => {
       },
     });
 };
+import { setupChat } from "./chat";
+let updateChat = () => {};
 const ws = new Workspace();
 let dispose = () => {};
 let back: string[] = [],
@@ -953,6 +955,7 @@ function chromeUI() {
     });
   $("pinPage").hidden = !ws.tabletopEnabled;
   drawPins();
+  updateChat();
   $("pageHeading").textContent = active.title + " · " + mode(active);
   $("desk").inert = innerWidth < 760 && !l.collapsed;
   $("reveal").setAttribute("aria-expanded", String(!l.collapsed));
@@ -1254,8 +1257,8 @@ async function start() {
     dock.ariaLabel = id === "rightDock" ? "Right panels" : "Bottom panels";
     $(id === "rightDock" ? "workspace" : "desk").append(dock);
   }
-  const chat = button($("sidebar"), "Chat · Coming soon", "", () => {}, "Chat");
-  chat.disabled = true;
+  const chat = button($("sidebar"), "Chat", "", () => {}, "Chat");
+  updateChat = setupChat(ws, chat);
   chat.id = "chatTab";
   $("five").after(chat);
   if (!hosted)

@@ -566,7 +566,7 @@ export function entities(
           "folioOpen",
         );
       if (w.enabled("five.revised") && p.typeId === "five.npc")
-        void checks(body, data);
+        void checks(w, body, data);
       for (const f of pc ? [] : spec.fields) {
         if (spec.health?.includes(f.id) || spec.inventory === f.id) continue;
         if (spec.document && !Object.hasOwn(data.properties, f.id)) continue;

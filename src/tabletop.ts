@@ -1,3 +1,4 @@
+import { diceTray } from "./tray";
 import { artwork, readSheet } from "./sections";
 import { entities, entityDrag } from "./entityUI";
 import { sheetFor } from "./entities";
@@ -289,7 +290,54 @@ export function mountBoard(
     else if (ws.referee) editor(t);
     else if (linked) open(linked, "document");
   }
+  const hud = document.createElement("div");
+  hud.id = "actorHud";
+  if (!inline) host.after(hud);
+  function actorHud() {
+    if (inline) return;
+    hud.replaceChildren();
+    const token = ws.referee
+      ? board.find(table.selected)
+      : board.data.tokens.find((t) => t.target?.objectId === ws.activePC);
+    const actor = ws.pages.get(
+      (ws.referee ? token?.target?.objectId : ws.activePC) ?? "",
+    );
+    if (!actor || !ws.editable(actor)) return;
+    const spec = sheetFor(ws, actor.typeId);
+    if (!spec?.health) return;
+    const data = token?.instance ?? readSheet(ws, actor);
+    const art = artwork(ws, actor) || token?.art;
+    if (art) {
+      const img = document.createElement("img");
+      img.alt = "";
+      img.src = url(art);
+      hud.append(img);
+    }
+    const identity = document.createElement("b");
+    identity.textContent = token?.instance ? token.name : actor.title;
+    hud.append(identity);
+    const [hp, max] = spec.health.map((k) => data.properties[k]);
+    const ac = data.properties["standard.ac"];
+    if (typeof hp === "number") hud.append(hp + "/" + (max ?? "–") + " HP");
+    if (typeof ac === "number") hud.append(" · AC " + ac);
+    function add(label: string, fn: () => void) {
+      const b = document.createElement("button");
+      b.textContent = label;
+      b.onclick = fn;
+      hud.append(b);
+    }
+    add("Sheet", () => {
+      if (spec.open && !token?.instance) spec.open(ws, actor, render);
+      else library?.inspect(actor, token);
+    });
+    if (token) add("Locate", () => locate(token));
+    if (!ws.preview) add("Roll", () => diceTray(undefined, actor));
+    if (!ws.referee && ws.remote?.choose && !ws.preview)
+      add("Switch", ws.remote.choose);
+  }
+  window.addEventListener("property-update", actorHud);
   function render() {
+    actorHud();
     library?.sync();
     const b = board.data;
     actions.replaceChildren();
@@ -788,6 +836,8 @@ export function mountBoard(
   return () => {
     toolsByScene.set(key, { tool: table.tool, selected: table.selected });
     window.removeEventListener("art-change", render);
+    hud.remove();
+    window.removeEventListener("property-update", actorHud);
     disposed = true;
     if (game.canvas)
       cameras.set(key, { center: { ...table.center }, zoom: table.zoom });

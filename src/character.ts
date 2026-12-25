@@ -14,6 +14,7 @@ import {
 } from "./sections";
 import { adjustItem } from "./entities";
 import { url } from "./view";
+import { recordRoll } from "./chat";
 import { roll } from "./dice";
 import { browse, builder, library } from "./fiveUI";
 import "./character.css";
@@ -46,7 +47,12 @@ export function characterSheet(
   w: Workspace,
   p: Page,
   refresh: () => void,
-  sharedRoll?: (expr: string, mode: number) => void,
+  sharedRoll?: (
+    expr: string,
+    mode: number,
+    caption?: string,
+    actor?: string,
+  ) => void,
 ) {
   sharedRoll ??= w.remote?.roll;
   const d = node(document.body, "dialog", "", "folio");
@@ -84,12 +90,22 @@ export function characterSheet(
   }
   function test(label: string, mod: number) {
     if (sharedRoll) {
-      sharedRoll("d20" + signed(mod), mode);
+      sharedRoll("d20" + signed(mod), mode, label, p.id);
       return;
     }
     const a = roll("d20").total,
       b = mode ? roll("d20").total : a;
     const die = mode > 0 ? Math.max(a, b) : Math.min(a, b);
+    recordRoll(
+      {
+        label:
+          "d20" + signed(mod) + (mode > 0 ? " ADV" : mode < 0 ? " DIS" : ""),
+        values: mode ? [a, b] : [a],
+        total: die + mod,
+      },
+      label,
+      p.title,
+    );
     result.textContent =
       label +
       "   ·   " +
@@ -194,12 +210,14 @@ export function characterSheet(
         for (const dice of damage.match(/\d+d\d+(?: *[+-] *\d+)?/g) ?? [])
           btn(entry, "Roll " + dice, () => {
             if (sharedRoll) {
-              sharedRoll(dice, 0);
+              sharedRoll(dice, 0, title, p.id);
               return;
             }
             try {
-              result.textContent =
-                title + " · " + dice + " = " + roll(dice).total;
+              const r = roll(dice),
+                total = r.total;
+              recordRoll(r, title, p.title);
+              result.textContent = title + " · " + dice + " = " + total;
             } catch {
               result.textContent = "Unsupported dice expression";
             }

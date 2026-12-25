@@ -209,9 +209,38 @@ test(
     await a.next((x) => x.ack === 3);
     a.send(edit);
     assert.match((await a.next((x) => x.error)).error, /changed/);
-    a.send({ op: "roll", expr: "d20+3", mode: 1 });
+    a.send({
+      op: "chat",
+      text: "secret whisper",
+      audience: "whisper",
+      recipient: b.first.me.id,
+      seq: 121,
+    });
+    const sent = await a.next((x) => x.ack === 121);
+    assert.equal(sent.state.feed.at(-1).text, "secret whisper");
+    const received = await b.next(
+      (x) => x.state?.revision === sent.state.revision,
+    );
+    assert.equal(received.state.feed.at(-1).text, "secret whisper");
+    const filtered = await owner.next(
+      (x) => x.state?.revision === sent.state.revision,
+    );
+    assert(!JSON.stringify(filtered).includes("secret whisper"));
+    a.send({
+      op: "roll",
+      expr: "d20+3",
+      mode: 1,
+      actor: pc.id,
+      caption: "Stealth",
+    });
     const result = await b.next((x) => x.state?.rolls.length);
     assert.equal(result.state.rolls[0].values.length, 2);
+    assert.equal(result.state.feed.at(-1).who, pc.title);
+    assert.equal(result.state.feed.at(-1).caption, "Stealth");
+    assert.equal(
+      result.state.feed.at(-1).roll.total,
+      result.state.rolls[0].total,
+    );
     const image = "asset:11111111-2222-3333-4444-555555555555";
     const rich = {
       type: "doc",
@@ -467,12 +496,10 @@ test("Character ownership grants board access without scene notes or hidden toke
   const { pc, board, snapshot, scene } = campaign();
   const w = prepare(snapshot);
   w.acl.push({ page: pc.id, user: player.id, right: "owner" });
-  new Map(w.documents)
-    .get(scene.id)
-    .content.push({
-      type: "paragraph",
-      content: [{ type: "text", text: "The secret door" }],
-    });
+  new Map(w.documents).get(scene.id).content.push({
+    type: "paragraph",
+    content: [{ type: "text", text: "The secret door" }],
+  });
   const hidden = board.tokens[1];
   hidden.hidden = true;
   const view = project(w, player);
@@ -563,14 +590,12 @@ test("Player batch is rooted under an owned PC even for out-of-order children", 
   const fresh = temp.create("five.pc", "New hero", null);
   patch(w, player, {
     onboarding: true,
-    pages: temp.list
-      .reverse()
-      .map((page) => ({
-        key: page.id,
-        page,
-        doc: temp.docs.get(page.id),
-        base: null,
-      })),
+    pages: temp.list.reverse().map((page) => ({
+      key: page.id,
+      page,
+      doc: temp.docs.get(page.id),
+      base: null,
+    })),
   });
   assert.equal(w.pages.find((p) => p.id === fresh.id).parentId, pc.parentId);
 });
@@ -653,4 +678,38 @@ test("Package references stay outside campaign snapshots and equipment keeps its
   );
   w.layout.disabled = { "": ["five.revised"] };
   assert.equal(entry(w, id), undefined);
+});
+test("chat identity, privacy and blind dice survive world serialization", () => {
+  const { snapshot, pc, secret } = campaign();
+  const w = prepare(snapshot);
+  const users = [
+    gm,
+    player,
+    spectator,
+    { id: "friend", role: "player", name: "Friend" },
+  ];
+  const act = (u, m) => apply(w, u, m, users);
+  const feed = (u) => project(JSON.parse(JSON.stringify(w)), u).feed;
+  w.acl.push({ page: pc.id, user: player.id, right: "owner" });
+  const chat = { op: "chat", actor: pc.id, text: "Look out!" };
+  act(player, chat);
+  assert.equal(feed(spectator)[0].who, pc.title);
+  assert.throws(() => act(player, { ...chat, actor: secret.id }));
+  assert.throws(() => act(spectator, chat));
+  assert.throws(() => act(player, { ...chat, text: " " }));
+  assert.throws(() =>
+    act(player, { ...chat, audience: "whisper", recipient: "missing" }),
+  );
+  act(player, { ...chat, audience: "whisper", recipient: "friend" });
+  assert.equal(feed(gm).length, 1);
+  assert.equal(feed(users[3]).length, 2);
+  act(player, { op: "roll", expr: "d20+5", mode: 1, audience: "blind" });
+  assert.equal(feed(player).length, 2);
+  assert.equal(feed(gm).at(-1).roll.values.length, 2);
+  assert.deepEqual(project(w, player).rolls, []);
+  act(player, { ...chat, audience: "gm" });
+  act(player, { ...chat, audience: "self" });
+  assert.equal(feed(player).length, 4);
+  assert.equal(feed(gm).length, 3);
+  assert.equal(feed(spectator).length, 1);
 });
