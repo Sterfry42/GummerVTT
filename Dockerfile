@@ -9,7 +9,8 @@ WORKDIR /app
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 COPY server ./server
-COPY src/dice.ts src/model.ts ./src/
+COPY src/dice.ts src/model.ts src/events.ts src/sections.ts ./src/
+COPY src/packages/*.ts ./src/packages/
 COPY package.json THIRD-PARTY.txt ./
 RUN mkdir /data && chown node:node /data
 USER node

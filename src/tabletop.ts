@@ -1,3 +1,4 @@
+import { tracker } from "./tracker";
 import { diceTray } from "./tray";
 import { artwork, readSheet } from "./sections";
 import { entities, entityDrag } from "./entityUI";
@@ -336,7 +337,9 @@ export function mountBoard(
       add("Switch", ws.remote.choose);
   }
   window.addEventListener("property-update", actorHud);
+  const turns = inline ? undefined : tracker(shell, ws, table, locate, notify);
   function render() {
+    turns?.draw();
     actorHud();
     library?.sync();
     const b = board.data;
@@ -661,14 +664,15 @@ export function mountBoard(
   shell.addEventListener(
     "pointerdown",
     (e) => {
-      if (!(e.target as Element).closest(".entityDrawer,.sheet"))
+      if (!(e.target as Element).closest(".entityDrawer,.sheet,.turnTracker"))
         shell.focus({ preventScroll: true });
     },
     true,
   );
   shell.onkeydown = (e) => {
     e.stopPropagation();
-    if ((e.target as Element).closest(".entityDrawer,.sheet")) return;
+    if ((e.target as Element).closest(".entityDrawer,.sheet,.turnTracker"))
+      return;
     if (dialog.open || e.altKey || (e.repeat && !e.key.startsWith("Arrow")))
       return;
     const key = e.key.toLowerCase(),
@@ -838,6 +842,7 @@ export function mountBoard(
     window.removeEventListener("art-change", render);
     hud.remove();
     window.removeEventListener("property-update", actorHud);
+    turns?.dispose();
     disposed = true;
     if (game.canvas)
       cameras.set(key, { center: { ...table.center }, zoom: table.zoom });

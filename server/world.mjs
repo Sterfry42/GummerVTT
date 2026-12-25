@@ -1,3 +1,11 @@
+import "../src/packages/revised.ts";
+import { readSheet } from "../src/sections.ts";
+import {
+  transition,
+  initiative,
+  reconcile,
+  announcement,
+} from "../src/events.ts";
 import { isType } from "../src/packages/policy.ts";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual as equal } from "node:util";
@@ -154,6 +162,14 @@ function canMove(world, u, id, t) {
   const p = world.pages.find((p) => p.id === t.target?.objectId);
   return !!p && ["owner", "control"].includes(access(world, u, p));
 }
+export function reconcileEvents(w) {
+  w.events = (w.events ?? []).filter((event) => {
+    const b = w.boards.find(([id]) => id === event.board)?.[1];
+    if (!b) return false;
+    reconcile(event, b.tokens);
+    return event.participants.length;
+  });
+}
 export function project(w, u) {
   const gm = u.role === "gm";
   const pages = w.pages.filter((p) => access(w, u, p) !== "none");
@@ -234,14 +250,34 @@ export function project(w, u) {
         },
     disabled: w.disabled,
     revision: w.revision,
-    feed: (w.feed ?? []).filter(
-      (e) =>
-        e.audience === "public" ||
-        (e.audience === "gm" && gm) ||
-        (e.audience === "blind" && gm) ||
-        (e.audience !== "blind" && e.sender === u.id) ||
-        (e.audience === "whisper" && e.recipient === u.id),
-    ),
+    events: (w.events ?? []).flatMap((event) => {
+      const board = boards.find(([id]) => id === event.board)?.[1];
+      if (!board) return [];
+      if (gm) return [event];
+      const ids = new Set(board.tokens.map((t) => t.id));
+      const participants = event.participants
+        .filter((p) => ids.has(p.id))
+        .map(({ id, score }) => ({ id, score }));
+      return participants.length
+        ? [
+            {
+              ...event,
+              participants,
+              current: ids.has(event.current) ? event.current : undefined,
+            },
+          ]
+        : [];
+    }),
+    feed: (w.feed ?? [])
+      .filter((e) => !e.board || boards.some(([id]) => id === e.board))
+      .filter(
+        (e) =>
+          e.audience === "public" ||
+          (e.audience === "gm" && gm) ||
+          (e.audience === "blind" && gm) ||
+          (e.audience !== "blind" && e.sender === u.id) ||
+          (e.audience === "whisper" && e.recipient === u.id),
+      ),
     rolls: w.rolls,
     boards,
     documents,
@@ -307,7 +343,42 @@ export function apply(w, u, m, users) {
     p = w.pages.find((x) => x.id === m.page);
   const board = w.boards.find(([id]) => id === m.board)?.[1];
   const token = board?.tokens.find((t) => t.id === m.token);
-  if (m.op === "create") {
+  if (m.op === "event") {
+    check(board && seesBoard(w, u, board) && m.command);
+    const before = w.events?.find((e) => e.board === board.id);
+    const after = transition(
+      before,
+      board.id,
+      board.tokens,
+      m.command,
+      gm,
+      (t) => canMove(w, u, board.id, t),
+      (t) => {
+        const p = w.pages.find((p) => p.id === t.target?.objectId);
+        return w.disabled?.includes("five.revised")
+          ? 0
+          : initiative(
+              t,
+              p ? readSheet({ docs: new Map(w.documents) }, p) : undefined,
+            );
+      },
+    );
+    w.events = (w.events ?? []).filter((e) => e !== before);
+    if (after) w.events.push(after);
+    const text = announcement(before, after);
+    if (text) {
+      (w.feed ??= []).push({
+        id: randomUUID(),
+        at: Date.now(),
+        kind: "event",
+        board: board.id,
+        who: "Combat",
+        text,
+        audience: "public",
+      });
+      if (w.feed.length > 500) w.feed.shift();
+    }
+  } else if (m.op === "create") {
     check(
       u.role !== "spectator" &&
         typeof m.title === "string" &&
@@ -390,6 +461,7 @@ export function apply(w, u, m, users) {
     check(gm && token);
     board.versionCounter = (board.versionCounter ?? 0) + 1;
     board.tokens.splice(board.tokens.indexOf(token), 1);
+    reconcileEvents(w);
     w.controls = w.controls.filter(
       (a) => a.board !== board.id || a.token !== m.token,
     );

@@ -10,7 +10,14 @@ import { choices, party, placeParty } from "./party.mjs";
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { prepare, project, apply, check, seesBoard } from "./world.mjs";
+import {
+  prepare,
+  project,
+  apply,
+  reconcileEvents,
+  check,
+  seesBoard,
+} from "./world.mjs";
 const digest = (s) => createHash("sha256").update(s).digest("hex");
 export async function server({
   dir = process.env.DATA_DIR || "data",
@@ -231,6 +238,7 @@ export async function server({
         const next = structuredClone(r.w);
         if (m.op === "patch") {
           patch(next, u, m);
+          reconcileEvents(next);
           if (u.role !== "gm") {
             const allowed = new Set(client.known);
             for (const [key] of m.assets ?? []) {

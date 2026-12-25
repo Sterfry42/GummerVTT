@@ -93,6 +93,7 @@ export interface WorkspaceWriter {
   save(batch: Write[]): void;
   gm: boolean;
   busy: boolean;
+  event?(board: string, command: import("./events.ts").Command): void;
   choose?(): void;
   roll(expr: string, mode: number, caption?: string, actor?: string): void;
   control(board: string, token: string): void;
@@ -103,6 +104,7 @@ export class Workspace {
   constructor(remote?: WorkspaceWriter) {
     this.remote = remote;
   }
+  events: import("./events.ts").Combat[] = [];
   activePC?: string;
   preview = false;
   personalParent(id?: string | null) {

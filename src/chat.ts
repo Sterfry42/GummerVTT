@@ -9,7 +9,7 @@ export type Entry = {
   at: number;
   who: string;
   actor?: string;
-  kind: "chat" | "roll";
+  kind: "chat" | "roll" | "event";
   text?: string;
   emote?: boolean;
   caption?: string;
@@ -52,6 +52,10 @@ function append(entry: Partial<Entry>) {
     console.warn("Chat storage full");
   }
   refresh();
+}
+export function recordEvent(text: string) {
+  if (!session && text)
+    append({ kind: "event", who: "Combat", audience: "public", text });
 }
 export function recordRoll(
   result: ReturnType<typeof roll>,

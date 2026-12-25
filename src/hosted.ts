@@ -15,6 +15,7 @@ type Member = { name: string; id: string; role: string };
 type Shared = Page & { right: string };
 import { syncChat, rollContext, type Entry } from "./chat";
 type State = {
+  events: import("./events").Combat[];
   feed: Entry[];
   contacts: { id: string; name: string }[];
   available?: { id: string; title: string }[];
@@ -631,6 +632,7 @@ export function joinHosted(
       get busy() {
         return hasWork();
       },
+      event: (board, command) => send({ op: "event", board, command }),
       control,
       choose,
       roll,
@@ -671,6 +673,9 @@ export function joinHosted(
     document.body.dataset.role = me.role;
   }
   function receive(next: State, ack?: number) {
+    const eventsChanged =
+      JSON.stringify(w.events) !== JSON.stringify(next.events);
+    w.events = next.events ?? [];
     w.activePC = next.active;
     const own = !!ack && ack === flight;
     if (own) {
@@ -761,6 +766,7 @@ export function joinHosted(
       w.boards.set(id, structuredClone(b));
       if (!full && ((!own && changed) || pagesChanged)) syncBoard(id);
     }
+    if (eventsChanged) window.dispatchEvent(new Event("combat-update"));
     const prevRoll = state?.feed?.at(-1);
     const changedPC = next.active && state?.active !== next.active;
     const scene = next.pages.find(

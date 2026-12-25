@@ -713,3 +713,72 @@ test("chat identity, privacy and blind dice survive world serialization", () => 
   assert.equal(feed(gm).length, 3);
   assert.equal(feed(spectator).length, 1);
 });
+test("Combat is scene-scoped, filters hidden actors and enforces turn ownership", () => {
+  const { w: workspace, board, pc, scene } = campaign();
+  const sheet = readSheet(workspace, pc);
+  sheet.properties["standard.dex"] = 18;
+  writeSheet(workspace, pc, sheet);
+  const snapshot = workspace.campaignSnapshot(pc.parentId);
+  const w = prepare(snapshot);
+  const [a, b, c] = board.tokens;
+  b.hidden = true;
+  w.acl.push(
+    { page: pc.id, user: player.id, right: "owner" },
+    { page: scene.id, user: spectator.id, right: "view" },
+  );
+  const send = (user, action, extra = {}) => {
+    const old = w.events?.[0];
+    apply(
+      w,
+      user,
+      {
+        op: "event",
+        board: board.id,
+        command: {
+          action,
+          eventId: old?.id,
+          revision: old?.revision,
+          ...extra,
+        },
+      },
+      [],
+    );
+  };
+  const ids = [a.id, b.id];
+  assert.throws(() => send(player, "start", { ids }));
+  send(gm, "start", { ids });
+  assert.equal(project(w, player).events[0].participants.length, 1);
+  assert.equal(project(w, { role: "player", id: "other" }).events.length, 0);
+  assert.throws(() => send(spectator, "roll", { token: a.id }));
+  send(player, "roll", { token: a.id });
+  assert.equal(
+    w.events[0].participants.find((row) => row.id === a.id).bonus,
+    4,
+  );
+  assert.throws(() => send(player, "roll", { token: a.id }));
+  send(gm, "set", { token: a.id, score: 30 });
+  send(gm, "fill");
+  send(gm, "begin");
+  assert.equal(w.events[0].current, a.id);
+  const stale = w.events[0].revision;
+  send(player, "next", { token: a.id });
+  assert(!JSON.stringify(project(w, player).events).includes(b.id));
+  assert.throws(() => send(player, "next", { token: a.id }));
+  assert.throws(() => send(gm, "next", { revision: stale }));
+  send(gm, "next");
+  assert.equal(w.events[0].round, 2);
+  send(gm, "previous");
+  assert.equal(w.events[0].round, 1);
+  send(gm, "pause");
+  assert.throws(() => send(gm, "next"));
+  send(gm, "resume");
+  send(gm, "add", { token: c.id });
+  send(gm, "up", { token: c.id });
+  assert.equal(w.events[0].current, b.id);
+  send(gm, "remove", { token: c.id });
+  apply(w, gm, { op: "remove", board: board.id, token: b.id }, []);
+  assert.equal(w.events[0].current, a.id);
+  send(gm, "end");
+  assert.equal(w.events.length, 0);
+  assert.equal(project(w, player).feed.at(-1).text, "Combat ended");
+});

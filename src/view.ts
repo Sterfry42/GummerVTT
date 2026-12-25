@@ -14,6 +14,7 @@ export type Tool = "select" | "hand" | "measure";
 export class Table extends Phaser.Scene {
   board!: Board;
   resolveArt = (t: Token) => t.art;
+  activeTurn = "";
   selected = "";
   tool: Tool = "select";
   center = { x: 0, y: 0 };
@@ -306,6 +307,13 @@ export class Table extends Phaser.Scene {
       c.strokeStyle = t.color;
       c.lineWidth = 3 / z;
       c.stroke();
+      if (t.id === this.activeTurn) {
+        c.beginPath();
+        c.arc(0, 0, r + 11 / z, 0, Math.PI * 2);
+        c.lineWidth = 4 / z;
+        c.strokeStyle = "#ffc95e";
+        c.stroke();
+      }
       if (t.id === this.selected) {
         c.beginPath();
         c.arc(0, 0, r + 6 / z, 0, Math.PI * 2);
