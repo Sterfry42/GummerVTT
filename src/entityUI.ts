@@ -173,6 +173,14 @@ export function entities(
     },
   ]);
   const show = panels.controls.get("entities")!;
+  const chatTab = document.getElementById("chatTab")!;
+  const chat = btn(panels.menu, "Chat", () => {
+    panels.menu.hidePopover();
+    chatTab.click();
+  });
+  panels.menu.addEventListener("beforetoggle", () => {
+    chat.ariaPressed = chatTab.ariaPressed;
+  });
   const labels = btn(panels.menu, "Always show labels", () => {
     table.alwaysLabels = !table.alwaysLabels;
     localStorage.setItem(
