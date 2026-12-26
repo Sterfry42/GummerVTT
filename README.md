@@ -2,6 +2,8 @@
 
 A server-first tabletop with a shared Notebook and Tabletop, campaign roles and one-time invitations. See [hosting and upgrades](HOSTING.md) before starting an existing server.
 
+See [Gummer design tenets](TENETS.md) for how pages, databases, packages and tokens work together across Notebook and Tabletop.
+
 ## Player identity and dice
 
 Open **Roll dice → Player & dice** or **Appearance → Player & dice**. Choose a display name, avatar, player accent and dice color. Use **Roll preview** to try the dice privately. Hosted preferences follow your account across campaigns on the same server. Offline preferences stay in your browser. Character portraits and token art stay with the campaign.
