@@ -162,6 +162,29 @@ function canMove(world, u, id, t) {
   const p = world.pages.find((p) => p.id === t.target?.objectId);
   return !!p && ["owner", "control"].includes(access(world, u, p));
 }
+// Resolve movement against current authority without touching world state.
+export function movementPreview(world, user, m) {
+  const board = world.boards.find(([id]) => id === m.board)?.[1];
+  const token = board?.tokens.find((t) => t.id === m.token);
+  if (
+    !board ||
+    !token ||
+    !seesBoard(world, user, board) ||
+    !canMove(world, user, board.id, token) ||
+    ![m.x, m.y].every((n) => Number.isFinite(n) && Math.abs(n) <= 1e7)
+  )
+    return;
+  return { board: board.id, token: token.id, x: m.x, y: m.y };
+}
+export function canObserveMove(world, user, m) {
+  const board = world.boards.find(([id]) => id === m.board)?.[1];
+  const token = board?.tokens.find((t) => t.id === m.token);
+  return (
+    !!token &&
+    (user.role === "gm" || !token.hidden) &&
+    seesBoard(world, user, board)
+  );
+}
 export function reconcileEvents(w) {
   w.events = (w.events ?? []).filter((event) => {
     const b = w.boards.find(([id]) => id === event.board)?.[1];

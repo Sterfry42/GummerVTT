@@ -1,3 +1,11 @@
+import {
+  actionButton,
+  contextMenu,
+  resolve,
+  shortcut,
+  dismiss,
+  type Action,
+} from "./commands";
 import { tracker } from "./tracker";
 import { diceTray } from "./tray";
 import { artwork, readSheet } from "./sections";
@@ -130,7 +138,8 @@ export function mountBoard(
 ) {
   const id = page.boardId!;
   const board = new Board(structuredClone(ws.boards.get(id)!));
-  const key = id + (inline ? ":inline" : ":full");
+  const historyKey = (ws.scope ?? "") + ":" + id;
+  const key = historyKey + (inline ? ":inline" : ":full");
   const table = new Table();
   table.board = board;
   table.canMove = (t) =>
@@ -143,6 +152,25 @@ export function mountBoard(
       : t.art;
   }
   table.resolveArt = resolveArt;
+  table.owns = (t) =>
+    !ws.referee &&
+    (
+      ws.pages.get(t.target?.objectId ?? "") as
+        (Page & { right?: string }) | undefined
+    )?.right === "owner";
+  table.preview = (token, point) => ws.remote?.previewMove?.(id, token, point);
+  const receive = (event: Event) => {
+    const g = (event as CustomEvent).detail;
+    table.receive(g.source, g.board === id ? g.token : undefined, {
+      x: g.x,
+      y: g.y,
+    });
+  };
+  window.addEventListener("movement-preview", receive);
+  const cancel = () => table.cancel();
+  window.addEventListener("blur", cancel);
+  document.addEventListener("visibilitychange", cancel);
+
   const shell = document.createElement("div");
   shell.className = "tabletop" + (inline ? " inline" : "");
   shell.tabIndex = 0;
@@ -187,8 +215,9 @@ export function mountBoard(
     shell.querySelector<HTMLElement>("#" + id) ?? document.getElementById(id)!;
   const click = (id: string, fn: () => void) => ($(id).onclick = fn);
   const input = (id: string) => $(id) as HTMLInputElement;
-  if (!histories.has(id)) histories.set(id, { undo: [], redo: [] });
-  const { undo, redo } = histories.get(id)!;
+  if (!histories.has(historyKey))
+    histories.set(historyKey, { undo: [], redo: [] });
+  const { undo, redo } = histories.get(historyKey)!;
   let last = structuredClone(board.data);
   let disposed = false;
   if (!ws.referee)
@@ -208,9 +237,12 @@ export function mountBoard(
   function sync() {
     if (disposed || !ws.boards.has(id)) return;
     undo.length = redo.length = 0;
-    library?.sync(true);
-    table.cancel();
+    dismiss();
+    table.resetPreviews();
     board.data = structuredClone(ws.boards.get(id)!);
+    library?.sync(true);
+    for (const key of table.targets)
+      if (!board.find(key)) table.targets.delete(key);
     last = structuredClone(board.data);
     render();
   }
@@ -318,14 +350,12 @@ export function mountBoard(
   hud.id = "actorHud";
   if (!inline) host.after(hud);
   function actorHud() {
-    if (inline) return;
+    if (inline || ws.referee) return;
     hud.replaceChildren();
-    const token = ws.referee
-      ? board.find(table.selected)
-      : board.data.tokens.find((t) => t.target?.objectId === ws.activePC);
-    const actor = ws.pages.get(
-      (ws.referee ? token?.target?.objectId : ws.activePC) ?? "",
+    const token = board.data.tokens.find(
+      (t) => t.target?.objectId === ws.activePC,
     );
+    const actor = ws.pages.get(ws.activePC ?? "");
     if (!actor || !ws.editable(actor)) return;
     const spec = sheetFor(ws, actor.typeId);
     if (!spec?.health) return;
@@ -359,8 +389,220 @@ export function mountBoard(
     if (!ws.referee && ws.remote?.choose && !ws.preview)
       add("Switch", ws.remote.choose);
   }
-  window.addEventListener("property-update", actorHud);
-  const turns = inline ? undefined : tracker(shell, ws, table, locate, notify);
+  window.addEventListener("property-update", render);
+  const turns = inline
+    ? undefined
+    : tracker(library!.panels, ws, table, locate, notify, render);
+  function tokenActions(t: Token) {
+    const linked = ws.pages.get(t.target?.objectId ?? "");
+    const spec = linked && sheetFor(ws, linked.typeId);
+    const gm = () => ws.referee;
+    const targeted = table.targets.has(t.id);
+    return resolve(ws, { kind: "token", token: t, page: linked }, [
+      {
+        label: spec ? "Sheet" : "Edit",
+        visible: () => !!spec || gm(),
+        primary: true,
+        shortcut: "Enter",
+        run: () => inspect(t),
+      },
+      {
+        label: targeted ? "Untarget" : "Target",
+        primary: true,
+        shortcut: "R",
+        run: () => {
+          if (targeted) table.targets.delete(t.id);
+          else table.targets.add(t.id);
+          render();
+        },
+      },
+      {
+        label: "Inspect",
+        visible: () => !!library,
+        primary: true,
+        run: () => library?.panels.controls.get("inspector")!(true),
+      },
+      ...(turns?.actions(t) ?? []),
+      { label: "Locate", run: () => locate(t) },
+      {
+        label: "Roll dice",
+        visible: () => ws.referee && !!spec,
+        run: () => diceTray(undefined, linked),
+      },
+      {
+        label: "Character sheet",
+        visible: () =>
+          !!spec?.open && !t.instance && !!linked && ws.editable(linked),
+        run: () => spec?.open?.(ws, linked!, render),
+      },
+      {
+        label: "Open notes",
+        visible: () => !!linked,
+        run: () => open(linked!, "document"),
+      },
+      {
+        label: "Flip",
+        visible: () => table.canMove(t),
+        shortcut: "F",
+        run: () => flip(t),
+      },
+      {
+        label: t.hidden ? "Reveal" : "Hide",
+        visible: gm,
+        run: () => {
+          t.hidden = !t.hidden;
+          commit();
+        },
+      },
+      {
+        label: "Assign control",
+        visible: () => gm() && !!ws.remote,
+        run: () => ws.remote!.control(id, t.id),
+      },
+      {
+        label: "Placement settings",
+        visible: () => gm() && !!spec,
+        run: () => editor(t),
+      },
+      {
+        label: t.instance
+          ? "Promote"
+          : linked
+            ? "Convert note"
+            : "Create character",
+        visible: () =>
+          gm() &&
+          !!library &&
+          !!(t.instance || !linked || linked.typeId === "core.page"),
+        run: () => library!.convert(t),
+      },
+      {
+        label: "Assign entity",
+        visible: () => gm() && !!library && !linked,
+        run: () => library!.assign(t),
+      },
+      {
+        label: "Duplicate",
+        visible: gm,
+        shortcut: "Mod+D",
+        run: () => duplicate(t),
+      },
+      {
+        label: "Delete",
+        visible: gm,
+        shortcut: "Delete",
+        run: () => remove(t),
+      },
+    ]);
+  }
+  function resource(t: Token) {
+    const linked = ws.pages.get(t.target?.objectId ?? "");
+    if (
+      !library ||
+      !linked ||
+      !ws.editable(linked) ||
+      (t.instance && !ws.referee)
+    )
+      return;
+    const pair = sheetFor(ws, linked.typeId)?.health;
+    if (!pair) return;
+    const data = t.instance ?? readSheet(ws, linked);
+    const hp = data.properties[pair[0]];
+    if (typeof hp !== "number") return;
+    const row = document.createElement("div");
+    row.className = "entityLine vitals";
+    actionButton(row, {
+      label: "−",
+      run: () => library.quick(t, -1),
+    }).ariaLabel = "Lose health";
+    const field = document.createElement("input");
+    field.ariaLabel = "Health for " + t.name;
+    field.value = String(hp);
+    field.title = "Enter health or an adjustment such as +5 or -3";
+    field.onfocus = () => field.select();
+    field.onkeydown = (e) => {
+      if (e.key === "Enter") field.blur();
+      if (e.key === "Escape") {
+        field.value = String(hp);
+        field.blur();
+        shell.focus();
+      }
+    };
+    field.onchange = () => {
+      const text = field.value.trim();
+      if (!/^[+-]?\d+$/.test(text) || !Number.isSafeInteger(Number(text))) {
+        field.value = String(hp);
+        notify("Enter a number, +5 or -3");
+        return;
+      }
+      if (!disposed && board.find(t.id) === t) {
+        library.quick(t, Number(text), !/^[+-]/.test(text));
+        if (document.activeElement === document.body)
+          shell.focus({ preventScroll: true });
+      }
+    };
+    row.append(field, "HP");
+    actionButton(row, {
+      label: "+",
+      run: () => library.quick(t, 1),
+    }).ariaLabel = "Gain health";
+    return row;
+  }
+  function boardActions(point = table.center) {
+    return resolve(ws, { kind: "board", page }, [
+      {
+        label: "New marker",
+        visible: () => ws.referee && !inline,
+        run: () => editor(undefined, "", point),
+      },
+      {
+        label: "Scene settings",
+        visible: () => ws.referee,
+        run: () => $("sceneSettings").click(),
+      },
+      { label: "Recenter board", shortcut: "Shift+F", run: () => table.fit() },
+      {
+        label: "Entity Browser",
+        visible: () => !!library,
+        shortcut: "T",
+        run: () => library?.show(true),
+      },
+      { label: "Measure", shortcut: "M", run: () => select("measure") },
+      { label: "Pan", shortcut: "H", run: () => select("hand") },
+      { label: "Select", shortcut: "V", run: () => select("select") },
+      {
+        label: "Toggle snapping",
+        visible: () => ws.referee,
+        shortcut: "S",
+        run: () => $("snap").click(),
+      },
+      {
+        label: "Clear targets",
+        visible: () => !!table.targets.size,
+        run: () => {
+          table.targets.clear();
+          render();
+        },
+      },
+      {
+        label: "Scene notes",
+        visible: () => !page.boardOnly,
+        run: () => open(page, "document"),
+      },
+    ]);
+  }
+  table.onContext = (e, p, t) => {
+    table.selected = t?.id ?? "";
+    render();
+    contextMenu(e, t ? tokenActions(t) : boardActions(p));
+  };
+  shell.addEventListener("get-commands", (e) => {
+    const t = board.find(table.selected);
+    (e as CustomEvent<Action[]>).detail.push(
+      ...boardActions(),
+      ...(t ? tokenActions(t) : []),
+    );
+  });
   function render() {
     turns?.draw();
     actorHud();
@@ -368,73 +610,35 @@ export function mountBoard(
     const b = board.data;
     actions.replaceChildren();
     const selected = board.find(table.selected);
+    const available = selected ? tokenActions(selected) : [];
     if (selected && table.tool === "select") {
-      function action(label: string, fn: () => void) {
-        const el = document.createElement("button");
-        el.textContent = label;
-        el.onclick = fn;
-        actions.append(el);
-      }
       const name = document.createElement("b");
       name.textContent = selected.name;
       actions.append(name);
-      const linked = ws.pages.get(selected.target?.objectId ?? "");
-      const spec = linked && sheetFor(ws, linked.typeId);
-      if (ws.referee)
-        action(selected.hidden ? "Reveal" : "Hide", () => {
-          selected.hidden = !selected.hidden;
-          commit();
+      for (const a of available.filter((a) => a.primary)) {
+        const button = actionButton(actions, a);
+        if (a.shortcut === "R")
+          button.ariaPressed = String(table.targets.has(selected.id));
+      }
+      const hp = resource(selected);
+      if (hp) actions.append(hp);
+      const more = actionButton(actions, { label: "⋯", run: () => {} });
+      more.ariaLabel = "More token actions";
+      more.onclick = (e) => contextMenu(e, available);
+      actionButton(actions, {
+        label: "×",
+        run: () => {
+          table.selected = "";
           render();
-        });
-      if (ws.remote && ws.referee)
-        action("Control", () => ws.remote!.control(id, selected.id));
-      if (!ws.referee) {
-        if (linked && ws.editable(linked) && spec)
-          action("Sheet", () => inspect(selected));
-      } else if (library && spec) {
-        action("Sheet", () => inspect(selected));
-        if (
-          spec.health &&
-          Number.isFinite(
-            (selected.instance ?? readSheet(ws, linked!)).properties[
-              spec.health[0]
-            ],
-          )
-        ) {
-          const key = spec.health[0];
-          const hp = (selected.instance ?? readSheet(ws, linked!)).properties[
-            key
-          ];
-          action("−", () => library.quick(selected, -1));
-          actions.lastElementChild!.setAttribute("aria-label", "Lose health");
-          const stat = document.createElement("span");
-          stat.textContent = String(hp ?? "–") + " HP";
-          actions.append(stat);
-          action("+", () => library.quick(selected, 1));
-          actions.lastElementChild!.setAttribute("aria-label", "Gain health");
-        }
-        if (selected.instance)
-          action("Promote", () => library.convert(selected));
-      } else if (library && (!linked || linked.typeId === "core.page"))
-        action(linked ? "Convert note" : "Create character", () =>
-          library.convert(selected),
-        );
-      if (ws.referee && library && !linked)
-        action("Assign", () => library.assign(selected));
-      if (ws.referee)
-        action(linked ? "Placement" : "Edit", () => editor(selected));
-      if (table.canMove(selected)) action("Flip", () => flip(selected));
-      if (ws.referee) action("Duplicate", () => duplicate(selected));
-      const page = ws.pages.get(selected.target?.objectId ?? "");
-      if (page) action("Notes", () => open(page, "document"));
-      action("×", () => {
-        table.selected = "";
-        render();
-        shell.focus();
-      });
-      actions.lastElementChild!.setAttribute("aria-label", "Deselect token");
+          shell.focus();
+        },
+      }).ariaLabel = "Deselect token";
     }
-    library?.selection(selected, actions);
+    library?.selection(
+      selected,
+      available,
+      selected ? resource(selected) : undefined,
+    );
     $("name").textContent = page.title;
 
     input("undo").disabled = !undo.length;
@@ -443,6 +647,10 @@ export function mountBoard(
     $("snap").classList.toggle("active", b.grid.snap);
     $("snap").setAttribute("aria-pressed", String(b.grid.snap));
     $("items").replaceChildren();
+    if (!b.tokens.length)
+      $("items").textContent = ws.referee
+        ? "Add a marker or drag a character here from the Entity Browser."
+        : "No visible tokens on this scene.";
     for (const t of b.tokens) {
       const row = document.createElement("div");
       row.className = "token" + (t.id === table.selected ? " selected" : "");
@@ -461,6 +669,11 @@ export function mountBoard(
       focus.setAttribute("aria-label", "Locate token " + t.name);
       focus.setAttribute("aria-pressed", String(t.id === table.selected));
       focus.onclick = () => locate(t);
+      row.oncontextmenu = (e) => {
+        table.selected = t.id;
+        render();
+        contextMenu(e, tokenActions(t));
+      };
       $("items").append(row);
     }
     icons(shell);
@@ -645,7 +858,7 @@ export function mountBoard(
     commit();
     notify(board.data.grid.snap ? "Snap enabled" : "Free movement");
   });
-  const aside = shell.querySelector("aside")!;
+  const aside = $("items").closest("aside")!;
 
   function compact() {
     if (inline) {
@@ -668,12 +881,13 @@ export function mountBoard(
   click("help", () =>
     modal(
       "Controls",
-      "<label>Cycle tokens<b>[ / ]</b></label><label>Move token<b>Drag or arrows</b></label><label>Edit / deselect<b>Enter / Esc</b></label><label>Pan without selection<b>Arrows</b></label><label>Zoom<b>+ / −</b></label><label>Open sheet<b>Double-click or Enter</b></label><label>Edit token<b>Selection or Scene Contents</b></label><label>Pan<b>Drag empty space</b></label><label>Zoom<b>Scroll or pinch</b></label><label>Select / Pan / Measure<b>V / H / M</b></label><label>Entity Browser<b>T</b></label><label>Duplicate<b>Ctrl / ⌘ D</b></label><label>Delete selected<b>Delete</b></label><label>Toggle snap<b>S</b></label><label>Ignore snap<b>Alt + drag</b></label><label>Flip token<b>F</b></label><label>Recenter<b>Shift + F</b></label><label>Board files<b>Scene menu & settings</b></label>",
+      "<label>Cycle tokens<b>[ / ]</b></label><label>Move token<b>Drag or arrows</b></label><label>Edit / deselect<b>Enter / Esc</b></label><label>Pan without selection<b>Arrows</b></label><label>Zoom<b>+ / −</b></label><label>Open sheet<b>Double-click or Enter</b></label><label>Edit token<b>Selection or Scene Contents</b></label><label>Pan<b>Drag empty space</b></label><label>Zoom<b>Scroll or pinch</b></label><label>Select / Pan / Measure<b>V / H / M</b></label><label>Entity Browser<b>T</b></label><label>Duplicate<b>Ctrl / ⌘ D</b></label><label>Delete selected<b>Delete</b></label><label>Toggle snap<b>S</b></label><label>Ignore snap<b>Alt + drag</b></label><label>Flip token<b>F</b></label><label>Target / untarget<b>R</b></label><label>Context menu<b>Shift + F10</b></label><label>Back / forward<b>Alt + ← / →</b></label><label>Cancel movement<b>Esc</b></label><label>Rings<b>White selected · Pink target · Gold turn · Mint owned</b></label><label>Recenter<b>Shift + F</b></label><label>Board files<b>Scene menu & settings</b></label>",
     ),
   );
   const tools = shell.querySelectorAll<HTMLButtonElement>("[data-tool]");
   function select(tool: Tool) {
     if (table.tool !== tool) {
+      table.cancel();
       table.tool = tool;
       render();
     }
@@ -689,27 +903,43 @@ export function mountBoard(
   shell.addEventListener(
     "pointerdown",
     (e) => {
-      if (!(e.target as Element).closest(".entityDrawer,.sheet,.turnTracker"))
+      if ((e.target as Element).closest("canvas"))
         shell.focus({ preventScroll: true });
     },
     true,
   );
+  shell.oncontextmenu = (e) => {
+    if (e.target === shell) {
+      const t = board.find(table.selected);
+      contextMenu(e, t ? tokenActions(t) : boardActions());
+    }
+  };
   shell.onkeydown = (e) => {
-    e.stopPropagation();
-    if ((e.target as Element).closest(".entityDrawer,.sheet,.turnTracker"))
+    if (
+      e.defaultPrevented ||
+      (e.target as Element).closest(
+        ".entityDrawer,.sheet,.turnTracker,input,select,textarea,[contenteditable=true]",
+      )
+    )
       return;
+    e.stopPropagation();
     if (dialog.open || e.altKey || (e.repeat && !e.key.startsWith("Arrow")))
       return;
     const key = e.key.toLowerCase(),
       t = board.find(table.selected);
+    if (e.target === shell) {
+      if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
+        e.preventDefault();
+        shell.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true }));
+        return;
+      }
+      if (shortcut(e, [...boardActions(), ...(t ? tokenActions(t) : [])]))
+        return;
+    }
     if (e.ctrlKey || e.metaKey) {
       if (ws.referee && key === "z") {
         e.preventDefault();
         $(e.shiftKey ? "redo" : "undo").click();
-      }
-      if (ws.referee && key === "d" && t) {
-        e.preventDefault();
-        duplicate(t);
       }
       return;
     }
@@ -727,11 +957,6 @@ export function mountBoard(
             (start + (key === "]" ? 1 : -1) + tokens.length) % tokens.length
           ],
         );
-        return;
-      }
-      if (key === "enter" && t) {
-        e.preventDefault();
-        inspect(t);
         return;
       }
       if (["+", "=", "-"].includes(key)) {
@@ -775,20 +1000,27 @@ export function mountBoard(
       select("select");
       render();
     }
-    if (ws.referee && key === "delete" && t) remove(t);
-    if (key === "v") select("select");
-    if (key === "h") select("hand");
-    if (key === "m") select("measure");
-    if (ws.referee && key === "s") $("snap").click();
-    if (key === "f") {
-      if (e.shiftKey) table.fit();
-      else if (t) flip(t);
-    }
-    if (key === "t") library?.show(true);
   };
   const area = $("surface");
-  area.ondragover = (e) => e.preventDefault();
+  shell.addEventListener("focusin", (e) => {
+    if ((e.target as Element).closest(".entityDrawer,input,textarea,select"))
+      table.cancel();
+  });
+  area.ondragover = (e) => {
+    if (
+      !ws.referee ||
+      !e.dataTransfer?.types.some(
+        (t) => t === "Files" || (!inline && t === entityDrag),
+      )
+    )
+      return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "copy";
+    area.classList.add("receiving");
+  };
+  area.ondragleave = () => area.classList.remove("receiving");
   area.ondrop = async (e) => {
+    area.classList.remove("receiving");
     e.preventDefault();
     if (!ws.referee) return;
     const f = e.dataTransfer?.files[0];
@@ -803,6 +1035,10 @@ export function mountBoard(
       window.dispatchEvent(new Event("page-tree"));
     }
     if (library && entity) {
+      if (!sheetFor(ws, entity.typeId)?.placeable) {
+        notify("Choose a character or another placeable entity.");
+        return;
+      }
       library.add(entity, point);
       return;
     }
@@ -836,7 +1072,11 @@ export function mountBoard(
     type: Phaser.CANVAS,
     parent: area,
     scene: table,
-    scale: { mode: Phaser.Scale.RESIZE },
+    scale: {
+      mode: Phaser.Scale.NONE,
+      width: Math.max(1, area.clientWidth),
+      height: Math.max(1, area.clientHeight),
+    },
     audio: { noAudio: true },
     input: { mouse: false, touch: false, keyboard: false },
     banner: false,
@@ -844,12 +1084,20 @@ export function mountBoard(
   render();
 
   const observer = new ResizeObserver(() => {
-    if (!disposed) library?.fit();
-    if (!disposed && area.clientWidth && game.isBooted)
+    if (disposed || !game.isBooted || !area.clientWidth || !area.clientHeight)
+      return;
+    if (
+      game.scale.width !== area.clientWidth ||
+      game.scale.height !== area.clientHeight
+    ) {
+      table.cancel();
       game.scale.resize(area.clientWidth, area.clientHeight);
+      table.invalidate();
+    }
   });
   observer.observe(area);
   table.ready = () => {
+    const initial = { ...table.center, zoom: table.zoom };
     const old = cameras.get(key);
     if (old) {
       table.center = { ...old.center };
@@ -861,7 +1109,13 @@ export function mountBoard(
         .asset(board.data.background)
         ?.decode()
         .then(() => {
-          if (!disposed) table.fit();
+          if (
+            !disposed &&
+            table.zoom === initial.zoom &&
+            table.center.x === initial.x &&
+            table.center.y === initial.y
+          )
+            table.fit();
         })
         .catch(() => {});
   };
@@ -869,17 +1123,27 @@ export function mountBoard(
   requestAnimationFrame(() => {
     if (!disposed) {
       icons(shell);
-      if (!inline) shell.focus({ preventScroll: true });
+      if (
+        !inline &&
+        !dialog.open &&
+        (document.activeElement === document.body ||
+          document.activeElement?.id === "playMode")
+      )
+        shell.focus({ preventScroll: true });
     }
   });
   return () => {
     toolsByScene.set(key, { tool: table.tool, selected: table.selected });
     window.removeEventListener("art-change", render);
     hud.remove();
-    window.removeEventListener("property-update", actorHud);
+    window.removeEventListener("property-update", render);
     turns?.dispose();
+    table.cancel();
+    window.removeEventListener("movement-preview", receive);
+    window.removeEventListener("blur", cancel);
+    document.removeEventListener("visibilitychange", cancel);
     disposed = true;
-    if (game.canvas)
+    if (game.canvas && table.scene?.isActive())
       cameras.set(key, { center: { ...table.center }, zoom: table.zoom });
     listeners.get(id)?.delete(sync);
     window.removeEventListener("resize", compact);

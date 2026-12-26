@@ -1,0 +1,75 @@
+import { definition, type Page } from "./packages/registry";
+import type { Workspace } from "./storage";
+import { words } from "./sections";
+import { reference } from "./commands";
+export const pageDrag = "application/x-gummer-page";
+export function pageSummary(w: Workspace, p: Page) {
+  return (
+    w.docs
+      .get(p.id)
+      ?.content?.map(words)
+      .filter(Boolean)
+      .join(" · ")
+      .slice(0, 240) || "No notes yet."
+  );
+}
+let preview: HTMLElement | undefined;
+let timer = 0;
+export function hidePreview() {
+  clearTimeout(timer);
+  preview?.remove();
+  preview = undefined;
+}
+export function pageSource(el: HTMLElement, w: Workspace, p: Page) {
+  el.draggable = true;
+  el.ondragstart = (e) => {
+    hidePreview();
+    if (!e.dataTransfer) return;
+    e.dataTransfer.setData(pageDrag, p.id);
+    e.dataTransfer.setData("text/plain", reference(p));
+    e.dataTransfer.effectAllowed = "copy";
+  };
+  const display = () => {
+    hidePreview();
+    timer = window.setTimeout(() => {
+      if (
+        !el.isConnected ||
+        !w.list.includes(p) ||
+        document.querySelector(":popover-open,dialog[open]")
+      )
+        return;
+      const card = document.createElement("div");
+      preview = card;
+      card.className = "pagePreview";
+      card.role = "tooltip";
+      const kind = document.createElement("small"),
+        title = document.createElement("strong");
+      kind.textContent = definition(p).label;
+      title.textContent = p.title;
+      card.append(kind, title, pageSummary(w, p));
+      document.body.append(card);
+      const r = el.getBoundingClientRect();
+      card.style.left =
+        Math.max(6, Math.min(r.right + 6, innerWidth - card.offsetWidth - 8)) +
+        "px";
+      card.style.top =
+        Math.max(
+          6,
+          Math.min(r.bottom + 4, innerHeight - card.offsetHeight - 8),
+        ) + "px";
+    }, 480);
+  };
+  el.addEventListener("pointerenter", display);
+  el.addEventListener("focus", display);
+  for (const event of ["pointerleave", "blur", "pointerdown", "contextmenu"])
+    el.addEventListener(event, hidePreview);
+}
+export function parseReference(w: Workspace, text: string) {
+  const m = text.trim().match(/^gummer:\/\/page\/([^#\s]+)(?:#([^\s]+))?$/);
+  if (!m) return;
+  try {
+    const objectId = decodeURIComponent(m[1]);
+    if (w.list.some((p) => p.id === objectId))
+      return { objectId, blockId: m[2] ? decodeURIComponent(m[2]) : null };
+  } catch {}
+}

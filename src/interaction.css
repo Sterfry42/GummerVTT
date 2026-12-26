@@ -1,0 +1,310 @@
+#desk {
+  position: relative;
+}
+#desk .boardRow {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  flex-wrap: nowrap;
+  position: relative;
+}
+#desk .boardRow > .playfield,
+#desk .boardRow > #content {
+  flex: 1;
+  order: 0;
+  min-width: 0;
+  min-height: 0;
+}
+#desk .boardDock {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  max-width: 39cqw;
+  max-height: 100%;
+  min-width: 0;
+  overflow: hidden;
+  border-inline: 1px solid var(--line);
+  gap: 0;
+  background: var(--side);
+}
+#desk .boardDock.bottom {
+  max-height: 44%;
+  max-width: 100%;
+  width: 100%;
+  border-top: 1px solid var(--line);
+}
+#desk .boardDock.folded:not(.bottom) {
+  width: 38px !important;
+}
+#desk .boardDock.bottom.folded {
+  height: 40px !important;
+}
+.dockTabs {
+  display: flex;
+  gap: 3px;
+  padding: 4px;
+  overflow: auto;
+  flex: none;
+  scrollbar-width: thin;
+}
+.dockTabs:empty {
+  display: none;
+}
+.folded:not(.bottom) > .dockTabs {
+  writing-mode: vertical-rl;
+}
+#desk .dockTabs button {
+  font-size: 12px;
+  white-space: nowrap;
+  flex: none;
+  padding: 6px;
+  color: var(--dim);
+  height: auto;
+  border-radius: 6px;
+}
+#desk .dockTabs button[aria-pressed="true"],
+#desk .dockTabs button:hover {
+  color: var(--mint);
+  background: var(--tint);
+}
+#desk .entityDrawer.panel {
+  display: flex;
+  position: relative;
+  flex: 1 1 auto;
+  inset: auto;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  width: 100%;
+  max-height: none;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  gap: 8px;
+  padding: 10px;
+  overflow: hidden;
+  color: var(--ink);
+  background: var(--side);
+  font-size: 13px;
+}
+#desk .entityDrawer.panel[data-dock="float"] {
+  position: absolute;
+  flex: none;
+  border: 1px solid var(--line);
+  box-shadow: 0 10px 32px #0005;
+  border-radius: 12px;
+  z-index: 12;
+}
+#desk .entityDrawer.panel.folded > :not(.panelHead) {
+  display: none;
+}
+#desk .panelHead {
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--line);
+  flex: none;
+  user-select: none;
+  gap: 3px;
+}
+#desk .panelHead b {
+  font-size: 12px;
+  white-space: nowrap;
+}
+#desk .panelHead button,
+#desk .panelHead select {
+  color: inherit;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  flex: none;
+  padding: 3px 6px;
+  font-size: 12px;
+  border-radius: 6px;
+  height: 28px;
+  width: auto;
+}
+#desk .panelHead button:hover,
+#desk .panelHead button[aria-pressed="true"] {
+  color: var(--mint);
+  background: var(--tint);
+}
+#desk [data-dock="float"] > .panelHead b {
+  cursor: move;
+  touch-action: none;
+}
+#desk .entityDrawer > .sheet {
+  position: static;
+  width: 100%;
+  max-height: 100%;
+  min-height: 0;
+  border: none;
+  box-shadow: none;
+  flex: 1;
+}
+.entityDrawer > .browse,
+.entityDrawer > .inspector,
+.entityDrawer > .turnTracker {
+  overflow: auto;
+  min-height: 0;
+}
+.dockGrip {
+  position: absolute;
+  touch-action: none;
+  z-index: 10;
+  inset: 0 auto 0 0;
+  width: 6px;
+  cursor: ew-resize;
+}
+[data-dock="left"] > .dockGrip {
+  left: auto;
+  right: 0;
+}
+[data-dock="bottom"] > .dockGrip {
+  width: auto;
+  inset: 0 0 auto;
+  height: 6px;
+  cursor: ns-resize;
+}
+[data-dock="float"] > .dockGrip {
+  inset: auto 0 0 auto;
+  width: 14px;
+  height: 14px;
+  cursor: nwse-resize;
+  background: linear-gradient(135deg, transparent 48%, var(--line) 50%);
+}
+.dockGrip:is(:hover, :focus-visible) {
+  background: var(--mint);
+}
+#desk .turnTracker {
+  position: static;
+  transform: none;
+  width: 100%;
+  max-height: 100%;
+  padding: 0;
+  border: 0;
+  align-content: start;
+}
+#desk .turnTracker > div {
+  flex-wrap: wrap;
+}
+#desk .turnTracker b {
+  cursor: default;
+}
+#desk .turnTracker .turnRows {
+  max-height: none;
+}
+.panelMenu.actionsMenu {
+  min-width: 200px;
+  max-width: min(340px, 96vw);
+  z-index: 50;
+}
+.actionsMenu kbd {
+  margin-left: auto;
+  padding-left: 15px;
+  color: var(--dim);
+  font-size: 11px;
+}
+.actionsMenu button:disabled {
+  opacity: 0.5;
+}
+#surface canvas {
+  width: 100% !important;
+  height: 100% !important;
+}
+#surface.receiving,
+.prose.receiving {
+  outline: 3px solid var(--mint);
+  outline-offset: -4px;
+}
+.selectionBar input {
+  width: 68px;
+  text-align: center;
+  padding: 3px;
+  height: 30px;
+}
+#desk .selectionBar button[aria-pressed="true"] {
+  color: var(--mint);
+  background: var(--tint);
+}
+#bar .libraryToggle {
+  font-size: 13px;
+  flex: none;
+  width: auto;
+}
+@container (max-width:840px) {
+  #desk .boardRow .boardDock:not(.folded) {
+    position: absolute;
+    z-index: 8;
+    bottom: 0;
+    width: min(100%, 385px) !important;
+    max-width: 100%;
+    height: 48%;
+    border-top: 1px solid var(--line);
+    box-shadow: 0 -3px 16px #0003;
+  }
+  #desk .boardDock.right {
+    right: 0;
+  }
+  #desk .boardDock.left {
+    left: 0;
+  }
+  #desk .boardRow .boardDock:not(.folded):focus-within {
+    z-index: 9;
+  }
+}
+
+.pagePreview {
+  position: fixed;
+  z-index: 45;
+  max-width: min(300px, 94vw);
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.55;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: 0 6px 24px #0004;
+  padding: 14px;
+  pointer-events: none;
+  overflow-wrap: anywhere;
+}
+.pagePreview strong,
+.pagePreview small {
+  display: block;
+  margin-bottom: 5px;
+}
+.pagePreview small {
+  color: var(--mint);
+}
+#desk .inspector button {
+  display: inline-flex;
+  background: var(--paper);
+  border-radius: 6px;
+  color: var(--ink);
+}
+#desk .inspector button:hover {
+  background: var(--tint);
+  color: var(--mint);
+}
+
+#desk .pageDock {
+  flex: 1;
+  min-height: 0;
+  border: 0;
+  padding: 0;
+}
+#desk .pageDock .pinBody {
+  resize: none;
+  max-height: none;
+  white-space: pre-wrap;
+}
+
+#desk .boardRow .playfield {
+  overflow: hidden;
+}
+.boardDock .browse {
+  flex: 1;
+}
+.boardDock,
+.dockTabs {
+  scrollbar-width: thin;
+}

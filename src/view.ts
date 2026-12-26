@@ -17,6 +17,31 @@ export class Table extends Phaser.Scene {
   private hovered = "";
   resolveArt = (t: Token) => t.art;
   activeTurn = "";
+  targets = new Set<string>();
+  owns = (_t: Token) => false;
+  onContext = (_e: MouseEvent, _p: Point, _t?: Token) => {};
+  preview = (_token?: string, _point?: Point) => {};
+  private ghost?: Token;
+  private shared = new Map<
+    string,
+    { token: string; point: Point; expires: number }
+  >();
+  private sent = 0;
+  receive(source: string, token?: string, point?: Point) {
+    if (token && point && this.board.find(token))
+      this.shared.set(source, {
+        token,
+        point,
+        expires: performance.now() + 2000,
+      });
+    else this.shared.delete(source);
+    this.invalidate();
+  }
+  resetPreviews() {
+    this.shared.clear();
+    this.cancel();
+  }
+
   selected = "";
   tool: Tool = "select";
   center = { x: 0, y: 0 };
@@ -51,10 +76,16 @@ export class Table extends Phaser.Scene {
     this.scale.on("resize", () => {
       this.surface.setSize(this.scale.width, this.scale.height);
       image.setSizeToFrame();
+      this.cameras.main.setSize(this.scale.width, this.scale.height);
       this.invalidate();
     });
     const canvas = this.game.canvas;
-    canvas.oncontextmenu = (e) => e.preventDefault();
+    canvas.oncontextmenu = (e) => {
+      if (e.shiftKey) return;
+      this.cancel();
+      const p = this.toWorld(pos(e));
+      this.onContext(e, p, this.hit(p));
+    };
     const pos = (e: MouseEvent) => {
       const rect = canvas.getBoundingClientRect();
       return { x: e.clientX - rect.left, y: e.clientY - rect.top };
@@ -64,13 +95,13 @@ export class Table extends Phaser.Scene {
       this.scaleAt(this.zoom * Math.exp(-e.deltaY * 0.0014), pos(e));
     };
     canvas.onpointerdown = (e) => {
-      if (e.button > 2) return;
+      if (e.button > 1) return;
       canvas.setPointerCapture(e.pointerId);
       const start = pos(e),
         world = this.toWorld(start);
       this.touch.set(e.pointerId, start);
       if (this.touch.size > 1) {
-        this.cancel();
+        this.cancel(true);
         return;
       }
       const select = this.tool === "select" && !e.button;
@@ -119,13 +150,16 @@ export class Table extends Phaser.Scene {
         this.hovered = hover;
         this.invalidate();
       }
+      const hit = this.hit(this.toWorld(p));
       canvas.style.cursor =
         this.tool === "hand"
           ? "grab"
           : this.tool === "measure"
             ? "crosshair"
-            : this.hit(this.toWorld(p))
-              ? "move"
+            : hit
+              ? this.canMove(hit)
+                ? "move"
+                : "pointer"
               : "default";
       if (!d || d.id !== e.pointerId) return;
       const dx = p.x - d.start.x,
@@ -133,13 +167,15 @@ export class Table extends Phaser.Scene {
       if (!d.moved && Math.hypot(dx, dy) < 3) return;
       d.moved = true;
       if (d.measure) this.measurement = [d.world, this.toWorld(p)];
-      else if (d.token)
+      else if (d.token) {
+        this.ghost ??= { ...d.token };
         this.board.place(
-          d.token,
+          this.ghost,
           { x: d.origin.x + dx / this.zoom, y: d.origin.y + dy / this.zoom },
           e.altKey,
         );
-      else
+        this.sendGhost();
+      } else
         this.center = {
           x: d.origin.x - dx / this.zoom,
           y: d.origin.y - dy / this.zoom,
@@ -149,14 +185,22 @@ export class Table extends Phaser.Scene {
     canvas.onpointerup = (e) => {
       this.touch.delete(e.pointerId);
       const d = this.drag;
-      this.drag = undefined;
-      this.measurement = undefined;
-      if (d?.moved && d.token) this.onChange();
-      this.invalidate();
-    };
-    canvas.onpointercancel = (e) => {
-      this.touch.delete(e.pointerId);
+      if (!d || d.id !== e.pointerId) return;
+      const ghost = this.ghost;
       this.cancel();
+      if (
+        d.token &&
+        ghost &&
+        this.canMove(d.token) &&
+        (ghost.x !== d.token.x || ghost.y !== d.token.y)
+      ) {
+        d.token.x = ghost.x;
+        d.token.y = ghost.y;
+        this.onChange();
+      }
+    };
+    canvas.onlostpointercapture = canvas.onpointercancel = (e) => {
+      if (this.touch.has(e.pointerId)) this.cancel();
     };
     canvas.ondblclick = (e) => {
       const t = this.hit(this.toWorld(pos(e)));
@@ -165,12 +209,18 @@ export class Table extends Phaser.Scene {
     this.fit();
     this.ready();
   }
-  cancel() {
-    const d = this.drag;
-    if (d?.token) {
-      d.token.x = d.origin.x;
-      d.token.y = d.origin.y;
+  private sendGhost() {
+    const now = performance.now();
+    if (this.ghost && (!this.sent || now - this.sent >= 80)) {
+      this.sent = now;
+      this.preview(this.ghost.id, { x: this.ghost.x, y: this.ghost.y });
     }
+  }
+  cancel(pinch = false) {
+    if (this.ghost) this.preview();
+    this.sent = 0;
+    this.ghost = undefined;
+    if (!pinch) this.touch.clear();
     this.drag = undefined;
     this.measurement = undefined;
     this.invalidate();
@@ -231,6 +281,10 @@ export class Table extends Phaser.Scene {
     return this.artCache.get(key);
   }
   update() {
+    const now = performance.now();
+    for (const [source, g] of this.shared)
+      if (g.expires < now) this.receive(source);
+    if (this.ghost && now - this.sent > 600) this.sendGhost();
     if (!this.dirty) return;
     this.dirty = false;
     const { tokens, background, grid: g } = this.board.data;
@@ -294,11 +348,18 @@ export class Table extends Phaser.Scene {
         c.restore();
       } else c.stroke();
     }
-    for (const t of tokens) {
+    const ghosts: Token[] = this.ghost ? [this.ghost] : [];
+    for (const g of this.shared.values()) {
+      const t = this.board.find(g.token);
+      if (t) ghosts.push({ ...t, ...g.point });
+    }
+    for (const t of [...tokens, ...ghosts]) {
       const r = g.step * t.size * 0.455,
         im = this.asset(this.resolveArt(t));
       c.save();
-      if (t.hidden) c.globalAlpha = 0.42;
+      const ghost = ghosts.includes(t);
+      if (ghost) c.globalAlpha = 0.62;
+      else if (t.hidden) c.globalAlpha = 0.42;
       c.translate(t.x, t.y);
       c.beginPath();
       c.arc(0, 0, r, 0, Math.PI * 2);
@@ -338,14 +399,38 @@ export class Table extends Phaser.Scene {
       c.strokeStyle = t.color;
       c.lineWidth = 3 / z;
       c.stroke();
-      if (t.id === this.activeTurn) {
+      if (!ghost && this.targets.has(t.id)) {
+        c.save();
+        c.beginPath();
+        c.setLineDash([6 / z, 5 / z]);
+        c.arc(0, 0, r + 16 / z, 0, 2 * Math.PI);
+        c.strokeStyle = "#ff788f";
+        c.lineWidth = 3 / z;
+        c.stroke();
+        c.restore();
+      }
+      if (!ghost && this.owns(t)) {
+        c.beginPath();
+        c.arc(0, 0, r - 5 / z, 0.3 * Math.PI, 0.7 * Math.PI);
+        c.strokeStyle = "#75ffd4";
+        c.lineWidth = 4 / z;
+        c.stroke();
+      }
+      if (!ghost && t.id === this.hovered) {
+        c.beginPath();
+        c.arc(0, 0, r + 3 / z, 0, 2 * Math.PI);
+        c.strokeStyle = "#a4deff";
+        c.lineWidth = 2 / z;
+        c.stroke();
+      }
+      if (!ghost && t.id === this.activeTurn) {
         c.beginPath();
         c.arc(0, 0, r + 11 / z, 0, Math.PI * 2);
         c.lineWidth = 4 / z;
         c.strokeStyle = "#ffc95e";
         c.stroke();
       }
-      if (t.id === this.selected) {
+      if (!ghost && t.id === this.selected) {
         c.beginPath();
         c.arc(0, 0, r + 6 / z, 0, Math.PI * 2);
         c.lineWidth = 2 / z;
@@ -353,7 +438,10 @@ export class Table extends Phaser.Scene {
         c.stroke();
       }
       c.restore();
-      if (this.alwaysLabels || t.id === this.hovered || t.id === this.selected)
+      if (
+        !ghost &&
+        (this.alwaysLabels || t.id === this.hovered || t.id === this.selected)
+      )
         this.label(
           c,
           t.hidden
@@ -365,8 +453,9 @@ export class Table extends Phaser.Scene {
           t.y + r + 14 / z,
         );
     }
-    if (this.measurement) {
-      const [a, b] = this.measurement;
+    const lines = ghosts.map((t) => [this.board.find(t.id)!, t] as Point[]);
+    if (this.measurement) lines.push(this.measurement);
+    for (const [a, b] of lines) {
       c.beginPath();
       c.moveTo(a.x, a.y);
       c.lineTo(b.x, b.y);

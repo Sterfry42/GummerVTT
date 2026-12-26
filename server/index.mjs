@@ -16,7 +16,8 @@ import {
   apply,
   reconcileEvents,
   check,
-  seesBoard,
+  movementPreview,
+  canObserveMove,
 } from "./world.mjs";
 const digest = (s) => createHash("sha256").update(s).digest("hex");
 export async function server({
@@ -183,7 +184,16 @@ export async function server({
       alive = false;
       if (ws.readyState === 1) ws.ping();
     }, 25000);
+    const source = randomUUID();
+    const viewers = new Set();
+    let lastPreview = 0;
+    function clearPreview() {
+      for (const c of viewers)
+        if (r.clients.has(c.ws)) send(c.ws, { ghost: { source } });
+      viewers.clear();
+    }
     ws.on("close", () => {
+      clearPreview();
       clearInterval(pulse);
       clearTimeout(timeout);
       clearInterval(timer);
@@ -220,6 +230,29 @@ export async function server({
         const { u } = client;
         check(r.clients.has(ws) && !client.preview);
         if (auth.user(req)?.id !== u.account) return ws.close(4003);
+        if (m.op === "previewMove") {
+          if (m.cancel === true) {
+            clearPreview();
+            return;
+          }
+          const now = Date.now();
+          if (now - lastPreview < 40) return;
+          lastPreview = now;
+          const point = movementPreview(r.w, u, m);
+          if (!point) {
+            clearPreview();
+            return;
+          }
+          for (const c of r.clients.values()) {
+            if (c === client) continue;
+            if (canObserveMove(r.w, c.preview ?? c.u, point)) {
+              viewers.add(c);
+              send(c.ws, { ghost: { source, ...point } });
+            } else if (viewers.delete(c)) send(c.ws, { ghost: { source } });
+          }
+          return;
+        }
+        if (m.op === "move" || m.op === "patch") clearPreview();
         if (["invite", "cancel", "revoke"].includes(m.op)) {
           check(u.role === "gm");
           if (m.op === "invite")
@@ -281,14 +314,9 @@ export async function server({
         );
         r.w = next;
         if (m.op === "move") {
-          const { board, token, x, y } = m,
-            data = next.boards.find(([id]) => id === board)[1];
+          const { board, token, x, y } = m;
           for (const c of r.clients.values())
-            if (
-              seesBoard(next, c.preview ?? c.u, data) &&
-              ((c.preview ?? c.u).role === "gm" ||
-                !data.tokens.find((t) => t.id === token).hidden)
-            )
+            if (canObserveMove(next, c.preview ?? c.u, m))
               send(c.ws, {
                 move: { board, token, x, y, flipped: m.flipped },
                 ack: c === client ? m.seq : undefined,

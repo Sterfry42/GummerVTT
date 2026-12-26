@@ -1,3 +1,12 @@
+import { pageSource, pageDrag } from "./references";
+import {
+  contextMenu,
+  copyText,
+  reference,
+  resolve,
+  actionButton,
+  type Action,
+} from "./commands";
 import { boardPanels } from "./panels";
 import { lookup, entry } from "./library";
 import { isType } from "./packages/policy";
@@ -76,28 +85,7 @@ function ask(
   if (kind) name.before(kind);
   name.select();
 }
-function movable(win: HTMLElement, grip: HTMLElement, area: HTMLElement) {
-  grip.onpointerdown = (e) => {
-    if ((e.target as Element).closest("button")) return;
-    grip.setPointerCapture(e.pointerId);
-    const x = win.offsetLeft - e.clientX,
-      y = win.offsetTop - e.clientY;
-    grip.onpointermove = (m) => {
-      win.style.left =
-        Math.max(
-          0,
-          Math.min(area.clientWidth - win.offsetWidth, x + m.clientX),
-        ) + "px";
-      win.style.top =
-        Math.max(
-          0,
-          Math.min(area.clientHeight - win.offsetHeight, y + m.clientY),
-        ) + "px";
-    };
-    grip.onlostpointercapture = () => (grip.onpointermove = null);
-  };
-}
-export const entityDrag = "application/x-gummer-page";
+export const entityDrag = pageDrag;
 const recent: string[] = [];
 let rememberedFilter = "";
 export function entities(
@@ -173,14 +161,6 @@ export function entities(
     },
   ]);
   const show = panels.controls.get("entities")!;
-  const chatTab = document.getElementById("chatTab")!;
-  const chat = btn(panels.menu, "Chat", () => {
-    panels.menu.hidePopover();
-    chatTab.click();
-  });
-  panels.menu.addEventListener("beforetoggle", () => {
-    chat.ariaPressed = chatTab.ariaPressed;
-  });
   const labels = btn(panels.menu, "Always show labels", () => {
     table.alwaysLabels = !table.alwaysLabels;
     localStorage.setItem(
@@ -198,7 +178,11 @@ export function entities(
     search.value = filter.value = "";
     show(true);
   });
-  function selection(t: Token | undefined, actions: HTMLElement) {
+  function selection(
+    t: Token | undefined,
+    actions: Action[],
+    resource?: HTMLElement,
+  ) {
     inspector.replaceChildren();
     if (!t) {
       el(inspector, "p", "Select a token to inspect it.");
@@ -222,12 +206,9 @@ export function entities(
       "p",
       "X " + Math.round(t.x) + "   Y " + Math.round(t.y) + " · Size " + t.size,
     );
-    const hp = actions.querySelector("span");
-    if (hp) el(inspector, "p", hp.textContent!);
-    for (const action of actions.querySelectorAll("button")) {
-      const b = btn(inspector, action.textContent!, () => action.click());
-      b.ariaLabel = action.ariaLabel || b.textContent;
-    }
+    if (resource) inspector.append(resource);
+    for (const action of actions)
+      if (action.label !== "Inspect") actionButton(inspector, action);
   }
   function touch(p: Page) {
     const i = recent.indexOf(p.id);
@@ -261,7 +242,7 @@ export function entities(
   }
   if (options.length) btn(tools, "+ New", create, "accent");
   search.oninput = filter.onchange = () => list();
-  if (w.layout.panels?.entities?.pinned) list();
+  list();
   function add(p: Page, point: Point = table.center, n = 1) {
     if (!sheetFor(w, p.typeId)?.placeable) return;
     const step = board.data.grid.step * (p.tokenStyle?.size ?? 1);
@@ -278,8 +259,7 @@ export function entities(
     list();
     if (area.clientWidth < 680) {
       show(false);
-      for (const { node } of windows.values()) node.remove();
-      windows.clear();
+      for (const key of windows.keys()) close(key);
     }
   }
   function list() {
@@ -324,7 +304,13 @@ export function entities(
       if (found.length) el(records, "small", "Campaign");
     }
     if (!found.length && !hits.length)
-      el(records, "p", "No matches. Try another filter or create an entity.");
+      el(
+        records,
+        "p",
+        options.length
+          ? "No matches. Try another filter or create an entity."
+          : "No matching entities. Try a different filter.",
+      );
     for (const p of found) {
       const spec = sheetFor(w, p.typeId)!;
       const row = el(records, "div", "", "entityLine entry");
@@ -344,20 +330,31 @@ export function entities(
               (view.properties[spec.health[1]] ?? "–")
             : ""),
       );
-      b.draggable = w.referee;
-      b.ondragstart = (e) => {
-        e.dataTransfer!.setData(entityDrag, p.id);
-        e.dataTransfer!.effectAllowed = "copy";
-      };
+      pageSource(b, w, p);
       if (w.referee && spec.placeable)
         btn(row, "+", () => add(p)).title = "Place at map center";
+      row.oncontextmenu = (e) =>
+        contextMenu(
+          e,
+          resolve(w, { kind: "entity", page: p }, [
+            { label: "Open sheet", run: () => inspect(p) },
+            { label: "Open in Notebook", run: () => open(p, "document") },
+            { label: "Copy reference", run: () => copyText(reference(p)) },
+            {
+              label: "Place at center",
+              visible: () => w.referee && !!spec.placeable,
+              run: () => add(p),
+            },
+            {
+              label: "More actions…",
+              visible: () => w.referee,
+              run: () => menu(p),
+            },
+          ]),
+        );
       if (!w.referee) continue;
       const more = btn(row, "⋯", () => menu(p));
       more.ariaLabel = "Actions for " + p.title;
-      row.oncontextmenu = (e) => {
-        e.preventDefault();
-        menu(p);
-      };
     }
   }
   function menu(p: Page) {
@@ -395,25 +392,15 @@ export function entities(
     }
   }
   function close(key: string) {
-    windows.get(key)?.node.remove();
+    panels.remove("sheet:" + key);
     windows.delete(key);
-  }
-  function fit() {
-    for (const { node } of windows.values()) {
-      node.style.left =
-        Math.max(
-          0,
-          Math.min(node.offsetLeft, area.clientWidth - node.offsetWidth),
-        ) + "px";
-      node.style.top =
-        Math.max(
-          0,
-          Math.min(node.offsetTop, area.clientHeight - node.offsetHeight),
-        ) + "px";
-    }
   }
   function sync(remote = false) {
     for (const [key, win] of windows) {
+      panels.rename(
+        "sheet:" + key,
+        win.token ? "Encounter · " + win.token.name : win.page.title,
+      );
       if (remote && !win.token) win.draw();
       if (
         win.token &&
@@ -459,20 +446,29 @@ export function entities(
       select,
     );
   }
-  function quick(t: Token, by: number) {
+  function quick(t: Token, by: number, absolute = false) {
     const p = w.pages.get(t.target?.objectId ?? "");
-    if (!p) return;
+    if (
+      !p ||
+      !w.editable(p) ||
+      (t.instance && !w.referee) ||
+      !Number.isFinite(by)
+    )
+      return;
     const pair = sheetFor(w, p.typeId)?.health;
     if (!pair) return;
     const data = sheetData(w, p, t);
     const [key, max] = pair;
-    data.properties[key] = Math.max(
-      0,
-      Math.min(
-        Number(data.properties[max] ?? Infinity),
-        Number(data.properties[key] ?? 0) + by,
-      ),
-    );
+    const adjust = sheetFor(w, p.typeId)?.adjustHealth;
+    if (adjust && !absolute) adjust(data, by);
+    else
+      data.properties[key] = Math.max(
+        0,
+        Math.min(
+          Number(data.properties[max] ?? Infinity),
+          absolute ? by : Number(data.properties[key] ?? 0) + by,
+        ),
+      );
     if (t.instance) commit();
     else {
       writeSheet(w, p, data);
@@ -480,7 +476,7 @@ export function entities(
     }
     windows.get(t.instance?.id ?? p.id)?.draw();
   }
-  function inspect(p: Page, t?: Token) {
+  function inspect(p: Page, t?: Token, restoring = false) {
     if (!w.editable(p)) {
       open(p, "document");
       return;
@@ -490,44 +486,33 @@ export function entities(
     if (!t?.instance) t = undefined;
     const key = t?.instance?.id ?? p.id;
     touch(p);
-    if (area.clientWidth < 680) show(false);
+    if (!restoring && area.clientWidth < 680) show(false);
     const previous = windows.get(key);
     if (previous) {
-      for (const other of windows.values()) other.node.style.zIndex = "6";
-      previous.node.style.zIndex = "7";
+      panels.controls.get("sheet:" + key)?.(true);
       previous.draw();
       previous.node.focus();
       return;
     }
-    const win = el(area, "section", "", "sheet panel");
-    for (const other of windows.values()) other.node.style.zIndex = "6";
-    win.style.zIndex = "7";
-    window.dispatchEvent(new CustomEvent("workspace-panel", { detail: win }));
+    const win = document.createElement("div");
+    win.className = "sheet";
     win.tabIndex = -1;
-    win.ariaLabel = p.title;
     const offset = (windows.size % 5) * 24;
-    win.style.left =
-      Math.max(
-        4,
-        Math.min(area.clientWidth - win.offsetWidth - 6, 80 + offset),
-      ) + "px";
-    win.style.top = Math.min(12 + offset, area.clientHeight / 4) + "px";
-    win.style.maxHeight = "calc(100% - " + (20 + offset) + "px)";
-    const grip = el(win, "div", "", "entityLine gripSheet");
-    el(grip, "b", t ? "Encounter · " + p.title : definition(p).label);
-    if (!t)
-      btn(grip, "Pin", () =>
-        window.dispatchEvent(new CustomEvent("pin-entity", { detail: p.id })),
-      );
-    btn(grip, "×", () => close(key)).ariaLabel = "Close sheet";
-    movable(win, grip, area);
-    win.onpointerdown = () => {
-      for (const other of windows.values()) other.node.style.zIndex = "6";
-      win.style.zIndex = "7";
-    };
-    win.onkeydown = (e) => {
-      if (e.key === "Escape") close(key);
-    };
+    const reveal = panels.add({
+      id: "sheet:" + key,
+      title: t ? "Encounter · " + t.name : p.title,
+      scope: "document",
+      content: win,
+      defaults: {
+        dock: "float",
+        x: 80 + offset,
+        y: 52 + offset,
+        width: 384,
+        height: 520,
+      },
+      onClose: () => close(key),
+    });
+    if (!restoring) reveal(true);
     const body = el(win, "div", "", "sheetBody");
     function draw() {
       const spec = sheetFor(w, p.typeId)!;
@@ -601,13 +586,15 @@ export function entities(
         }
         function adjust(by: number) {
           if (!Number.isFinite(data.properties[hp])) return;
-          data.properties[hp] = Math.max(
-            0,
-            Math.min(
-              Number(data.properties[max] ?? Infinity),
-              Number(data.properties[hp] ?? 0) + by,
-            ),
-          );
+          if (spec.adjustHealth) spec.adjustHealth(data, by);
+          else
+            data.properties[hp] = Math.max(
+              0,
+              Math.min(
+                Number(data.properties[max] ?? Infinity),
+                Number(data.properties[hp] ?? 0) + by,
+              ),
+            );
           save();
           draw();
         }
@@ -824,7 +811,7 @@ export function entities(
     }
     windows.set(key, { node: win, draw, token: t, page: p });
     draw();
-    win.focus({ preventScroll: true });
+    if (!restoring) win.focus({ preventScroll: true });
   }
   function assign(t: Token) {
     modal(
@@ -852,5 +839,26 @@ export function entities(
       notify("Create a character in Entities first");
     }
   }
-  return { selection, inspect, quick, convert, add, sync, fit, assign, show };
+  for (const p of pages()) {
+    const state = w.layout.panels?.[(w.scope ?? "local") + ":sheet:" + p.id];
+    if (state?.pinned && w.editable(p)) inspect(p, undefined, true);
+  }
+  for (const t of board.data.tokens) {
+    if (!t.instance || !w.referee) continue;
+    const state =
+      w.layout.panels?.[(w.scope ?? "local") + ":sheet:" + t.instance.id];
+    const p = w.pages.get(t.target?.objectId ?? "");
+    if (p && state?.pinned) inspect(p, t, true);
+  }
+  return {
+    panels,
+    selection,
+    inspect,
+    quick,
+    convert,
+    add,
+    sync,
+    assign,
+    show,
+  };
 }

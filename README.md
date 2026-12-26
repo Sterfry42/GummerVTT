@@ -31,6 +31,16 @@ The gear on a campaign changes its name and built-in packages. Standard supplies
 
 If the browser reserves a shortcut, use the magnifier beside the dice. Typing `>` in Quick Open switches to commands. Use arrows and Enter to choose, or Escape to close. Try `item`, `3d20` or `Roll 2d6 + 3`. Rolls run only on selection and use the normal dice history. Entity results open sheets when a scene is active. Without a scene they open the source page.
 
+## Workspace panels and contextual actions
+
+Open **Panels** in either view. Panels in the same dock share a tab strip. Choose Left, Right, Bottom or Float, drag an edge to resize, and drag a floating title to move it. The minus button collapses the group into a strip. Right-click a title to lock its placement. Pin a sheet or a scene tool to keep it available when switching scenes. Layouts are local to this browser.
+
+**Chat** follows the campaign. Right-click a message to copy it or reuse a dice expression. **Combat** lives in Tabletop. Choose visible participants, start from the selected token, or use a token’s context menu. Enter initiative directly or roll the remaining scores before starting the first round. Players can roll for eligible tokens and end their own turn.
+
+Select a token for quick actions, then right-click or use the ellipsis for more. Press R to toggle a local target. A white ring indicates selection, pink dashes mark targets, a mint arc marks your character, and gold shows the active turn. Type a value into HP to set it directly, or use a signed value like +3 or -5 to adjust it. A drag previews the destination and distance to authorized viewers. Release to move or press Escape to cancel.
+
+Right-click a page or a block’s drag handle to copy a reference. Paste it into Quick Open to navigate or into an editable document to insert a link. Alt+/ opens block actions while editing. Drag pages into a document to link them. Use Alt+Left and Alt+Right for workspace history and Ctrl/Cmd+B to toggle the sidebar outside text fields. Shift+right-click keeps the browser menu.
+
 ## Starter pages
 
 Choose Standard or Blank when creating a campaign. To append the standard outline to an existing campaign, use **Page settings → Add campaign outline** on its root page. The outline creates Summary and three nested databases with editable blocks. Removing an embed preserves the underlying database. Deleting the database page itself also deletes its children.
@@ -41,7 +51,7 @@ Document-backed sheets warn before a structural change removes a binding. Confir
 
 ## Around the table
 
-Click the scene name to filter scenes by name or folder, import a .gum file, load a sample or create a scene. Pin the navigator to keep the full tree visible. In Notebook, the pin beside page actions adds a page or heading to the Tabletop sidebar. Pins show text and table previews. Open the title to edit in Notebook. Heading pins resolve by visible text. Renaming a heading leaves a missing section until you restore it or pin the new name.
+Click the scene name to filter scenes by name or folder, import a .gum file, load a sample or create a scene. Pin the navigator to keep the full tree visible. In Notebook, the pin beside page actions adds a page or heading to the workspace. Pins show text and table previews. Open the title to edit in Notebook. New heading pins follow block IDs when available. Older pins use heading text.
 
 The scene gear also handles renaming, notes and exporting the current scene.
 
@@ -137,7 +147,7 @@ T opens the Entity Browser. Drag an image to the board to place a standalone mar
 
 ## 5e Revised preview
 
-Expand **5e Revised** under Libraries. Open a record, then choose **Actions** in Notebook or use the card in Tabletop. Choose **Customize in campaign** to make an editable standalone page. Package records load on demand in a separate in-memory workspace. Campaign settings can hide the browser and new 5e types without deleting existing pages. Pins are sidebar previews with open, reorder, resize and collapse controls.
+Expand **5e Revised** under Libraries. Open a record, then choose **Actions** in Notebook or use the card in Tabletop. Choose **Customize in campaign** to make an editable standalone page. Package records load on demand in a separate in-memory workspace. Campaign settings can hide the browser and new 5e types without deleting existing pages. Pins are workspace previews with open, reorder, resize and collapse controls.
 
 Use **Build 5e character** in the command palette to start a 5e page. Browse Libraries as read-only databases in Notebook or searchable lists in Tabletop. Drag a monster onto the board to create a campaign copy. Drop spells and items on the floating 5e player character panel. Choose **Open character sheet** from Notebook or a Tabletop entity window. Advance updates single-class features from Foundry ItemGrant records. Enter final scores, then tick the skills and saves that use proficiency. Configure maximum slots under Spells. Damage uses temporary HP first. Check HP, AC, equipment, resources and spell slots manually. The builder uses the fixed hit-die average for starting levels above one. Subsequent advancement preserves edited HP. Spell learning records names without enforcing class restrictions. Readied attacks, optional feature selection, multiclassing and effect automation are outside this preview.
 

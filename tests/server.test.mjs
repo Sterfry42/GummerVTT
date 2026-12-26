@@ -8,7 +8,13 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { server } from "../server/index.mjs";
-import { prepare, project, apply } from "../server/world.mjs";
+import {
+  prepare,
+  project,
+  apply,
+  movementPreview,
+  canObserveMove,
+} from "../server/world.mjs";
 import { Workspace } from "../src/storage.ts";
 import { newBoard } from "../src/model.ts";
 import "../src/packages/revised.ts";
@@ -190,6 +196,19 @@ test(
     assert((await b.next((x) => x.error)).error);
     b.send({ op: "share", page: pc.id, user: "*", right: "owner" });
     assert((await b.next((x) => x.error)).error);
+    a.send({ ...move, op: "previewMove", extra: "secret" });
+    const ghost = (await b.next((x) => x.ghost)).ghost;
+    assert.deepEqual(ghost, {
+      source: ghost.source,
+      board: move.board,
+      token: move.token,
+      x: 200,
+      y: 100,
+    });
+    a.send({ op: "previewMove", cancel: true });
+    assert.deepEqual((await b.next((x) => x.ghost)).ghost, {
+      source: ghost.source,
+    });
     a.send(move);
     await b.next((x) => x.move?.x === 200);
     a.send({ op: "create", title: "Personal journal", seq: 11 });
@@ -785,4 +804,28 @@ test("Combat is scene-scoped, filters hidden actors and enforces turn ownership"
   send(gm, "end");
   assert.equal(w.events.length, 0);
   assert.equal(project(w, player).feed.at(-1).text, "Combat ended");
+});
+
+test("movement previews enforce current visibility and control without persisting coordinates", () => {
+  const { scene, board, pc, snapshot } = campaign(),
+    world = prepare(snapshot);
+  const point = { board: board.id, token: board.tokens[0].id, x: 112, y: 77 };
+  assert.equal(canObserveMove(world, player, point), false);
+  world.acl.push({ page: scene.id, user: "*", right: "view" });
+  assert.equal(canObserveMove(world, spectator, point), true);
+  assert.equal(movementPreview(world, spectator, point), undefined);
+  assert.equal(movementPreview(world, player, point), undefined);
+  world.acl.push({ page: pc.id, user: player.id, right: "control" });
+  const before = structuredClone(world);
+  assert.deepEqual(movementPreview(world, player, point), point);
+  assert.equal(
+    movementPreview(world, player, { ...point, x: Infinity }),
+    undefined,
+  );
+  assert.deepEqual(world, before);
+  world.boards[0][1].tokens[0].hidden = true;
+  assert.equal(movementPreview(world, player, point), undefined);
+  assert.equal(canObserveMove(world, spectator, point), false);
+  assert.deepEqual(movementPreview(world, gm, point), point);
+  assert.equal(canObserveMove(world, gm, point), true);
 });

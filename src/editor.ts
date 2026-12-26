@@ -1,3 +1,5 @@
+import { pageSource, pageDrag, parseReference } from "./references";
+import { contextMenu, copyText, reference, resolve } from "./commands";
 import { url } from "./view";
 import { campaign } from "./entities";
 import { lostBinding, allowCustomization, type Entry } from "./sections";
@@ -385,13 +387,16 @@ export function editDocument(
     }),
     renderHTML: ({ node }) => [
       "span",
-      { "data-page": node.attrs.objectId },
+      { "data-page": node.attrs.objectId, "data-block": node.attrs.blockId },
       ws.pages.get(node.attrs.objectId)?.title ?? "Missing page",
     ],
     parseHTML: () => [
       {
         tag: "span[data-page]",
-        getAttrs: (el) => ({ objectId: el.getAttribute("data-page") }),
+        getAttrs: (el) => ({
+          objectId: el.getAttribute("data-page"),
+          blockId: el.getAttribute("data-block"),
+        }),
       },
     ],
     addNodeView() {
@@ -406,8 +411,15 @@ export function editDocument(
             ? "↗ " + ref.title
             : "Missing page";
         if (ref) dom.title = ref.group + " · Package reference";
+        if (p) pageSource(dom, ws, p);
         dom.onclick = () => {
-          if (p) open(p);
+          if (p && node.attrs.blockId)
+            window.dispatchEvent(
+              new CustomEvent("follow-reference", {
+                detail: { page: p, id: node.attrs.blockId },
+              }),
+            );
+          else if (p) open(p);
           else ref?.open(ws, open);
         };
         return { dom, stopEvent: () => true };
@@ -733,6 +745,13 @@ export function editDocument(
         return false;
       },
       handlePaste(_, e) {
+        if (!ws.editable(page)) return false;
+        const ref = parseReference(
+          ws,
+          e.clipboardData?.getData("text/plain") ?? "",
+        );
+        if (ref)
+          return ed.commands.insertContent({ type: "pageLink", attrs: ref });
         const f = e.clipboardData?.files[0];
         if (f) {
           insertImage(f);
@@ -740,7 +759,17 @@ export function editDocument(
         }
         return false;
       },
-      handleDrop(_, e) {
+      handleDrop(view, e) {
+        if (!ws.editable(page)) return false;
+        const id = e.dataTransfer?.getData(pageDrag);
+        if (id && (ws.list.some((p) => p.id === id) || entry(ws, id))) {
+          const at = view.posAtCoords({ left: e.clientX, top: e.clientY });
+          if (at)
+            return ed.commands.insertContentAt(at.pos, {
+              type: "pageLink",
+              attrs: { objectId: id },
+            });
+        }
         const f = e.dataTransfer?.files[0];
         if (f) {
           insertImage(f);
@@ -855,9 +884,95 @@ export function editDocument(
   let index = -1,
     dragging = false;
   handle.textContent = "⠿";
-  handle.title = "Drag block";
+  handle.title = "Drag to move · Right-click for block actions";
+  handle.tabIndex = 0;
+  handle.role = "button";
+  handle.ariaLabel = "Block actions";
+  function blockMenu(e: MouseEvent, i: number) {
+    const { doc } = ed.state;
+    const src = doc.maybeChild(i);
+    if (!src || !ws.editable(page)) return;
+    let pos = 0;
+    doc.forEach((_, offset, n) => {
+      if (n === i) pos = offset;
+    });
+    const end = pos + src.nodeSize;
+    const valid = () =>
+      !ed.isDestroyed && ed.state.doc === doc && ws.editable(page);
+    const move = (dir: number) => {
+      if (!valid()) return;
+      const other = doc.maybeChild(i + dir);
+      if (!other) return;
+      ed.view.dispatch(
+        ed.state.tr.delete(pos, end).insert(pos + dir * other.nodeSize, src),
+      );
+    };
+    contextMenu(
+      e,
+      resolve(ws, { kind: "block", page, id: src.attrs.id }, [
+        {
+          label: "Copy block reference",
+          enabled: () => !!src.attrs.id,
+          run: () => copyText(reference(page, src.attrs.id)),
+        },
+        {
+          label: "Insert paragraph below",
+          run: () => {
+            if (valid())
+              ed.chain()
+                .insertContentAt(end, { type: "paragraph" })
+                .focus(end + 1)
+                .run();
+          },
+        },
+        { label: "Move up", enabled: () => i > 0, run: () => move(-1) },
+        {
+          label: "Move down",
+          enabled: () => i < doc.childCount - 1,
+          run: () => move(1),
+        },
+        {
+          label: "Delete block",
+          run: () => {
+            if (valid())
+              ed.chain().focus().deleteRange({ from: pos, to: end }).run();
+          },
+        },
+      ]),
+    );
+  }
+  handle.oncontextmenu = (e) => blockMenu(e, index);
+  handle.onkeydown = (e) => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      handle.dispatchEvent(new MouseEvent("contextmenu"));
+    }
+  };
+
   handle.style.touchAction = "none";
   const dom = ed.view.dom;
+  dom.addEventListener("dragover", (e) => {
+    if (ws.editable(page) && e.dataTransfer?.types.includes(pageDrag)) {
+      e.preventDefault();
+      dom.classList.add("receiving");
+    }
+  });
+  for (const event of ["drop", "dragleave"])
+    dom.addEventListener(event, () => dom.classList.remove("receiving"));
+  dom.addEventListener("keydown", (e) => {
+    if (e.altKey && e.key === "/" && ws.editable(page)) {
+      e.preventDefault();
+      index = ed.state.selection.$from.index(0);
+      const rect = dom.children[index]?.getBoundingClientRect();
+      handle.dispatchEvent(
+        new MouseEvent("contextmenu", {
+          clientX: rect?.left,
+          clientY: rect?.top,
+        }),
+      );
+    }
+  });
+
   // Opening a link takes a deliberate modifier click while editing.
   dom.addEventListener("click", (e) => {
     const target = (e.target as HTMLElement).closest("a");

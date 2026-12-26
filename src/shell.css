@@ -62,61 +62,6 @@ body.pointerFocus
     overflow: auto;
   }
 }
-.boardRow {
-  display: flex;
-  flex: 1;
-  min-height: 0;
-}
-.boardRow .playfield {
-  min-width: 0;
-  overflow: hidden;
-}
-.boardDock {
-  display: flex;
-  flex-direction: column;
-  overflow: auto;
-  background: var(--side);
-  width: min(325px, 32cqw);
-  gap: 4px;
-}
-.boardDock:not(:has(> section:not([hidden]))) {
-  display: none;
-}
-.boardDock.bottom {
-  width: 100%;
-  height: 32%;
-  flex-direction: row;
-}
-.tabletop .boardDock .entityDrawer {
-  position: static;
-  flex: 1 0 240px;
-  width: 100%;
-  border-radius: 8px;
-  box-shadow: none;
-  overflow: auto;
-  padding: 10px;
-  gap: 8px;
-}
-.boardDock.bottom .entityDrawer {
-  min-width: 285px;
-}
-.boardDock .entityDrawer .entityLine:first-child button {
-  flex: none;
-}
-.boardDock .entityDrawer .entityLine:first-child select {
-  flex: none;
-  width: 70px;
-  padding: 3px;
-}
-.boardDock .entityDrawer .entityLine:first-child b {
-  white-space: normal;
-}
-.boardDock .entityDrawer .browse {
-  flex: 1;
-}
-.boardDock .inspector {
-  overflow: auto;
-}
 .inspector button {
   display: inline-flex;
   background: var(--hover);
@@ -158,24 +103,6 @@ body.pointerFocus
 }
 .tabletop .selectionBar button {
   flex: none;
-}
-@container (max-width:840px) {
-  .boardRow {
-    flex-wrap: wrap;
-  }
-  .boardRow .playfield {
-    order: -1;
-    flex: 1 0 100%;
-    min-height: 45%;
-  }
-  .boardRow .boardDock {
-    flex: 1;
-    max-height: 44%;
-    min-width: min(100%, 265px);
-  }
-  .boardRow .boardDock .entityDrawer {
-    flex-basis: 190px;
-  }
 }
 dialog.five {
   max-height: 94dvh;

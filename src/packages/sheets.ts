@@ -9,6 +9,7 @@ export type Sheet = {
   reusable?: boolean;
   inventory?: string;
   health?: [string, string];
+  adjustHealth?: (page: Page, amount: number) => void;
   notes?: boolean;
   // An installed package can replace the whole presentation, including the editor.
   open?: (

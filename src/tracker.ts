@@ -1,3 +1,6 @@
+import { contextMenu, resolve } from "./commands";
+import type { boardPanels } from "./panels";
+import type { Action } from "./commands";
 import {
   transition,
   initiative,
@@ -36,11 +39,12 @@ function button(
   return b;
 }
 export function tracker(
-  shell: HTMLElement,
+  panels: ReturnType<typeof boardPanels>,
   w: Workspace,
   table: Table,
   locate: (t: Token) => void,
   notify: (msg: string) => void,
+  refresh: () => void,
 ) {
   const id = table.board.data.id,
     key = "gummer.combat." + id;
@@ -48,23 +52,86 @@ export function tracker(
     ? undefined
     : (JSON.parse(localStorage.getItem(key) ?? "null") ?? undefined);
   const gm = w.referee,
-    panel = node(shell.querySelector<HTMLElement>(".playfield")!, "section");
-  panel.className = "turnTracker panel";
+    panel = document.createElement("section");
+  panel.className = "turnTracker";
   panel.ariaLabel = "Turn tracker";
-  panel.onkeydown = (e) => e.stopPropagation();
+  let initial = true;
   let draft: Set<string> | undefined,
-    expanded = true,
-    lastTurn = "";
-  const launch = button(shell.querySelector("header")!, "Start combat", () => {
+    lastTurn = "",
+    seen = "";
+  const show = panels.add({
+    id: "combat",
+    title: "Combat",
+    scope: "view",
+    content: panel,
+  });
+  function choose() {
     draft = new Set(
       table.board.data.tokens.filter((t) => !t.hidden).map((t) => t.id),
     );
     draw();
-  });
+  }
   const get = () => (w.remote ? w.events.find((e) => e.board === id) : local);
   function save() {
     if (local) localStorage.setItem(key, JSON.stringify(local));
     else localStorage.removeItem(key);
+  }
+  let dispatch: (
+    action: Command["action"],
+    token?: string,
+    score?: number,
+  ) => void;
+  function actions(t: Token): Action[] {
+    const e = get(),
+      p = e?.participants.find((p) => p.id === t.id);
+    const mine = !gm && !w.preview && table.canMove(t);
+    if (!e)
+      return gm
+        ? [
+            {
+              label: "Choose for combat",
+              run: () => {
+                draft ??= new Set();
+                draft.add(t.id);
+                draw();
+                show(true);
+              },
+            },
+          ]
+        : [];
+    if (!p)
+      return gm
+        ? [
+            {
+              label: "Add to combat",
+              run: () => {
+                dispatch("add", t.id);
+                show(true);
+              },
+            },
+          ]
+        : [];
+    return [
+      {
+        label: "Roll initiative",
+        visible: () => gm || (mine && p.score === undefined),
+        run: () => dispatch("roll", t.id),
+      },
+      {
+        label: "End turn",
+        visible: () =>
+          e.phase === "running" && t.id === e.current && (gm || mine),
+        run: () => dispatch("next", t.id),
+      },
+      {
+        label: "Remove from combat",
+        visible: () => gm,
+        run: () => {
+          if (e.participants.length > 1 || confirm("End combat?"))
+            dispatch("remove", t.id);
+        },
+      },
+    ];
   }
   function draw() {
     const tokens = table.board.data.tokens;
@@ -76,12 +143,12 @@ export function tracker(
     }
     const e = get();
     if (e) draft = undefined;
-    launch.hidden = !gm || !!e || !!draft;
-    launch.disabled = !tokens.length;
-    launch.title = tokens.length
-      ? "Start combat"
-      : "Place tokens to start combat";
-    panel.hidden = !e && !draft;
+    if (e && seen !== e.id) {
+      seen = e.id;
+      if (!panels.hasPlacement("combat") || !initial) show(true);
+    }
+    initial = false;
+    if (!e) seen = "";
     table.activeTurn = e?.phase === "running" ? (e.current ?? "") : "";
     table.invalidate();
     const scroll = panel.querySelector(".turnRows")?.scrollTop ?? 0;
@@ -116,11 +183,12 @@ export function tracker(
         );
         save();
         recordEvent(announcement(e, local));
-        draw();
+        refresh();
       } catch (err) {
         notify((err as Error).message);
       }
     }
+    dispatch = send;
     if (draft) {
       const top = node(panel, "div");
       node(top, "b", "Choose combatants");
@@ -128,6 +196,17 @@ export function tracker(
         draft = undefined;
         draw();
       });
+      draft = new Set(tokens.filter((t) => draft!.has(t.id)).map((t) => t.id));
+      const choices = node(panel, "div");
+      button(choices, "Visible", choose);
+      button(choices, "None", () => {
+        draft = new Set();
+        draw();
+      });
+      button(choices, "Selected", () => {
+        draft = new Set([table.selected]);
+        draw();
+      }).disabled = !table.board.find(table.selected);
       const rows = node(panel, "section");
       rows.className = "turnRows";
       for (const t of tokens) {
@@ -148,7 +227,17 @@ export function tracker(
     }
     if (!e) {
       panel.removeAttribute("style");
-      expanded = true;
+      node(
+        panel,
+        "p",
+        gm
+          ? tokens.length
+            ? "Choose participants, then roll or enter initiative."
+            : "Place tokens on this scene to start combat."
+          : "No combat in progress.",
+      );
+      if (gm)
+        button(panel, "Choose combatants", choose).disabled = !tokens.length;
       lastTurn = "";
       return;
     }
@@ -166,49 +255,13 @@ export function tracker(
       title + (setup ? "" : " · " + (current?.name ?? "GM turn")),
     );
     summary.role = "status";
-    summary.title = "Drag to move · Double-click to recenter";
-    summary.ondblclick = () => panel.removeAttribute("style");
-    summary.onpointerdown = (event) => {
-      const box = panel.getBoundingClientRect(),
-        area = panel.parentElement!.getBoundingClientRect();
-      summary.setPointerCapture(event.pointerId);
-      summary.onpointermove = (v) => {
-        panel.style.transform = "none";
-        panel.style.left =
-          Math.max(
-            0,
-            Math.min(
-              area.width - box.width,
-              box.left - area.left + v.clientX - event.clientX,
-            ),
-          ) + "px";
-        panel.style.top =
-          Math.max(
-            0,
-            Math.min(
-              area.height - box.height,
-              box.top - area.top + v.clientY - event.clientY,
-            ),
-          ) + "px";
-      };
-      summary.onlostpointercapture = () => (summary.onpointermove = null);
-    };
+    if (current) button(top, "Locate", () => locate(current));
     if (mine(current) && running) {
       if (lastTurn !== e.id + e.round + e.current)
         notify("Your turn · " + current!.name);
       button(top, "End turn", () => send("next", current!.id));
     }
     lastTurn = running ? e.id + e.round + e.current : "";
-    button(
-      top,
-      expanded ? "−" : "+ ",
-      () => {
-        expanded = !expanded;
-        draw();
-      },
-      expanded ? "Collapse tracker" : "Expand tracker",
-    );
-    if (!expanded) return;
     const rows = node(panel, "section");
     rows.className = "turnRows";
     for (const [i, p] of e.participants.entries()) {
@@ -223,6 +276,26 @@ export function tracker(
         "Locate " + t.name,
       );
       who.className = "turnName";
+      row.oncontextmenu = (ev) =>
+        contextMenu(
+          ev,
+          resolve(w, { kind: "combatant", token: t }, [
+            { label: "Locate " + t.name, run: () => locate(t) },
+            ...actions(t),
+            {
+              label: "Move up",
+              visible: () => gm,
+              enabled: () => i > 0,
+              run: () => send("up", t.id),
+            },
+            {
+              label: "Move down",
+              visible: () => gm,
+              enabled: () => i < e.participants.length - 1,
+              run: () => send("down", t.id),
+            },
+          ]),
+        );
       if (gm) {
         const score = node(row, "input");
         score.type = "number";
@@ -284,8 +357,19 @@ export function tracker(
     }
     const tools = node(panel, "div");
     if (setup) {
-      button(tools, "Roll remaining", () => send("fill"));
-      button(tools, "Begin", () => send("begin")).className = "accent";
+      const missing = e.participants.filter(
+        (p) => p.score === undefined,
+      ).length;
+      button(tools, "Roll remaining (" + missing + ")", () =>
+        send("fill"),
+      ).disabled = !missing;
+      button(tools, "Begin", () => {
+        if (
+          !missing ||
+          confirm("Begin with unrolled combatants in the current order?")
+        )
+          send("begin");
+      }).className = "accent";
     } else if (running) {
       button(tools, "Back", () => send("previous")).disabled =
         e.round === 1 && e.current === e.participants[0]?.id;
@@ -301,9 +385,10 @@ export function tracker(
       "End combat",
     );
   }
-  window.addEventListener("combat-update", draw);
+  window.addEventListener("combat-update", refresh);
   return {
     draw,
-    dispose: () => window.removeEventListener("combat-update", draw),
+    actions,
+    dispose: () => window.removeEventListener("combat-update", refresh),
   };
 }

@@ -81,6 +81,7 @@ export type Layout = Navigation & {
   pins?: {
     page: string;
     heading?: string;
+    blockId?: string;
     folded?: boolean;
     dock?: "left" | "right" | "bottom";
     height?: string;
@@ -98,6 +99,11 @@ export interface WorkspaceWriter {
   choose?(): void;
   roll(expr: string, mode: number, caption?: string, actor?: string): void;
   control(board: string, token: string): void;
+  previewMove?(
+    board: string,
+    token?: string,
+    point?: import("./model.ts").Point,
+  ): void;
   move(
     board: string,
     token: string,

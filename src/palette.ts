@@ -4,7 +4,7 @@ import { definition, type Page } from "./packages/registry.ts";
 import type { Workspace } from "./storage.ts";
 import { parseDice } from "./dice.ts";
 
-export type Command = { label: string; run: () => void; hint?: string };
+export type Command = import("./commands.ts").Action;
 export function matchesFor(w: Workspace, term: string, entitiesOnly: boolean) {
   const q = term.toLowerCase().trim();
   const pages = new Map<

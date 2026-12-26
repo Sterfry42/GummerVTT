@@ -636,6 +636,23 @@ export function joinHosted(
       control,
       choose,
       roll,
+      previewMove(board, token, point) {
+        if (
+          !preview &&
+          socket.readyState === 1 &&
+          socket.bufferedAmount < 65536
+        )
+          socket.send(
+            JSON.stringify({
+              op: "previewMove",
+              board,
+              token,
+              x: point?.x,
+              y: point?.y,
+              cancel: !token,
+            }),
+          );
+      },
       move(board, token, x, y, flipped) {
         send({ op: "move", board, token, x, y, flipped });
       },
@@ -912,6 +929,12 @@ export function joinHosted(
     };
     socket.onmessage = (e) => {
       const packet = JSON.parse(e.data);
+      if (packet.ghost) {
+        window.dispatchEvent(
+          new CustomEvent("movement-preview", { detail: packet.ghost }),
+        );
+        return;
+      }
       if (packet.error) {
         feedback.textContent = packet.error;
         notify(packet.error);

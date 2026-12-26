@@ -41,6 +41,7 @@ export type PageType = {
   suggested: string[];
 };
 interface Package {
+  commands?: import("../commands.ts").Provider;
   name?: string;
   id: string;
   version: string;

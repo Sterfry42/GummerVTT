@@ -43,6 +43,7 @@ const signed = (n: number) => (n >= 0 ? "+" + n : String(n));
 const inv = "standard.inventory";
 // Keep executable presentation hooks outside serializable campaign templates.
 types.get("five.pc")!.sheet!.open = characterSheet;
+types.get("five.pc")!.sheet!.adjustHealth = healthChange;
 export function characterSheet(
   w: Workspace,
   p: Page,

@@ -1,3 +1,5 @@
+import { registerChat } from "./panels";
+import { contextMenu, resolve, copyText } from "./commands";
 import { roll, parseDice } from "./dice";
 import type { Workspace } from "./storage";
 import { isType } from "./packages/policy";
@@ -87,18 +89,10 @@ function make<K extends keyof HTMLElementTagNameMap>(
   host.append(n);
   return n;
 }
-export function setupChat(w: Workspace, toggle: HTMLElement) {
+export function setupChat(w: Workspace) {
   const panel = document.createElement("aside");
   panel.id = "chatPanel";
   panel.ariaLabel = "Campaign chat";
-  const head = make(panel, "div");
-  const heading = make(head, "strong", "Chat");
-  const dock = make(head, "select");
-  dock.ariaLabel = "Dock chat";
-  for (const side of ["Right", "Left", "Bottom", "Float"])
-    dock.add(new Option(side, side));
-  const close = make(head, "button", "×");
-  close.ariaLabel = "Close chat";
   const log = make(panel, "div");
   log.setAttribute("role", "log");
   log.className = "chatLog";
@@ -117,61 +111,7 @@ export function setupChat(w: Workspace, toggle: HTMLElement) {
   const error = make(form, "small");
   error.role = "status";
   let previous = "",
-    last = "",
-    setting = "",
-    position = "Right",
-    open = false,
-    manual = false;
-  function layout() {
-    panel.hidden = !open;
-    toggle.setAttribute("aria-pressed", String(open));
-    panel.dataset.dock = dock.value = position;
-    const parent = document.getElementById(
-      position === "Bottom" ? "desk" : "workspace",
-    )!;
-    if (panel.parentElement !== parent) parent.append(panel);
-    if (!open) return;
-    requestAnimationFrame(() => {
-      log.scrollTop = log.scrollHeight;
-    });
-  }
-  function save() {
-    localStorage.setItem(setting, JSON.stringify({ position, open, manual }));
-  }
-  dock.onchange = () => {
-    position = dock.value;
-    layout();
-    save();
-  };
-  toggle.onclick = close.onclick = () => {
-    manual = true;
-    open = !open;
-    layout();
-    save();
-    if (open) input.focus();
-  };
-  heading.onpointerdown = (e) => {
-    if (position !== "Float") return;
-    const r = panel.getBoundingClientRect();
-    heading.setPointerCapture(e.pointerId);
-    heading.onpointermove = (v) => {
-      panel.style.setProperty(
-        "--x",
-        Math.max(
-          0,
-          Math.min(innerWidth - r.width, r.left + v.clientX - e.clientX),
-        ) + "px",
-      );
-      panel.style.setProperty(
-        "--y",
-        Math.max(
-          0,
-          Math.min(innerHeight - r.height, r.top + v.clientY - e.clientY),
-        ) + "px",
-      );
-    };
-    heading.onlostpointercapture = () => (heading.onpointermove = null);
-  };
+    last = "";
   as.onchange = () => (speaker = as.value);
   to.onchange = () => (visibility = to.value);
   form.onsubmit = (e) => {
@@ -230,20 +170,25 @@ export function setupChat(w: Workspace, toggle: HTMLElement) {
         "workspace");
     if (key !== "gummer.chat." + id) {
       key = "gummer.chat." + id;
-      setting = key + ".layout";
       local = session ? [] : JSON.parse(localStorage.getItem(key) ?? "[]");
-      const prefs = JSON.parse(localStorage.getItem(setting) ?? "{}");
-      position = prefs.position ?? "Right";
-      manual = !!prefs.manual;
-      open = !!prefs.open;
       last = previous = speaker = input.value = "";
       visibility = "public";
-      layout();
     }
-    if (!manual && open !== !!w.layout.tabletop) {
-      open = !!w.layout.tabletop;
-      layout();
-    }
+    const prefs = JSON.parse(localStorage.getItem(key + ".layout") ?? "{}");
+    registerChat({
+      id: "chat",
+      title: "Chat",
+      scope: "campaign",
+      content: panel,
+      defaults: {
+        dock: prefs.position?.toLowerCase() ?? "right",
+        open: prefs.manual ? prefs.open : !!w.layout.tabletop,
+      },
+      onOpen: () => {
+        log.scrollTop = log.scrollHeight;
+        if (!form.hidden) input.focus();
+      },
+    });
     form.hidden = !!w.preview || document.body.dataset.role === "spectator";
     if (previous !== (w.activePC ?? "")) {
       previous = w.activePC ?? "";
@@ -286,6 +231,31 @@ export function setupChat(w: Workspace, toggle: HTMLElement) {
       make(log, "small", "Messages and dice rolls appear here.");
     for (const item of entries) {
       const block = make(log, "section");
+      block.tabIndex = 0;
+      block.oncontextmenu = (e) =>
+        contextMenu(
+          e,
+          resolve(w, { kind: "message", id: item.id }, [
+            { label: "Copy message", run: () => copyText(block.innerText) },
+            {
+              label: "Use dice expression",
+              visible: () => !!item.roll && !form.hidden,
+              run: () => {
+                input.value = "/roll " + item.roll!.label;
+                input.focus();
+              },
+            },
+            {
+              label: "Quote in chat",
+              visible: () =>
+                !form.hidden && item.audience === "public" && !!item.text,
+              run: () => {
+                input.value = "“" + item.text + "” — " + item.who + " ";
+                input.focus();
+              },
+            },
+          ]),
+        );
       const line = make(block, "div");
       make(line, "b", item.who);
       make(

@@ -1,8 +1,4 @@
 .tabletop .turnTracker {
-  top: 12px;
-  left: 50%;
-  transform: translateX(-50%);
-  width: min(325px, calc(100% - 24px));
   background: var(--side);
   color: var(--ink);
   z-index: 5;
@@ -64,9 +60,4 @@
 }
 .turnTracker button:disabled {
   opacity: 0.35;
-}
-.turnTracker b[role="status"] {
-  cursor: move;
-  touch-action: none;
-  user-select: none;
 }

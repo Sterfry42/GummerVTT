@@ -117,20 +117,10 @@ body[data-role="player"] .branch button:nth-child(3) {
   color: var(--paper);
   font-weight: 800;
 }
-#sidebar #pins .pinTools,
 .pageDock .pinTools {
   display: flex;
   align-items: center;
   gap: 1px;
-}
-.pinTools select {
-  width: 54px;
-  min-width: 0;
-  padding: 0;
-  background: var(--paper);
-  color: var(--dim);
-  font-size: 11px;
-  border: 0;
 }
 .pageDock {
   overflow: auto;
@@ -138,12 +128,6 @@ body[data-role="player"] .branch button:nth-child(3) {
   padding: 8px 12px;
   flex: none;
   border: 1px solid var(--line);
-}
-#rightDock {
-  width: min(310px, 32vw);
-}
-#bottomDock {
-  max-height: 34vh;
 }
 .pageDock button {
   padding: 4px;
@@ -260,14 +244,6 @@ body[data-theme] .five header {
     display: flex;
     flex-direction: column-reverse;
     gap: 0;
-  }
-  #rightDock {
-    position: absolute;
-    right: 0;
-    bottom: 0;
-    z-index: 8;
-    width: min(310px, 94vw);
-    max-height: 36vh;
   }
   .five section > div + div {
     padding: 8px;
