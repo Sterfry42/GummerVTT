@@ -97,13 +97,18 @@ export interface WorkspaceWriter {
   busy: boolean;
   event?(board: string, command: import("./events.ts").Command): void;
   choose?(): void;
-  roll(expr: string, mode: number, caption?: string, actor?: string): void;
   control(board: string, token: string): void;
   previewMove?(
     board: string,
     token?: string,
     point?: import("./model.ts").Point,
   ): void;
+  moveGroup?(
+    board: string,
+    from: { id: string; x: number; y: number }[],
+    dx: number,
+    dy: number,
+  ): number;
   move(
     board: string,
     token: string,

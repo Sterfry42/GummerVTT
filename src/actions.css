@@ -1,0 +1,196 @@
+#actorHud.gmHud {
+  position: absolute;
+  z-index: 4;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: calc(100% - 138px);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: 0 5px 18px #0003;
+}
+#actorHud.gmHud b {
+  max-width: 175px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex: none;
+}
+.playfield:has(.aimStrip) #actorHud.gmHud {
+  display: none;
+}
+dialog.playPicker,
+.diceMini,
+.tabletop .aimStrip {
+  color: var(--ink);
+  background: var(--side);
+  border: 1px solid var(--line);
+  box-shadow: 0 16px 50px #0004;
+  border-radius: 12px;
+  padding: 14px;
+  font: inherit;
+  font-size: 13px;
+}
+dialog.playPicker {
+  width: min(460px, 94vw);
+  max-height: 88dvh;
+}
+.playPicker[open],
+.diceMini:popover-open,
+.playPicker section {
+  display: grid;
+  gap: 10px;
+}
+.playPicker header,
+.playPicker label,
+.playList details > div,
+.aimStrip,
+.actionCard > div,
+.diceMini footer {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.playPicker header b,
+.playList details button:first-child,
+.diceMini input {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+}
+.playPicker label {
+  justify-content: space-between;
+}
+.playPicker small,
+.diceMini small,
+.playList small {
+  display: block;
+  color: var(--dim);
+  font-weight: 500;
+  line-height: 1.5;
+}
+.playPicker :is(button, input, select),
+.diceMini :is(button, input, select),
+.tabletop .aimStrip :is(button, select) {
+  font: inherit;
+  color: var(--ink);
+  border-radius: 6px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  padding: 8px;
+  min-width: 0;
+}
+.playPicker section > p {
+  max-height: 20vh;
+  overflow: auto;
+  white-space: pre-wrap;
+}
+.playPicker .accent,
+.diceMini .accent,
+.playPicker button:hover,
+.playList .chosen {
+  background: var(--tint);
+  color: var(--mint);
+  border-color: var(--mint);
+}
+.playList {
+  max-height: 49dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.playList summary {
+  cursor: pointer;
+  padding: 9px 3px;
+  font-weight: bold;
+}
+.playList details > div {
+  margin: 3px 0;
+  gap: 4px;
+}
+.playList button:disabled {
+  opacity: 0.62;
+}
+.tabletop .aimStrip {
+  position: absolute;
+  z-index: 15;
+  left: 50%;
+  transform: translateX(-50%);
+  top: 12px;
+  max-width: 96%;
+  width: max-content;
+  flex-wrap: wrap;
+  padding: 7px;
+}
+.tabletop .aimStrip select {
+  max-width: 175px;
+}
+.actionCard {
+  margin-top: 6px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  padding: 10px;
+  background: var(--tint);
+  display: grid;
+  gap: 5px;
+}
+.placeAction,
+.playAction {
+  margin-inline: 4px;
+}
+.playPicker > header {
+  position: static;
+  height: auto;
+  min-height: 36px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.playPicker > header b {
+  overflow-wrap: anywhere;
+}
+.playPicker :focus-visible,
+.diceMini :focus-visible {
+  outline: 2px solid var(--mint);
+}
+.playPicker section label input {
+  max-width: 95px;
+}
+.diceMini header {
+  position: static;
+  background: none;
+  min-height: 0;
+  height: auto;
+  padding: 0;
+  border: 0;
+}
+.actionCard p {
+  white-space: pre-wrap;
+  max-height: 10rem;
+  overflow: auto;
+  margin: 0;
+}
+.actionCard strong {
+  color: var(--mint);
+}
+.actionCard > div {
+  flex-wrap: wrap;
+}
+.diceMini {
+  width: min(355px, 94vw);
+  margin: 0;
+  inset: auto 12px auto auto;
+  top: 52px;
+  max-height: 85dvh;
+  overflow: auto;
+}
+.diceMini .compose {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.diceMini footer {
+  flex-wrap: wrap;
+}
+.alternate .playPicker header b:after {
+  content: " · Configure";
+  color: var(--mint);
+}

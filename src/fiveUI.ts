@@ -1,7 +1,10 @@
+import { localArt, loadLocalArt } from "./localArt";
+import { beginPlacement, placeable } from "./placement";
 import { registerEntries, collections, type Entry } from "./library";
 import { recordType, pkg } from "./packages/revised";
 import { isType } from "./packages/policy";
 import { startingSaves } from "./packages/pc";
+import { setRecords } from "./packages/fiveActions";
 import raw from "./packages/revised.txt?raw";
 import {
   abilities,
@@ -13,8 +16,7 @@ import {
 import { Workspace } from "./storage";
 import { type Page, types } from "./packages/registry";
 import { readSheet, writeSheet } from "./sections";
-import { recordRoll } from "./chat";
-import { roll } from "./dice";
+import { diceTray } from "./tray";
 import "./five.css";
 
 let pending: Promise<Record5[]> | undefined;
@@ -51,19 +53,16 @@ function window5() {
 function signed(n: number) {
   return n >= 0 ? "+" + n : String(n);
 }
-function dice(w: Workspace, host: HTMLElement, expr: string, label = expr) {
-  const b = action(host, label, () => {
-    if (w.remote) {
-      w.remote.roll(expr, 0, label);
-      return;
-    }
-    const r = roll(expr);
-    recordRoll(r, label);
-    b.textContent = label + " → " + r.total;
-    b.title = r.values.join(" + ");
-  });
+function dice(
+  w: Workspace,
+  host: HTMLElement,
+  expr: string,
+  label = expr,
+  actor?: Page,
+) {
+  if (w.preview || document.body.dataset.role === "spectator") return;
+  action(host, label, () => diceTray(expr, actor, 0, label));
 }
-
 function giveRecord(w: Workspace, pc: Page, r: Record5) {
   if (!w.editable(pc) || !isType(pc.typeId, "five.pc") || !w.enabled(pkg))
     return false;
@@ -102,7 +101,9 @@ const dbs = new Map<string, Page>(),
   pages = new Map<string, Page>();
 export async function indexLibrary() {
   if (root) return;
+  await loadLocalArt();
   const rows = await library();
+  setRecords(rows);
   root = source.create("core.page", "5e Revised", null);
   for (const name of new Set(rows.map((r) => r.group)))
     dbs.set(name, source.create("core.database", name, root.id));
@@ -135,6 +136,7 @@ export async function indexLibrary() {
     rows.map((r) => [
       r.id,
       {
+        source: r.id,
         copy: (w) => materialize(w, r),
         give:
           r.kind === "spell" || isType(recordType(r), "core.item")
@@ -212,7 +214,18 @@ export async function browse(
     const data = readSheet(source, p);
     detail.replaceChildren();
     add(detail, "small", types.get(p.typeId)!.label);
+    const art = localArt(r.id);
+    if (art) {
+      const img = add(detail, "img");
+      img.src = art;
+      img.width = 92;
+      img.alt = p.title;
+    }
     add(detail, "h2", p.title);
+    if (placeable(w, p.typeId))
+      action(detail, "Place on Board", () =>
+        beginPlacement("pkg:" + pkg + ":" + r.id),
+      ).className = "accent";
     const chips = add(detail, "nav");
     for (const [k, v] of Object.entries(r.fields))
       add(chips, "span", k + " · " + v);
@@ -254,12 +267,6 @@ export async function browse(
         String(r.fields.damage ?? "").match(/\d+d\d+(?: *[+-] *\d+)?/g),
       ))
         dice(w, detail, expr);
-    if (r.kind === "npc" || /extended|External reference|@/.test(r.text))
-      add(
-        detail,
-        "p",
-        "Partial conversion · Check action formulas and external references in Foundry.",
-      );
     add(detail, "p", String(data.properties[key("description")] || ""));
     for (const [level, id] of r.grants) {
       const child = rows.find((x) => x.id === id);
@@ -450,6 +457,6 @@ export function checks(w: Workspace, host: HTMLElement, data: Page) {
   box.className = "checks";
   for (const k of abilities) {
     const m = modifier(Number(data.properties[key(k)]));
-    dice(w, box, "d20" + signed(m), k.toUpperCase() + " " + signed(m));
+    dice(w, box, "d20" + signed(m), k.toUpperCase() + " " + signed(m), data);
   }
 }

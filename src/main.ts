@@ -117,6 +117,8 @@ const icons = () => {
     });
 };
 import { face } from "./identity";
+import { beginPlacement, placeable } from "./placement";
+import { hasActions, sheetActions, setupActions } from "./actionUI";
 import { setupChat } from "./chat";
 let updateChat = () => {};
 const ws = new Workspace();
@@ -723,14 +725,16 @@ function workspaceCommands() {
 function palette(commands = false) {
   let selected = 0;
   let options: (Command & {
+    placeKey?: string;
     portraitPage?: Page;
     portraitToken?: import("./model").Token;
   })[] = [];
-  const run = (index: number) => {
+  const run = (index: number, alternate = false) => {
     const action = options[index];
     if (action) {
       dialog.close();
-      action.run();
+      if (alternate && action.placeKey) beginPlacement(action.placeKey);
+      else action.run();
     }
   };
   modal(
@@ -740,7 +744,7 @@ function palette(commands = false) {
  <div class="scopes"><button type="button" data-mode="${ws.layout.tabletop ? "entities" : "pages"}">Quick open</button><button type="button" data-mode="commands">Commands</button></div>
  <input id="paletteQuery" role="combobox" aria-autocomplete="list" aria-controls="suggestions" aria-expanded="true" autocomplete="off" spellcheck="false">
  <div id="suggestions" role="listbox" aria-label="Results"></div>
- <small>↑ ↓ Navigate　 Enter Choose　 Esc Close</small></div>`,
+ <small>↑ ↓ Navigate　 Enter Choose · Shift+Enter Place / configure　 Esc Close</small></div>`,
     () => run(selected),
   );
   const field = input("paletteQuery"),
@@ -790,6 +794,7 @@ function palette(commands = false) {
           ({ page, hint, blockId }) => ({
             label: page.title,
             portraitPage: page,
+            placeKey: placeable(ws, page.typeId) ? page.id : undefined,
             hint: [hint, ws.pages.get(page.parentId ?? "")?.title]
               .filter(Boolean)
               .join(" · "),
@@ -829,10 +834,11 @@ function palette(commands = false) {
             })),
         );
       }
-      if (/^(?:roll\s+)?\d*d\d/.test(q))
+      if (/^(?:roll\s+)?\d*d\d/.test(q) || q === "roll dice")
         options.unshift(...commandsFor(ws, q, () => {}, diceTray).slice(0, 1));
       const hits = lookup(ws, field.value).map((e) => ({
         label: e.title,
+        placeKey: placeable(ws, e.typeId) ? e.id : undefined,
         hint:
           e.group +
           " · " +
@@ -869,7 +875,7 @@ function palette(commands = false) {
         info.textContent = hint;
         el.append(info);
       }
-      el.onclick = () => run(i);
+      el.onclick = (e) => run(i, e.shiftKey);
       list.append(el);
     });
     list.scrollTop = 0;
@@ -892,7 +898,7 @@ function palette(commands = false) {
     if (e.isComposing) return;
     if (e.key === "Enter") {
       e.preventDefault();
-      if (!e.repeat) run(selected);
+      if (!e.repeat) run(selected, e.shiftKey);
     } else if (options.length && ["ArrowUp", "ArrowDown"].includes(e.key)) {
       e.preventDefault();
       selected =
@@ -998,6 +1004,11 @@ function mode(p: Page) {
 }
 function pageActions(p: Page) {
   return resolve(ws, { kind: "page", page: p }, [
+    {
+      label: "Place on Board",
+      visible: () => placeable(ws, p.typeId),
+      run: () => beginPlacement(p.id),
+    },
     {
       label: "Open in Notebook",
       visible: () => !p.boardOnly,
@@ -1281,6 +1292,14 @@ function libraryDatabase(
     heading.textContent = p.title;
     detail.append(heading);
     const entry = entries.get(p.id)!;
+    if (placeable(ws, p.typeId))
+      button(
+        detail,
+        "Place on Board",
+        "map",
+        () => beginPlacement(entry.id),
+        "Place on Board",
+      );
     button(
       detail,
       "Open actions",
@@ -1449,6 +1468,22 @@ function render() {
     refreshTags();
     extra.prepend(tags);
   }
+  if (placeable(ws, p.typeId))
+    button(
+      extra,
+      "Place on Board",
+      "map",
+      () => beginPlacement(p.id),
+      "Place on Board",
+    ).className = "folioOpen placeAction";
+  if (hasActions(ws, p))
+    button(
+      extra,
+      "Actions",
+      "play",
+      () => sheetActions(ws, p),
+      "Actions",
+    ).className = "folioOpen playAction";
   const presentation = kind.sheet?.open;
   if (presentation && ws.enabled(kind.packageId ?? "")) {
     const trigger = document.createElement("button");
@@ -1521,6 +1556,8 @@ async function start() {
   if (innerWidth < 760) ws.layout.collapsed = true;
   $("pinPage").title = "Pin page or section";
   const chat = button($("sidebar"), "Chat", "", () => {}, "Chat");
+  setupActions(ws);
+  window.addEventListener("action-board", () => switchMode(true));
   updateChat = setupChat(ws);
   chat.id = "chatTab";
   $("treeLabel").parentElement!.before(chat);

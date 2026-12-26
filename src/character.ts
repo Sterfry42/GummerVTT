@@ -1,20 +1,15 @@
+import { beginPlacement, placeable } from "./placement";
+import { canAct, hasActions, sheetActions } from "./actionUI";
 import { types } from "./packages/registry";
 import { isType } from "./packages/policy";
 import type { Workspace } from "./storage";
 import type { Page } from "./packages/registry";
 import { abilities, key, features, proficiency } from "./packages/revised";
 import { bonus, healthChange, skills, slots, trained } from "./packages/pc";
-import {
-  readSheet,
-  writeSheet,
-  rowsOf,
-  section,
-  words,
-} from "./sections";
+import { readSheet, writeSheet, rowsOf, section, words } from "./sections";
 import { adjustItem } from "./entities";
 import { face } from "./identity";
-import { recordRoll } from "./chat";
-import { roll } from "./dice";
+import { diceTray } from "./tray";
 import { browse, builder, library } from "./fiveUI";
 import "./character.css";
 
@@ -43,18 +38,7 @@ const inv = "standard.inventory";
 // Keep executable presentation hooks outside serializable campaign templates.
 types.get("five.pc")!.sheet!.open = characterSheet;
 types.get("five.pc")!.sheet!.adjustHealth = healthChange;
-export function characterSheet(
-  w: Workspace,
-  p: Page,
-  refresh: () => void,
-  sharedRoll?: (
-    expr: string,
-    mode: number,
-    caption?: string,
-    actor?: string,
-  ) => void,
-) {
-  sharedRoll ??= w.remote?.roll;
+export function characterSheet(w: Workspace, p: Page, refresh: () => void) {
   const d = node(document.body, "dialog", "", "folio");
   d.dataset.page = p.id;
   d.onclose = () => {
@@ -67,6 +51,9 @@ export function characterSheet(
   const name = node(identity, "h2"),
     line = node(identity, "small");
   const editable = w.editable(p);
+  if (placeable(w, p.typeId))
+    btn(header, "Place on Board", () => beginPlacement(p.id));
+  if (hasActions(w, p)) btn(header, "Actions", () => sheetActions(w, p));
   if (editable) btn(header, "Advance", () => void builder(w, () => draw(), p));
   btn(header, "×", () => d.close(), "Close character sheet");
   const tabs = node(d, "div", "", "f-tabs");
@@ -87,32 +74,10 @@ export function characterSheet(
     draw();
   }
   function test(label: string, mod: number) {
-    if (sharedRoll) {
-      sharedRoll("d20" + signed(mod), mode, label, p.id);
-      return;
-    }
-    const a = roll("d20").total,
-      b = mode ? roll("d20").total : a;
-    const die = mode > 0 ? Math.max(a, b) : Math.min(a, b);
-    recordRoll(
-      {
-        label:
-          "d20" + signed(mod) + (mode > 0 ? " ADV" : mode < 0 ? " DIS" : ""),
-        values: mode ? [a, b] : [a],
-        total: die + mod,
-      },
-      label,
-      p.title,
-      p.id,
-    );
-    result.textContent =
-      label +
-      "   ·   " +
-      (mode ? "[" + a + ", " + b + "]" : a) +
-      " " +
-      signed(mod) +
-      "   =   " +
-      (die + mod);
+    const r = diceTray("d20" + signed(mod), p, mode, label);
+    if (r)
+      result.textContent =
+        label + " · " + r.label + " [" + r.values.join(", ") + "] = " + r.total;
   }
   function draw() {
     const old = body.scrollTop;
@@ -205,21 +170,12 @@ export function characterSheet(
     ) {
       const entry = node(host, "details");
       node(entry, "summary", title);
+      if (canAct(w, p) && title !== damage)
+        btn(entry, "Use " + title, () => sheetActions(w, p, undefined, title));
       if (editable)
         for (const dice of damage.match(/\d+d\d+(?: *[+-] *\d+)?/g) ?? [])
           btn(entry, "Roll " + dice, () => {
-            if (sharedRoll) {
-              sharedRoll(dice, 0, title, p.id);
-              return;
-            }
-            try {
-              const r = roll(dice),
-                total = r.total;
-              recordRoll(r, title, p.title, p.id);
-              result.textContent = title + " · " + dice + " = " + total;
-            } catch {
-              result.textContent = "Unsupported dice expression";
-            }
+            diceTray(dice, p, 0, title);
           });
       node(entry, "p", text);
     }
@@ -443,7 +399,9 @@ export function characterSheet(
           pc.properties["standard.equipped"] = [...worn];
           save(pc);
         };
-        node(row, "span", q?.title ?? "Missing item");
+        if (q && canAct(w, p))
+          btn(row, q.title, () => sheetActions(w, p, undefined, q.title));
+        else node(row, "span", q?.title ?? "Missing item");
         const damage = q
           ? String(readSheet(w, q).properties[key("damage")] ?? "")
           : "";

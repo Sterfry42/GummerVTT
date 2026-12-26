@@ -1,6 +1,6 @@
 import { registerChat } from "./panels";
 import { contextMenu, resolve, copyText } from "./commands";
-import { roll, parseDice } from "./dice";
+import { roll, rollMode, parseDice } from "./dice";
 import type { Workspace } from "./storage";
 import { isType } from "./packages/policy";
 import "./chat.css";
@@ -13,7 +13,9 @@ import {
   prefs,
   type Player as Contact,
 } from "./players";
+import { amount, type Card, type RequestAction } from "./actions";
 export type Entry = {
+  card?: Card;
   id: string;
   at: number;
   who: string;
@@ -23,7 +25,7 @@ export type Entry = {
   token?: string;
   board?: string;
   recipient?: string;
-  kind: "chat" | "roll" | "event";
+  kind: "chat" | "roll" | "event" | "action";
   text?: string;
   emote?: boolean;
   caption?: string;
@@ -79,6 +81,53 @@ function persistLocal() {
   }
   refresh();
 }
+export function rollAudience() {
+  return (
+    document.querySelector<HTMLOptionElement>(
+      "#chatPanel select[aria-label='Message and roll visibility'] option:checked",
+    )?.text ?? "Everyone"
+  );
+}
+export function submitAction(
+  req: RequestAction,
+  offline: () => Card,
+  who: string,
+) {
+  if (session) {
+    if (!session.send({ ...req, op: "action", ...audience() }))
+      throw Error("Action not sent. Check your connection and saved changes.");
+    return;
+  }
+  const card = offline();
+  append({
+    who,
+    kind: "action",
+    actor: req.actor,
+    board: req.board,
+    token: req.token,
+    card,
+  });
+  for (const line of card.lines) animateRoll(line.roll.values, line.roll.label);
+}
+export function approveEffect(
+  entry: Entry,
+  token: string,
+  half: boolean,
+  offline: () => void,
+) {
+  if (session) {
+    session.send({
+      op: "applyEffect",
+      entry: entry.id,
+      board: entry.board,
+      token,
+      half,
+    });
+    return;
+  }
+  offline();
+  persistLocal();
+}
 export function recordInitiative(
   board: string,
   rows: import("./events").Participant[],
@@ -114,22 +163,56 @@ export function recordEvent(text: string) {
   if (!session && text)
     append({ kind: "event", who: "Combat", audience: "public", text });
 }
-export function recordRoll(
-  result: ReturnType<typeof roll>,
+export function submitDice(
+  expr: string,
+  mode = 0,
+  actor?: { id: string; title: string; token?: string; board?: string },
   caption?: string,
-  who?: string,
-  actor?: string,
+  scope = audience(),
 ) {
-  if (!session)
-    append({ roll: result, caption, ...(who ? { who, actor } : {}) });
+  if (
+    document.body.dataset.role === "spectator" ||
+    document.querySelector(".exitPreview")
+  )
+    throw Error("View only");
+  const dice = parseDice(expr);
+  if (mode && (dice.sides !== 20 || dice.count !== 1))
+    throw Error("Use one d20 for advantage or disadvantage.");
+  if (session) {
+    if (
+      !session.send({
+        op: "roll",
+        ...scope,
+        actor: actor?.id ?? speaker,
+        token: actor?.token,
+        board: actor?.board,
+        expr: dice.label,
+        mode,
+        caption,
+      })
+    )
+      throw Error("Reconnect to roll.");
+    return;
+  }
+  const result = rollMode(expr, mode);
+  append({
+    roll: result,
+    caption,
+    ...(actor
+      ? {
+          who: actor.title,
+          actor: actor.id,
+          token: actor.token,
+          board: actor.board,
+        }
+      : {}),
+  });
+  return result;
 }
 function audience() {
   return visibility.startsWith("@")
     ? { audience: "whisper", recipient: visibility.slice(1) }
     : { audience: visibility };
-}
-export function rollContext() {
-  return { ...audience(), actor: speaker };
 }
 function make<K extends keyof HTMLElementTagNameMap>(
   host: HTMLElement,
@@ -219,14 +302,15 @@ export function setupChat(w: Workspace) {
       else if (text.startsWith("/") && !emote)
         throw Error('Use /roll, /me or /w "Name" message');
       if (emote) text = text.slice(4).trim();
-      if (session) {
+      if (dice) submitDice(dice[1], 0, undefined, undefined, scope);
+      else if (session) {
         if (
           !session.send({
             ...scope,
             actor: speaker,
-            ...(dice
-              ? { op: "roll", expr: dice[1] }
-              : { op: "chat", text, emote }),
+            op: "chat",
+            text,
+            emote,
           })
         )
           return;
@@ -234,7 +318,9 @@ export function setupChat(w: Workspace) {
         append({
           who,
           actor: speaker,
-          ...(dice ? { roll: roll(dice[1]) } : { kind: "chat", text, emote }),
+          kind: "chat",
+          text,
+          emote,
         });
       input.value = "";
       log.scrollTop = log.scrollHeight;
@@ -305,7 +391,7 @@ export function setupChat(w: Workspace) {
     const entries = session?.feed ?? local;
     const latest = entries.at(-1)?.id ?? "empty";
     const stamp = JSON.stringify([
-      entries.length,
+      entries.map((e) => [e.id, e.card?.targets.map((t) => t.applied)]),
       session?.contacts,
       prefs,
       w.list.map((p) => [p.id, p.revision]),
@@ -375,6 +461,8 @@ export function setupChat(w: Workspace) {
         : { ...prefs, id: "local", name: "GM" };
       const grouped =
         prev &&
+        !prev.card &&
+        !item.card &&
         prev.sender === item.sender &&
         prev.who === item.who &&
         prev.actor === item.actor &&
@@ -451,7 +539,108 @@ export function setupChat(w: Workspace) {
                 ? "Blind · GM only"
                 : "GM + sender",
         );
-      if (item.roll) {
+      if (item.card) {
+        const card = item.card,
+          box = make(block, "article");
+        box.className = "actionCard";
+        make(box, "small", card.group);
+        make(box, "b", card.name);
+        for (const target of card.targets) {
+          const line = make(box, "div");
+          const t = w.boards
+            .get(item.board ?? "")
+            ?.tokens.find((t) => t.id === target.id);
+          const page = w.pages.get(target.page ?? "");
+          line.append(
+            "→ ",
+            face(w, {
+              token: t,
+              page,
+              title: target.name,
+              action: page
+                ? () => followIdentity(page)
+                : t
+                  ? () =>
+                      document
+                        .querySelector("#content.full .tabletop")
+                        ?.dispatchEvent(
+                          new CustomEvent("locate-token", { detail: t.id }),
+                        )
+                  : undefined,
+            }),
+            target.name,
+          );
+          if (target.verdict) make(line, "strong", target.verdict);
+          if (
+            card.response &&
+            t &&
+            page &&
+            !w.preview &&
+            (w.referee || page.id === w.activePC)
+          ) {
+            const respond = make(line, "button", card.response.label);
+            respond.onclick = () =>
+              window.dispatchEvent(
+                new CustomEvent("action-follow", {
+                  detail: { entry: item, target: t.id, response: true },
+                }),
+              );
+          }
+        }
+        for (const s of card.lines) {
+          const r = s.roll;
+          make(box, "small", s.label + " · " + r.label);
+          const bonus = Number(/([+-]\d+)/.exec(r.label)?.[1] ?? 0);
+          const calc = make(box, "strong");
+          const keep = r.label.endsWith(" ADV")
+            ? Math.max(...r.values)
+            : r.label.endsWith(" DIS")
+              ? Math.min(...r.values)
+              : undefined;
+          r.values.forEach((v, i) => {
+            if (i) calc.append(keep !== undefined ? ", " : " + ");
+            if (keep !== undefined && i !== r.values.indexOf(keep))
+              make(calc, "s", String(v));
+            else calc.append(String(v));
+          });
+          calc.append(
+            (bonus > 0 ? " + " + bonus : bonus < 0 ? " − " + -bonus : "") +
+              " = " +
+              r.total,
+          );
+        }
+        if (card.note) make(box, "p", card.note);
+        const follow = (label: string, target?: string, half = false) => {
+          const button = make(box, "button", label);
+          button.onclick = () =>
+            window.dispatchEvent(
+              new CustomEvent("action-follow", {
+                detail: { entry: item, target, half },
+              }),
+            );
+        };
+        const change = amount(card);
+        if (change)
+          for (const t of card.targets) {
+            if (t.applied !== undefined) {
+              make(box, "small", t.name + " · applied " + t.applied);
+              continue;
+            }
+            if (!t.page || !w.referee || w.preview) continue;
+            const suffix = card.targets.length > 1 ? " · " + t.name : "";
+            follow(
+              (change > 0 ? "Apply healing" : "Apply damage") + suffix,
+              t.id,
+            );
+            if (change < -1) follow("Half" + suffix, t.id, true);
+          }
+        if (
+          !form.hidden &&
+          card.request &&
+          (w.referee || item.sender === session?.me.id)
+        )
+          follow("Roll again");
+      } else if (item.roll) {
         const r = item.roll,
           card = make(block, "div");
         card.className = "chatRoll";

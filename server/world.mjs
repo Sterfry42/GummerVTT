@@ -1,5 +1,22 @@
 import "../src/packages/revised.ts";
-import { readSheet } from "../src/sections.ts";
+import { readFileSync } from "node:fs";
+import { gunzipSync } from "node:zlib";
+import { setRecords } from "../src/packages/fiveActions.ts";
+setRecords(
+  JSON.parse(
+    gunzipSync(
+      Buffer.from(
+        readFileSync(
+          new URL("../src/packages/revised.txt", import.meta.url),
+          "utf8",
+        ),
+        "base64",
+      ),
+    ),
+  ),
+);
+import { execute, applyEffect } from "../src/actions.ts";
+import { readSheet, writeSheet } from "../src/sections.ts";
 import {
   transition,
   initiative,
@@ -9,6 +26,7 @@ import {
 import { isType } from "../src/packages/policy.ts";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual as equal } from "node:util";
+import { translate } from "../src/interactions.ts";
 import { newBoard, parseBoard } from "../src/model.ts";
 import { rollMode } from "../src/dice.ts";
 export const check = (condition, message = "Access denied") => {
@@ -236,11 +254,38 @@ export function project(w, u) {
                     color,
                     size,
                     flipped: t.flipped,
+                    properties: {
+                      side: ["party", "hostile", "neutral"].includes(
+                        t.properties?.side,
+                      )
+                        ? t.properties.side
+                        : t.instance
+                          ? "hostile"
+                          : isType(
+                                w.pages.find((p) => p.id === t.target?.objectId)
+                                  ?.typeId ?? "",
+                                "core.pc",
+                              )
+                            ? "party"
+                            : undefined,
+                    },
                     art,
                     target: visible.has(t.target?.objectId)
                       ? t.target
                       : undefined,
                   }),
+              ...(gm
+                ? {
+                    playerControlled:
+                      w.controls.some(
+                        (c) =>
+                          c.board === id && c.token === t.id && c.user !== "gm",
+                      ) ||
+                      Object.values(w.activePC ?? {}).includes(
+                        t.target?.objectId,
+                      ),
+                  }
+                : {}),
               movable: canMove(w, u, id, t),
             };
           }),
@@ -299,7 +344,11 @@ export function project(w, u) {
           boards.some(
             ([id, b]) =>
               id === e.board &&
-              (!e.token || b.tokens.some((t) => t.id === e.token)),
+              (!e.token || b.tokens.some((t) => t.id === e.token)) &&
+              (!e.card ||
+                e.card.targets.every((x) =>
+                  b.tokens.some((t) => t.id === x.id),
+                )),
           ),
       )
       .filter(
@@ -309,7 +358,22 @@ export function project(w, u) {
           (e.audience === "blind" && gm) ||
           (e.audience !== "blind" && e.sender === u.id) ||
           (e.audience === "whisper" && e.recipient === u.id),
-      ),
+      )
+      .map((e) => {
+        if (gm || !e.card) return e;
+        const card = structuredClone(e.card);
+        for (const t of card.targets) {
+          if (t.instance || !visible.has(t.page)) delete t.verdict;
+          delete t.instance;
+          if (!visible.has(t.page)) delete t.page;
+        }
+        if (!visible.has(e.actor)) {
+          delete card.request;
+          return { ...e, actor: undefined, card };
+        }
+        if (e.sender !== u.id) delete card.request;
+        return { ...e, card };
+      }),
     rolls: w.rolls,
     boards,
     documents,
@@ -375,7 +439,34 @@ export function apply(w, u, m, users) {
     p = w.pages.find((x) => x.id === m.page);
   const board = w.boards.find(([id]) => id === m.board)?.[1];
   const token = board?.tokens.find((t) => t.id === m.token);
-  if (m.op === "event") {
+  const sheets = { docs: new Map(w.documents) };
+  function saveSheet(p, t, data) {
+    if (t?.instance) {
+      t.instance.properties = data.properties;
+      board.versionCounter = (board.versionCounter ?? 0) + 1;
+    } else {
+      writeSheet(sheets, p, data);
+      p.revision++;
+      p.updatedBy = u.id;
+      p.updatedAt = Date.now();
+    }
+  }
+  if (m.op === "applyEffect") {
+    const entry = w.feed?.find((e) => e.id === m.entry);
+    check(gm && entry?.card && entry.board === m.board && board && token);
+    check(
+      ["public", "gm", "blind"].includes(entry.audience) ||
+        entry.sender === u.id ||
+        entry.recipient === u.id,
+    );
+    const p = w.pages.find((p) => p.id === token.target?.objectId);
+    check(p);
+    const data = token.instance
+      ? { ...p, properties: token.instance.properties }
+      : readSheet(sheets, p);
+    applyEffect(entry.card, token, data, m.half === true);
+    saveSheet(p, token, data);
+  } else if (m.op === "event") {
     check(board && seesBoard(w, u, board) && m.command);
     const before = w.events?.find((e) => e.board === board.id);
     const after = transition(
@@ -510,6 +601,29 @@ export function apply(w, u, m, users) {
     );
     if (m.user !== "inherit")
       w.controls.push({ board: board.id, token: token.id, user: m.user });
+  } else if (m.op === "moveGroup") {
+    check(
+      board &&
+        seesBoard(w, u, board) &&
+        Array.isArray(m.from) &&
+        m.from.length &&
+        m.from.length <= board.tokens.length &&
+        new Set(m.from.map((t) => t.id)).size === m.from.length,
+    );
+    const group = m.from.map((p) => {
+      const t = board.tokens.find((t) => t.id === p.id);
+      check(
+        t && t.x === p.x && t.y === p.y && canMove(w, u, board.id, t),
+        "Selection changed or cannot move",
+      );
+      return t;
+    });
+    check(
+      Number.isFinite(m.dx) &&
+        Number.isFinite(m.dy) &&
+        translate(group, m.dx, m.dy, () => true),
+    );
+    board.versionCounter = (board.versionCounter ?? 0) + 1;
   } else if (m.op === "move") {
     check(token && seesBoard(w, u, board) && canMove(w, u, board.id, token));
     check(
@@ -563,7 +677,7 @@ export function apply(w, u, m, users) {
     p.revision++;
     p.updatedBy = u.id;
     p.updatedAt = Date.now();
-  } else if (m.op === "chat" || m.op === "roll") {
+  } else if (m.op === "chat" || m.op === "roll" || m.op === "action") {
     check(["gm", "player"].includes(u.role));
     const audience = m.audience ?? "public";
     check(["public", "gm", "self", "blind", "whisper"].includes(audience));
@@ -590,7 +704,74 @@ export function apply(w, u, m, users) {
       entry.actor = actor.id;
       entry.who = actor.title;
     }
-    if (m.op === "chat") {
+    if (m.op === "roll" && m.token) {
+      check(
+        token &&
+          seesBoard(w, u, board) &&
+          token.target?.objectId === entry.actor &&
+          (gm || (!token.hidden && !token.instance)),
+      );
+      entry.token = token.id;
+      entry.board = board.id;
+      entry.who = token.name;
+      if (token.hidden) entry.audience = "self";
+    }
+    if (m.op === "action") {
+      const actor = w.pages.find((p) => p.id === m.actor);
+      check(actor && (gm || ownsPC(w, u, actor)));
+      check(!m.board || (board && seesBoard(w, u, board)));
+      check(
+        !m.token ||
+          (token &&
+            token.target?.objectId === actor.id &&
+            (gm || (!token.hidden && !token.instance))),
+      );
+      const read = (id) => {
+        const p = w.pages.find((p) => p.id === id);
+        if (!p || (!gm && access(w, u, p) === "none")) return;
+        return readSheet(
+          gm
+            ? sheets
+            : { docs: new Map([[p.id, publicDoc(sheets.docs.get(p.id))]]) },
+          p,
+        );
+      };
+      const data = token?.instance
+        ? { ...actor, title: token.name, properties: token.instance.properties }
+        : read(actor.id);
+      const visibleBoard = board && {
+        ...board,
+        tokens: board.tokens.filter((t) => gm || !t.hidden),
+      };
+      const result = execute(
+        {
+          actor: data,
+          token,
+          board: visibleBoard,
+          read,
+          resolveTarget: (id) => {
+            const target = w.pages.find((p) => p.id === id);
+            return target && readSheet(sheets, target);
+          },
+          enabled: (id) => !w.disabled?.includes(id),
+          event: w.events?.find((e) => e.board === board?.id),
+        },
+        m,
+      );
+      if (result.changed) saveSheet(actor, token, data);
+      entry.card = result.card;
+      entry.token = token?.id;
+      entry.board = board?.id;
+      entry.who = token?.name ?? actor.title;
+      if (
+        gm &&
+        (token?.hidden ||
+          result.card.targets.some(
+            (x) => board.tokens.find((t) => t.id === x.id)?.hidden,
+          ))
+      )
+        entry.audience = "self";
+    } else if (m.op === "chat") {
       check(
         typeof m.text === "string" && m.text.trim() && m.text.length <= 2000,
         "Invalid message",
@@ -610,7 +791,8 @@ export function apply(w, u, m, users) {
       );
       const r = rollMode(m.expr, m.mode);
       entry.roll = r;
-      if (audience === "public") w.rolls.unshift({ who: entry.who, ...r });
+      if (entry.audience === "public" && !entry.token)
+        w.rolls.unshift({ who: entry.who, ...r });
       w.rolls.length = Math.min(w.rolls.length, 30);
     }
     (w.feed ??= []).push(entry);

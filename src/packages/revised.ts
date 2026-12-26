@@ -3,7 +3,9 @@ import { register, types, type Page, type PageType } from "./registry.ts";
 import type { Sheet } from "./sheets.ts";
 import type { Workspace } from "../storage.ts";
 import { writeSheet, readSheet } from "../sections.ts";
+import { fiveActions, verdict, installHealth } from "./fiveActions.ts";
 export type Record5 = {
+  activities?: import("./fiveActions.ts").Activity[];
   id: string;
   name: string;
   group: string;
@@ -80,7 +82,7 @@ extend(
   "pc",
   "con wis cha class subclass race background level speed success failure skills saves slots resources spells",
 );
-extend("npc", "generic", "con wis cha speed cr");
+extend("npc", "generic", "con wis cha speed cr saves creature");
 extend(
   "spell",
   "page",
@@ -110,12 +112,15 @@ export function recordType(r: Record5) {
 export const pkg = "five.revised";
 register({
   id: pkg,
+  actions: fiveActions,
+  verdict,
   name: "5e Revised",
   version: "6.1.2",
   types: templates,
   views: ["document", "database"],
   blocks: [],
 });
+installHealth();
 export function materialize(
   w: Workspace,
   r: Record5,

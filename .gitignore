@@ -1,4 +1,6 @@
 node_modules/
+.local-art/
+__pycache__/
 dist/
 data/
 .DS_Store

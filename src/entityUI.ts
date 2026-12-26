@@ -1,3 +1,5 @@
+import { beginPlacement, placeable } from "./placement";
+import { hasActions, sheetActions } from "./actionUI";
 import { face } from "./identity";
 import { pageSource, pageDrag } from "./references";
 import {
@@ -193,7 +195,7 @@ export function entities(
       face(w, {
         token: t,
         action: () => {
-          table.selected = t.id;
+          // Locating an inspected token preserves the acting selection.
           table.invalidate();
           shell.dispatchEvent(
             new CustomEvent("locate-token", { detail: t.id }),
@@ -307,6 +309,11 @@ export function entities(
         );
         const placeable =
           w.referee && ref.copy && sheetFor(w, ref.typeId)?.placeable;
+        if (placeable)
+          b.oncontextmenu = (e) =>
+            contextMenu(e, [
+              { label: "Place on Board", run: () => beginPlacement(ref.id) },
+            ]);
         if (placeable || ref.give) {
           b.draggable = true;
           b.title = placeable
@@ -357,7 +364,7 @@ export function entities(
             {
               label: "Place at center",
               visible: () => w.referee && !!spec.placeable,
-              run: () => add(p),
+              run: () => beginPlacement(p.id),
             },
             {
               label: "More actions…",
@@ -387,6 +394,7 @@ export function entities(
       inspect(copy);
     });
     if (sheetFor(w, p.typeId)?.placeable) {
+      btn(form, "Place on Board", () => beginPlacement(p.id), "accent");
       const label = el(form, "label", "Quantity");
       const qty = el(label, "input");
       qty.type = "number";
@@ -560,6 +568,10 @@ export function entities(
       portrait.title = "Change portrait";
       portrait.append(face(w, { page: p, token: t }));
       portrait.disabled = !!t;
+      if (placeable(w, p.typeId))
+        btn(body, "Place on Board", () => beginPlacement(p.id));
+      if (hasActions(w, p, t))
+        btn(body, "Actions", () => sheetActions(w, p, t));
       const name = el(hero, "input");
       name.value = data.title;
       name.maxLength = 60;

@@ -9,6 +9,11 @@ import {
 import { slots } from "./packages/pc";
 import { face } from "./identity";
 import { prefs, people } from "./players";
+import { placements } from "./placement";
+import { localArt } from "./localArt";
+import { installActions } from "./actionUI";
+import { shift } from "./modifiers";
+import { writeSheet } from "./sections";
 import { tracker } from "./tracker";
 import { diceTray } from "./tray";
 import { artwork, readSheet } from "./sections";
@@ -145,22 +150,17 @@ export function mountBoard(
   const key = historyKey + (inline ? ":inline" : ":full");
   const table = new Table();
   table.board = board;
+  table.warn = notify;
   table.canMove = (t) =>
     ws.referee ||
     (!ws.preview && !!(t as Token & { movable?: boolean }).movable);
   function resolveArt(t: Token) {
     const linked = ws.pages.get(t.target?.objectId ?? "");
     return linked && sheetFor(ws, linked.typeId)?.document
-      ? artwork(ws, linked)
+      ? artwork(ws, linked) || localArt(linked.semanticKey, true) || t.art
       : t.art;
   }
   table.resolveArt = resolveArt;
-  table.owns = (t) =>
-    !ws.referee &&
-    (
-      ws.pages.get(t.target?.objectId ?? "") as
-        (Page & { right?: string }) | undefined
-    )?.right === "owner";
   table.preview = (token, point) => ws.remote?.previewMove?.(id, token, point);
   const receive = (event: Event) => {
     const g = (event as CustomEvent).detail;
@@ -170,7 +170,10 @@ export function mountBoard(
     });
   };
   window.addEventListener("movement-preview", receive);
-  const cancel = () => table.cancel();
+  const cancel = () => {
+    table.space = false;
+    table.cancel();
+  };
   window.addEventListener("blur", cancel);
   document.addEventListener("visibilitychange", cancel);
 
@@ -202,8 +205,7 @@ export function mountBoard(
   }
   function locate(t: Token) {
     table.cancel();
-    table.selected = t.id;
-    table.center = { x: t.x, y: t.y };
+    table.focusTokens([t]);
     render();
     shell.focus({ preventScroll: true });
     announce(t);
@@ -261,8 +263,53 @@ export function mountBoard(
     const t = board.find((e as CustomEvent).detail);
     if (t) locate(t);
   });
+  type GroupMove = {
+    from: { id: string; x: number; y: number }[];
+    dx: number;
+    dy: number;
+  };
+  const moves: GroupMove[] = [],
+    reversed: GroupMove[] = [];
+  function playerTravel(from: GroupMove[], to: GroupMove[]) {
+    const op = from.at(-1);
+    if (!op || !ws.remote?.moveGroup) return;
+    const prior = op.from.map(({ id, x, y }) => ({
+      id,
+      x: x + op.dx,
+      y: y + op.dy,
+    }));
+    if (
+      !prior.every((p) => {
+        const t = board.find(p.id);
+        return t && table.canMove(t) && t.x === p.x && t.y === p.y;
+      })
+    ) {
+      notify("Tokens have moved since that edit.");
+      return;
+    }
+    if (ws.remote.moveGroup(id, prior, -op.dx, -op.dy)) {
+      from.pop();
+      to.push({ from: prior, dx: -op.dx, dy: -op.dy });
+    }
+  }
   function commit() {
     if (!ws.referee && ws.remote) {
+      if (table.selection.size > 1 && ws.remote.moveGroup) {
+        const from = last.tokens
+          .filter((t) => table.selection.has(t.id))
+          .map(({ id, x, y }) => ({ id, x, y }));
+        const anchor = from[0],
+          now = board.find(anchor.id)!;
+        const dx = now.x - anchor.x,
+          dy = now.y - anchor.y;
+        if (ws.remote.moveGroup(id, from, dx, dy)) {
+          moves.push({ from, dx, dy });
+          if (moves.length > 50) moves.shift();
+          reversed.length = 0;
+        }
+        sync();
+        return;
+      }
       const t = board.find(table.selected),
         prev = t && last.tokens.find((x) => x.id === t.id);
       if (
@@ -341,6 +388,9 @@ export function mountBoard(
         library.inspect(target);
       }
     });
+  const placement = library
+    ? placements(ws, shell, table, library.add)
+    : undefined;
   function inspect(t: Token) {
     if (!ws.referee && !ws.pages.has(t.target?.objectId ?? "")) return;
     const linked = ws.pages.get(t.target?.objectId ?? "");
@@ -351,7 +401,12 @@ export function mountBoard(
   }
   const hud = document.createElement("div");
   hud.id = "actorHud";
-  if (!inline) host.after(hud);
+  if (!inline) {
+    if (ws.referee) {
+      hud.classList.add("gmHud");
+      shell.querySelector(".playfield")!.append(hud);
+    } else host.after(hud);
+  }
   let collapsed = localStorage.getItem("gummer.hud") === "compact";
   function actorHud() {
     if (inline) return;
@@ -373,11 +428,10 @@ export function mountBoard(
         );
       hud.append(strip);
     }
-    if (ws.referee) return;
-    const token = board.data.tokens.find(
-      (t) => t.target?.objectId === ws.activePC,
-    );
-    const actor = ws.pages.get(ws.activePC ?? "");
+    const context = play?.actor();
+    const token = context?.token;
+    controlled = token?.id ?? "";
+    const actor = ws.pages.get(context?.actor.id ?? "");
     if (!actor || !ws.editable(actor)) return;
     const spec = sheetFor(ws, actor.typeId);
     if (!spec) return;
@@ -394,7 +448,9 @@ export function mountBoard(
       localStorage.setItem("gummer.hud", collapsed ? "compact" : "full");
       actorHud();
     });
-    if (token)
+    const action = play?.menu().find((a) => a.label === "Actions");
+    if (action) add(action.label, action.run);
+    if (token && !ws.referee)
       for (const a of turns?.actions(token) ?? [])
         if (a.visible?.()) add(a.label, a.run);
     if (collapsed) return;
@@ -441,7 +497,15 @@ export function mountBoard(
       });
     add("Sheet", sheet);
     if (token) add("Locate", () => locate(token));
-    if (!ws.preview) add("Roll", () => diceTray(undefined, actor));
+    if (!ws.preview)
+      add("Roll", () =>
+        diceTray(undefined, {
+          id: actor.id,
+          title: token?.name ?? actor.title,
+          token: token?.id,
+          board: id,
+        }),
+      );
     if (!ws.referee && ws.remote?.choose && !ws.preview)
       add("Switch", ws.remote.choose);
   }
@@ -450,12 +514,150 @@ export function mountBoard(
   const turns = inline
     ? undefined
     : tracker(library!.panels, ws, table, locate, notify, render);
+  const play = inline
+    ? undefined
+    : installActions(ws, {
+        table,
+        shell,
+        combat: () => turns?.get(),
+        commit,
+        render,
+      });
+  let controlled = "";
+  table.owns = (t) => controlled === t.id;
+  function groupActions(): Action[] {
+    const group = table.group,
+      gm = () => ws.referee,
+      ids = group.map((t) => t.id);
+    const combat = turns?.get();
+    function affect(condition: boolean) {
+      const value = prompt(
+        condition ? "Condition to add" : "Damage (negative heals)",
+      );
+      if (
+        !value?.trim() ||
+        (!condition && !Number.isSafeInteger(Number(value)))
+      )
+        return;
+      const changed = new Set<string>();
+      for (const t of group) {
+        const p = ws.pages.get(t.target?.objectId ?? "");
+        const key = t.instance?.id ?? p?.id;
+        if (!p || !key || changed.has(key)) {
+          if (!p && condition) (t.properties ??= {}).status = value;
+          continue;
+        }
+        changed.add(key);
+        const data = t.instance
+          ? { ...p, properties: t.instance.properties }
+          : readSheet(ws, p);
+        const spec = sheetFor(ws, p.typeId);
+        if (condition) {
+          const k = "standard.conditions";
+          if (!(k in data.properties)) {
+            (t.properties ??= {}).status = value;
+            continue;
+          }
+          data.properties[k] = [
+            ...new Set([
+              ...String(data.properties[k] || "").split(/, */),
+              value.trim(),
+            ]),
+          ]
+            .filter(Boolean)
+            .join(", ");
+        } else if (spec?.health) {
+          const [hp, max] = spec.health;
+          if (typeof data.properties[hp] !== "number") continue;
+          if (spec.adjustHealth) spec.adjustHealth(data, -Number(value));
+          else
+            data.properties[hp] = Math.max(
+              0,
+              Math.min(
+                Number(data.properties[max] ?? Infinity),
+                Number(data.properties[hp]) - Number(value),
+              ),
+            );
+        } else continue;
+        if (!t.instance) {
+          writeSheet(ws, p, data);
+          ws.commit(p);
+        }
+      }
+      commit();
+    }
+    return resolve(ws, { kind: "board", page }, [
+      {
+        label: "Focus selection",
+        primary: true,
+        shortcut: "G",
+        run: () => table.focusTokens(group),
+      },
+      {
+        label: "Add to combat",
+        visible: () =>
+          gm() &&
+          !!turns &&
+          ids.some((k) => !combat?.participants.some((p) => p.id === k)),
+        primary: true,
+        run: () => turns?.group(true),
+      },
+      {
+        label: "Remove from combat",
+        visible: () =>
+          gm() && !!combat?.participants.some((p) => ids.includes(p.id)),
+        run: () => turns?.group(false),
+      },
+      { label: "Apply damage", visible: gm, run: () => affect(false) },
+      { label: "Add condition", visible: gm, run: () => affect(true) },
+      ...[true, false].map((hidden) => ({
+        label: hidden ? "Hide selection" : "Reveal selection",
+        visible: gm,
+        run: () => {
+          for (const t of group) t.hidden = hidden;
+          commit();
+        },
+      })),
+      {
+        label: "Duplicate selection",
+        visible: gm,
+        shortcut: "Mod+D",
+        run: () => {
+          const step = board.data.grid.step;
+          table.selection = new Set(
+            group.map((t) => {
+              const copy = board.add(t, t);
+              copy.x = t.x + step;
+              copy.y = t.y + step;
+              return copy.id;
+            }),
+          );
+          commit();
+        },
+      },
+      {
+        label: "Delete selection",
+        visible: gm,
+        shortcut: "Delete",
+        run: () => {
+          if (confirm("Delete " + ids.length + " tokens?")) {
+            ids.forEach((k) => board.remove(k));
+            table.selected = "";
+            commit();
+          }
+        },
+      },
+    ]);
+  }
   function tokenActions(t: Token) {
+    if (table.selection.size > 1 && table.selection.has(t.id))
+      return groupActions();
     const linked = ws.pages.get(t.target?.objectId ?? "");
     const spec = linked && sheetFor(ws, linked.typeId);
     const gm = () => ws.referee;
     const targeted = table.targets.has(t.id);
     return resolve(ws, { kind: "token", token: t, page: linked }, [
+      ...(play?.menu(t) ?? []),
       {
         label: spec ? "Sheet" : "Edit",
         visible: () => !!spec || gm(),
@@ -484,14 +686,41 @@ export function mountBoard(
         label: "Inspect",
         visible: () => !!library,
         primary: true,
-        run: () => library?.panels.controls.get("inspector")!(true),
+        run: () => {
+          library?.selection(t, tokenActions(t), resource(t));
+          library?.panels.controls.get("inspector")!(true);
+        },
       },
       ...(turns?.actions(t) ?? []),
-      { label: "Locate", run: () => locate(t) },
+      {
+        label: "Set allegiance",
+        visible: gm,
+        run: () => {
+          modal(
+            "Token allegiance",
+            '<label>Side<select id="side"><option value="">Automatic</option><option value="party">Party</option><option value="hostile">Hostile</option><option value="neutral">Neutral</option></select></label><button class="accent">Save</button>',
+            () => {
+              const side = document.getElementById("side") as HTMLSelectElement;
+              if (side.value) (t.properties ??= {}).side = side.value;
+              else if (t.properties) delete t.properties.side;
+              dialog.close();
+              commit();
+            },
+          );
+          (document.getElementById("side") as HTMLSelectElement).value = String(
+            t.properties?.side ?? "",
+          );
+        },
+      },
+      { label: "Locate", shortcut: "G", run: () => locate(t) },
       {
         label: "Roll dice",
         visible: () => ws.referee && !!spec,
-        run: () => diceTray(undefined, linked),
+        run: () =>
+          diceTray(
+            undefined,
+            linked && { id: linked.id, title: t.name, token: t.id, board: id },
+          ),
       },
       {
         label: "Character sheet",
@@ -615,6 +844,11 @@ export function mountBoard(
   function boardActions(point = table.center) {
     return resolve(ws, { kind: "board", page }, [
       {
+        label: "Place on Board",
+        visible: () => !!placement && ws.referee && !ws.preview,
+        run: () => placement?.choose(),
+      },
+      {
         label: "New marker",
         visible: () => ws.referee && !inline,
         run: () => editor(undefined, "", point),
@@ -656,18 +890,19 @@ export function mountBoard(
     ]);
   }
   table.onContext = (e, p, t) => {
-    table.selected = t?.id ?? "";
-    render();
     contextMenu(e, t ? tokenActions(t) : boardActions(p));
   };
   shell.addEventListener("get-commands", (e) => {
     const t = board.find(table.selected);
     (e as CustomEvent<Action[]>).detail.push(
       ...boardActions(),
+      ...(play?.commands() ?? []),
       ...(t ? tokenActions(t) : []),
     );
   });
   function render() {
+    for (const k of table.selection)
+      if (!board.find(k)) table.selection.delete(k);
     turns?.draw();
     actorHud();
     library?.sync();
@@ -677,7 +912,10 @@ export function mountBoard(
     const available = selected ? tokenActions(selected) : [];
     if (selected && table.tool === "select") {
       const name = document.createElement("b");
-      name.textContent = selected.name;
+      name.textContent =
+        table.selection.size > 1
+          ? table.selection.size + " selected"
+          : selected.name;
       actions.append(
         face(ws, {
           token: selected,
@@ -695,7 +933,7 @@ export function mountBoard(
             "Target " + selected.name;
         }
       }
-      const hp = resource(selected);
+      const hp = table.selection.size === 1 && resource(selected);
       if (hp) actions.append(hp);
       const more = actionButton(actions, { label: "⋯", run: () => {} });
       more.ariaLabel = "More token actions";
@@ -712,12 +950,16 @@ export function mountBoard(
     library?.selection(
       selected,
       available,
-      selected ? resource(selected) : undefined,
+      selected && table.selection.size === 1 ? resource(selected) : undefined,
     );
     $("name").textContent = page.title;
 
-    input("undo").disabled = !undo.length;
-    input("redo").disabled = !redo.length;
+    if (!ws.referee) {
+      const hideHistory = !moves.length && !reversed.length;
+      input("undo").hidden = input("redo").hidden = hideHistory;
+    }
+    input("undo").disabled = !(ws.referee ? undo : moves).length;
+    input("redo").disabled = !(ws.referee ? redo : reversed).length;
     $("count").textContent = String(b.tokens.length);
     $("snap").classList.toggle("active", b.grid.snap);
     $("snap").setAttribute("aria-pressed", String(b.grid.snap));
@@ -728,7 +970,7 @@ export function mountBoard(
         : "No visible tokens on this scene.";
     for (const t of b.tokens) {
       const row = document.createElement("div");
-      row.className = "token" + (t.id === table.selected ? " selected" : "");
+      row.className = "token" + (table.selection.has(t.id) ? " selected" : "");
       row.innerHTML =
         '<button title="Edit token"><span class="avatar"></span><b></b></button><button title="Locate token"><i data-lucide="crosshair"></i></button>';
       row.querySelector("b")!.textContent =
@@ -745,8 +987,6 @@ export function mountBoard(
       focus.setAttribute("aria-pressed", String(t.id === table.selected));
       focus.onclick = () => locate(t);
       row.oncontextmenu = (e) => {
-        table.selected = t.id;
-        render();
         contextMenu(e, tokenActions(t));
       };
       $("items").append(row);
@@ -922,8 +1162,12 @@ export function mountBoard(
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 30000);
   }
-  click("undo", () => travel(undo, redo));
-  click("redo", () => travel(redo, undo));
+  click("undo", () =>
+    ws.referee ? travel(undo, redo) : playerTravel(moves, reversed),
+  );
+  click("redo", () =>
+    ws.referee ? travel(redo, undo) : playerTravel(reversed, moves),
+  );
 
   click("add", () => editor());
   if (inline) $("add").remove();
@@ -956,13 +1200,14 @@ export function mountBoard(
   click("help", () =>
     modal(
       "Controls",
-      "<label>Cycle tokens<b>[ / ]</b></label><label>Move token<b>Drag or arrows</b></label><label>Edit / deselect<b>Enter / Esc</b></label><label>Pan without selection<b>Arrows</b></label><label>Zoom<b>+ / −</b></label><label>Open sheet<b>Double-click or Enter</b></label><label>Edit token<b>Selection or Scene Contents</b></label><label>Pan<b>Drag empty space</b></label><label>Zoom<b>Scroll or pinch</b></label><label>Select / Pan / Measure<b>V / H / M</b></label><label>Entity Browser<b>T</b></label><label>Duplicate<b>Ctrl / ⌘ D</b></label><label>Delete selected<b>Delete</b></label><label>Toggle snap<b>S</b></label><label>Ignore snap<b>Alt + drag</b></label><label>Flip token<b>F</b></label><label>Target / untarget<b>R</b></label><label>Context menu<b>Shift + F10</b></label><label>Back / forward<b>Alt + ← / →</b></label><label>Cancel movement<b>Esc</b></label><label>Rings<b>White selected · Pink target · Gold turn · Mint owned</b></label><label>Recenter<b>Shift + F</b></label><label>Board files<b>Scene menu & settings</b></label>",
+      "<label>Cycle tokens<b>[ / ]</b></label><label>Move token<b>Drag or arrows</b></label><label>Edit / deselect<b>Enter / Esc</b></label><label>Pan without selection<b>Arrows</b></label><label>Zoom<b>+ / −</b></label><label>Open sheet<b>Double-click or Enter</b></label><label>Edit token<b>Selection or Scene Contents</b></label><label>Pan<b>Right / middle drag or Space + drag</b></label><label>Select group<b>Drag empty space · Shift adds</b></label><label>Focus selection<b>G · Shift + G keeps zoom</b></label><label>Attack in combat<b>Drag onto enemy · Shift moves</b></label><label>Place again<b>Shift + click</b></label><label>Configure rolls<b>Hold Shift</b></label><label>Zoom<b>Scroll or pinch</b></label><label>Select / Pan / Measure<b>V / H / M</b></label><label>Entity Browser<b>T</b></label><label>Duplicate<b>Ctrl / ⌘ D</b></label><label>Delete selected<b>Delete</b></label><label>Toggle snap<b>S</b></label><label>Ignore snap<b>Alt + drag</b></label><label>Flip token<b>F</b></label><label>Target / untarget<b>R</b></label><label>Context menu<b>Shift + F10</b></label><label>Back / forward<b>Alt + ← / →</b></label><label>Cancel movement<b>Esc</b></label><label>Rings<b>White selected · Pink target · Gold turn · Mint owned</b></label><label>Recenter<b>Shift + F</b></label><label>Board files<b>Scene menu & settings</b></label>",
     ),
   );
   const tools = shell.querySelectorAll<HTMLButtonElement>("[data-tool]");
   function select(tool: Tool) {
     if (table.tool !== tool) {
       table.cancel();
+      table.stopAim();
       table.tool = tool;
       render();
     }
@@ -989,6 +1234,23 @@ export function mountBoard(
       contextMenu(e, t ? tokenActions(t) : boardActions());
     }
   };
+  const holdSpace = (e: KeyboardEvent) => {
+    if (
+      !inline &&
+      e.code === "Space" &&
+      e.target === document.body &&
+      !e.defaultPrevented &&
+      !document.querySelector("dialog[open]")
+    ) {
+      table.space = true;
+      e.preventDefault();
+    }
+  };
+  window.addEventListener("keydown", holdSpace);
+  const release = (e: KeyboardEvent) => {
+    if (e.code === "Space") table.space = false;
+  };
+  window.addEventListener("keyup", release);
   shell.onkeydown = (e) => {
     if (
       e.defaultPrevented ||
@@ -998,11 +1260,32 @@ export function mountBoard(
     )
       return;
     e.stopPropagation();
+    if (e.target === shell && e.code === "Space") {
+      table.space = true;
+      e.preventDefault();
+      return;
+    }
     if (dialog.open || e.altKey || (e.repeat && !e.key.startsWith("Arrow")))
       return;
-    const key = e.key.toLowerCase(),
+    const key = e.key === "{" ? "[" : e.key === "}" ? "]" : e.key.toLowerCase(),
       t = board.find(table.selected);
+    if (e.key === "Escape" && table.interacting) {
+      table.cancel();
+      table.stopAim();
+      return;
+    }
     if (e.target === shell) {
+      if (key === "g" && t) {
+        e.preventDefault();
+        table.focusTokens(table.group, e.shiftKey);
+        return;
+      }
+      if (key === "a" && (e.ctrlKey || e.metaKey)) {
+        e.preventDefault();
+        table.selection = new Set(board.data.tokens.map((t) => t.id));
+        render();
+        return;
+      }
       if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
         e.preventDefault();
         shell.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true }));
@@ -1012,7 +1295,7 @@ export function mountBoard(
         return;
     }
     if (e.ctrlKey || e.metaKey) {
-      if (ws.referee && key === "z") {
+      if (key === "z") {
         e.preventDefault();
         $(e.shiftKey ? "redo" : "undo").click();
       }
@@ -1027,11 +1310,13 @@ export function mountBoard(
           return;
         }
         const start = t ? tokens.indexOf(t) : key === "]" ? -1 : 0;
-        locate(
+        const next =
           tokens[
             (start + (key === "]" ? 1 : -1) + tokens.length) % tokens.length
-          ],
-        );
+          ];
+        if (e.shiftKey) table.selection.add(next.id);
+        else table.selected = next.id;
+        locate(next);
         return;
       }
       if (["+", "=", "-"].includes(key)) {
@@ -1051,6 +1336,10 @@ export function mountBoard(
         };
         if (t) {
           if (!table.canMove(t)) return;
+          if (table.selection.size > 1) {
+            table.moveGroup(grid.step * dx, grid.step * dy);
+            return;
+          }
           board.place(t, point, true);
           if (
             Math.abs(t.x - table.center.x) * table.zoom >
@@ -1102,21 +1391,7 @@ export function mountBoard(
     const r = area.getBoundingClientRect(),
       point = table.toWorld({ x: e.clientX - r.left, y: e.clientY - r.top });
     const key = e.dataTransfer?.getData(entityDrag) ?? "";
-    let entity = ws.pages.get(key);
-    const ref = entry(ws, key);
-    if (library && ref?.copy && sheetFor(ws, ref.typeId)?.placeable) {
-      entity = ref.copy(ws);
-      ws.commit(entity);
-      window.dispatchEvent(new Event("page-tree"));
-    }
-    if (library && entity) {
-      if (!sheetFor(ws, entity.typeId)?.placeable) {
-        notify("Choose a character or another placeable entity.");
-        return;
-      }
-      library.add(entity, point);
-      return;
-    }
+    if (key && placement?.drop(key, point)) return;
     if (!f) return;
     try {
       const data = await readImage(f);
@@ -1211,8 +1486,13 @@ export function mountBoard(
     toolsByScene.set(key, { tool: table.tool, selected: table.selected });
     window.removeEventListener("art-change", render);
     window.removeEventListener("players-update", actorHud);
+    window.removeEventListener("keyup", release);
+    window.removeEventListener("keydown", holdSpace);
+    table.stopAim();
+    table.cancel();
     hud.remove();
     window.removeEventListener("property-update", render);
+    play?.dispose();
     turns?.dispose();
     table.cancel();
     window.removeEventListener("movement-preview", receive);

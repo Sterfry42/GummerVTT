@@ -156,7 +156,10 @@ export function patch(w, u, m) {
     }
     check(data.id === key);
     boardCheck(data);
-    for (const t of data.tokens) delete t.movable;
+    for (const t of data.tokens) {
+      delete t.movable;
+      delete t.playerControlled;
+    }
     data.versionCounter = (base ?? 0) + 1;
     boards.set(key, data);
   }

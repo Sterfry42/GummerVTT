@@ -1,3 +1,4 @@
+import { standardActions } from "../standardActions.ts";
 import { parents } from "./policy.ts";
 import { character, item, type Sheet } from "./sheets.ts";
 import { type JSONContent } from "@tiptap/core";
@@ -41,6 +42,12 @@ export type PageType = {
   suggested: string[];
 };
 interface Package {
+  actions?: import("../actions.ts").Provider;
+  verdict?: (
+    lines: import("../actions.ts").ResultLine[],
+    token: import("../model.ts").Token,
+    ctx: import("../actions.ts").Context,
+  ) => string | undefined;
   dice?: { sides: number; label?: string; shape?: 4 | 6 | 8 | 10 | 12 | 20 }[];
   commands?: import("../commands.ts").Provider;
   name?: string;
@@ -81,6 +88,7 @@ function reference(
 }
 register({
   id: "gummer.standard",
+  actions: standardActions,
   name: "Standard notebook",
   version: "1",
   views: ["document", "database"],

@@ -11,6 +11,17 @@ export const url = (key: string) =>
   Object.hasOwn(assets, key) ? assets[key] : (storedAssets.get(key) ?? key);
 export type Tool = "select" | "hand" | "measure";
 
+import { boxSelection, focusFrame, translate } from "./interactions";
+import { prefs } from "./players";
+import { shift } from "./modifiers";
+export type Aim = {
+  hint: string;
+  valid?: (t: Token) => boolean;
+  preview?: Token;
+  radius?: number;
+  click: (point: Point, t: Token | undefined, append: boolean) => void;
+  cancel?: () => void;
+};
 export class Table extends Phaser.Scene {
   board!: Board;
   alwaysLabels = localStorage.getItem("gummer.labels") === "always";
@@ -42,7 +53,77 @@ export class Table extends Phaser.Scene {
     this.cancel();
   }
 
-  selected = "";
+  selection = new Set<string>();
+  get selected() {
+    return [...this.selection].at(-1) ?? "";
+  }
+  set selected(id: string) {
+    this.selection = new Set(id ? [id] : []);
+  }
+  get group() {
+    return this.board.data.tokens.filter((t) => this.selection.has(t.id));
+  }
+  space = false;
+  aim?: Aim;
+  pointer?: Point;
+  private rectangle?: Point[];
+  private focusUntil = 0;
+  private focused = new Set<string>();
+  private animation = 0;
+  private attack?: { hint: string; run: () => void };
+  attackPreview: (t: Token, p: Point) => Table["attack"] = () => undefined;
+  warn = (_s: string) => {};
+  focusTokens(tokens: Token[], keep = shift) {
+    if (!tokens.length || !this.surface) return;
+    this.cancel();
+    const dest = focusFrame(
+      tokens,
+      this.board.data.grid.step,
+      this.scale.width,
+      this.scale.height,
+      this.zoom,
+      keep,
+    );
+    const start = performance.now(),
+      from = { ...this.center, zoom: this.zoom },
+      duration =
+        prefs.motion && !matchMedia("(prefers-reduced-motion: reduce)").matches
+          ? 260
+          : 0;
+    this.focused = new Set(tokens.map((t) => t.id));
+    this.focusUntil = start + 1050;
+    const tick = () => {
+      const t = duration
+        ? 1 - (1 - Math.min(1, (performance.now() - start) / duration)) ** 3
+        : 1;
+      this.center = {
+        x: from.x + (dest.x - from.x) * t,
+        y: from.y + (dest.y - from.y) * t,
+      };
+      this.zoom = from.zoom + (dest.zoom - from.zoom) * t;
+      this.onZoom();
+      this.invalidate();
+      if (t < 1) this.animation = requestAnimationFrame(tick);
+    };
+    tick();
+  }
+  stopAim() {
+    const old = this.aim;
+    this.aim = undefined;
+    old?.cancel?.();
+    this.invalidate();
+  }
+  get interacting() {
+    return !!(this.drag || this.aim);
+  }
+  moveGroup(dx: number, dy: number) {
+    if (!translate(this.group, dx, dy, this.canMove)) {
+      this.warn("Every selected token must be movable.");
+      return;
+    }
+    this.onChange();
+  }
+
   tool: Tool = "select";
   center = { x: 0, y: 0 };
   zoom = 1;
@@ -56,6 +137,11 @@ export class Table extends Phaser.Scene {
   private dirty = true;
   private measurement?: Point[];
   private drag?: {
+    button: number;
+    select: boolean;
+    add: boolean;
+    initial: Set<string>;
+    aim?: Aim;
     start: Point;
     world: Point;
     origin: Point;
@@ -80,12 +166,7 @@ export class Table extends Phaser.Scene {
       this.invalidate();
     });
     const canvas = this.game.canvas;
-    canvas.oncontextmenu = (e) => {
-      if (e.shiftKey) return;
-      this.cancel();
-      const p = this.toWorld(pos(e));
-      this.onContext(e, p, this.hit(p));
-    };
+    canvas.oncontextmenu = (e) => e.preventDefault();
     const pos = (e: MouseEvent) => {
       const rect = canvas.getBoundingClientRect();
       return { x: e.clientX - rect.left, y: e.clientY - rect.top };
@@ -95,7 +176,9 @@ export class Table extends Phaser.Scene {
       this.scaleAt(this.zoom * Math.exp(-e.deltaY * 0.0014), pos(e));
     };
     canvas.onpointerdown = (e) => {
-      if (e.button > 1) return;
+      if (e.button > 2) return;
+      cancelAnimationFrame(this.animation);
+      if (e.button === 2) e.preventDefault();
       canvas.setPointerCapture(e.pointerId);
       const start = pos(e),
         world = this.toWorld(start);
@@ -104,18 +187,20 @@ export class Table extends Phaser.Scene {
         this.cancel(true);
         return;
       }
-      const select = this.tool === "select" && !e.button;
+      const aim = !e.button && !this.space ? this.aim : undefined;
+      const select = !aim && this.tool === "select" && !e.button && !this.space;
       const token = select ? this.hit(world) : undefined;
-      if (select) {
-        this.selected = token?.id || "";
-        this.onSelect();
-      }
       this.drag = {
+        button: e.button,
+        aim,
+        select,
+        add: e.shiftKey,
+        initial: new Set(this.selection),
         start,
         world,
-        origin: { ...(token && this.canMove(token) ? token : this.center) },
-        token: token && this.canMove(token) ? token : undefined,
-        measure: this.tool === "measure" && !e.button,
+        origin: { ...(token ?? this.center) },
+        token,
+        measure: !aim && this.tool === "measure" && !e.button && !this.space,
         moved: false,
         id: e.pointerId,
       };
@@ -151,31 +236,53 @@ export class Table extends Phaser.Scene {
         this.invalidate();
       }
       const hit = this.hit(this.toWorld(p));
-      canvas.style.cursor =
-        this.tool === "hand"
+      this.pointer = this.toWorld(p);
+      if (this.aim) this.invalidate();
+      canvas.style.cursor = this.aim
+        ? "crosshair"
+        : this.space
           ? "grab"
-          : this.tool === "measure"
-            ? "crosshair"
-            : hit
-              ? this.canMove(hit)
-                ? "move"
-                : "pointer"
-              : "default";
+          : this.tool === "hand"
+            ? "grab"
+            : this.tool === "measure"
+              ? "crosshair"
+              : hit
+                ? this.canMove(hit)
+                  ? "move"
+                  : "pointer"
+                : "default";
       if (!d || d.id !== e.pointerId) return;
       const dx = p.x - d.start.x,
         dy = p.y - d.start.y;
       if (!d.moved && Math.hypot(dx, dy) < 3) return;
+      if (!d.moved && d.token && !this.selection.has(d.token.id)) {
+        if (!d.add) this.selection.clear();
+        this.selection.add(d.token.id);
+        this.onSelect();
+      }
       d.moved = true;
+      if (d.aim) return;
       if (d.measure) this.measurement = [d.world, this.toWorld(p)];
       else if (d.token) {
+        if (!this.group.every(this.canMove)) return;
+        this.attack =
+          !e.shiftKey && !d.add && this.selection.size === 1
+            ? this.attackPreview(d.token, this.pointer)
+            : undefined;
         this.ghost ??= { ...d.token };
         this.board.place(
           this.ghost,
           { x: d.origin.x + dx / this.zoom, y: d.origin.y + dy / this.zoom },
           e.altKey,
         );
-        this.sendGhost();
-      } else
+        if (!this.attack && this.selection.size === 1) this.sendGhost();
+        else if (this.sent) {
+          this.preview();
+          this.sent = 0;
+        }
+      } else if (d.select && e.pointerType !== "touch")
+        this.rectangle = [d.world, this.toWorld(p)];
+      else
         this.center = {
           x: d.origin.x - dx / this.zoom,
           y: d.origin.y - dy / this.zoom,
@@ -186,25 +293,56 @@ export class Table extends Phaser.Scene {
       this.touch.delete(e.pointerId);
       const d = this.drag;
       if (!d || d.id !== e.pointerId) return;
-      const ghost = this.ghost;
+      const ghost = this.ghost,
+        rect = this.rectangle,
+        attack = this.attack,
+        p = this.toWorld(pos(e));
       this.cancel();
-      if (
-        d.token &&
-        ghost &&
-        this.canMove(d.token) &&
-        (ghost.x !== d.token.x || ghost.y !== d.token.y)
-      ) {
-        d.token.x = ghost.x;
-        d.token.y = ghost.y;
-        this.onChange();
+      if (!d.moved && d.button === 2) {
+        if (this.aim) this.stopAim();
+        else this.onContext(e, p, this.hit(p));
+        return;
       }
+      if (d.aim) {
+        if (!d.moved && d.aim === this.aim)
+          d.aim.click(p, this.hit(p), e.shiftKey);
+        return;
+      }
+      if (!d.select) return;
+      if (rect)
+        this.selection = boxSelection(
+          this.board.data.tokens,
+          rect[0],
+          rect[1],
+          this.board.data.grid.step,
+          d.add ? d.initial : [],
+        );
+      else if (!d.moved) {
+        if (d.add && d.token) {
+          if (!this.selection.delete(d.token.id))
+            this.selection.add(d.token.id);
+        } else if (!d.add) this.selected = d.token?.id ?? "";
+      } else if (d.token) {
+        if (attack && !e.shiftKey) {
+          attack.run();
+          return;
+        }
+        if (!ghost) {
+          this.warn("Every selected token must be movable.");
+          return;
+        }
+        if (ghost.x !== d.token.x || ghost.y !== d.token.y)
+          this.moveGroup(ghost.x - d.token.x, ghost.y - d.token.y);
+      }
+      this.onSelect();
+      this.invalidate();
     };
     canvas.onlostpointercapture = canvas.onpointercancel = (e) => {
       if (this.touch.has(e.pointerId)) this.cancel();
     };
     canvas.ondblclick = (e) => {
       const t = this.hit(this.toWorld(pos(e)));
-      if (t && this.tool === "select") this.edit(t);
+      if (!this.aim && t && this.tool === "select") this.edit(t);
     };
     this.fit();
     this.ready();
@@ -217,6 +355,9 @@ export class Table extends Phaser.Scene {
     }
   }
   cancel(pinch = false) {
+    cancelAnimationFrame(this.animation);
+    this.attack = undefined;
+    this.rectangle = undefined;
     if (this.ghost) this.preview();
     this.sent = 0;
     this.ghost = undefined;
@@ -245,6 +386,7 @@ export class Table extends Phaser.Scene {
     value: number,
     p = { x: this.scale.width / 2, y: this.scale.height / 2 },
   ) {
+    cancelAnimationFrame(this.animation);
     const a = this.toWorld(p);
     this.zoom = Phaser.Math.Clamp(value, 0.1, 4);
     const b = this.toWorld(p);
@@ -284,7 +426,17 @@ export class Table extends Phaser.Scene {
     const now = performance.now();
     for (const [source, g] of this.shared)
       if (g.expires < now) this.receive(source);
-    if (this.ghost && now - this.sent > 600) this.sendGhost();
+    if (this.focused.size && now > this.focusUntil) {
+      this.focused.clear();
+      this.invalidate();
+    }
+    if (
+      this.ghost &&
+      !this.attack &&
+      this.selection.size === 1 &&
+      now - this.sent > 600
+    )
+      this.sendGhost();
     if (!this.dirty) return;
     this.dirty = false;
     const { tokens, background, grid: g } = this.board.data;
@@ -293,6 +445,7 @@ export class Table extends Phaser.Scene {
       c = this.surface.context,
       z = this.zoom;
     const used = new Set([
+      this.aim?.preview?.art ?? "",
       background,
       ...tokens.map((t) => this.resolveArt(t)),
     ]);
@@ -348,7 +501,20 @@ export class Table extends Phaser.Scene {
         c.restore();
       } else c.stroke();
     }
-    const ghosts: Token[] = this.ghost ? [this.ghost] : [];
+    const lead = this.ghost && this.board.find(this.ghost.id);
+    const ghosts: Token[] =
+      lead && !this.attack
+        ? this.group.map((t) => ({
+            ...t,
+            x: t.x + this.ghost!.x - lead.x,
+            y: t.y + this.ghost!.y - lead.y,
+          }))
+        : [];
+    const placement = this.aim?.preview;
+    if (placement && this.pointer) {
+      this.board.place(placement, this.pointer);
+      ghosts.push(placement);
+    }
     for (const g of this.shared.values()) {
       const t = this.board.find(g.token);
       if (t) ghosts.push({ ...t, ...g.point });
@@ -411,7 +577,7 @@ export class Table extends Phaser.Scene {
       }
       if (!ghost && this.owns(t)) {
         c.beginPath();
-        c.arc(0, 0, r - 5 / z, 0.3 * Math.PI, 0.7 * Math.PI);
+        c.arc(0, 0, Math.max(0, r - 5 / z), 0.3 * Math.PI, 0.7 * Math.PI);
         c.strokeStyle = "#75ffd4";
         c.lineWidth = 4 / z;
         c.stroke();
@@ -430,7 +596,14 @@ export class Table extends Phaser.Scene {
         c.strokeStyle = "#ffc95e";
         c.stroke();
       }
-      if (!ghost && t.id === this.selected) {
+      if (!ghost && (this.focused.has(t.id) || this.aim?.valid?.(t))) {
+        c.beginPath();
+        c.arc(0, 0, r + 20 / z, 0, Math.PI * 2);
+        c.strokeStyle = this.focused.has(t.id) ? "#fff2ad" : "#75ffd4";
+        c.lineWidth = 3 / z;
+        c.stroke();
+      }
+      if (!ghost && this.selection.has(t.id)) {
         c.beginPath();
         c.arc(0, 0, r + 6 / z, 0, Math.PI * 2);
         c.lineWidth = 2 / z;
@@ -440,7 +613,7 @@ export class Table extends Phaser.Scene {
       c.restore();
       if (
         !ghost &&
-        (this.alwaysLabels || t.id === this.hovered || t.id === this.selected)
+        (this.alwaysLabels || t.id === this.hovered || this.selection.has(t.id))
       )
         this.label(
           c,
@@ -453,7 +626,29 @@ export class Table extends Phaser.Scene {
           t.y + r + 14 / z,
         );
     }
-    const lines = ghosts.map((t) => [this.board.find(t.id)!, t] as Point[]);
+    if (this.rectangle) {
+      const [a, b] = this.rectangle;
+      c.fillStyle = "#72d6ff32";
+      c.strokeStyle = "#9bdcff";
+      c.lineWidth = 1.5 / z;
+      c.fillRect(a.x, a.y, b.x - a.x, b.y - a.y);
+      c.strokeRect(a.x, a.y, b.x - a.x, b.y - a.y);
+    }
+    if (this.pointer && (this.aim || this.attack)) {
+      const { x, y } = this.pointer;
+      if (this.aim?.radius) {
+        c.beginPath();
+        c.arc(x, y, this.aim.radius * g.step, 0, Math.PI * 2);
+        c.fillStyle = "#60ccff33";
+        c.fill();
+        c.strokeStyle = "#95eaff";
+        c.stroke();
+      }
+      this.label(c, this.attack?.hint ?? this.aim!.hint, x, y - 45 / z);
+    }
+    const lines = ghosts
+      .filter((t) => t !== placement)
+      .map((t) => [this.board.find(t.id)!, t] as Point[]);
     if (this.measurement) lines.push(this.measurement);
     for (const [a, b] of lines) {
       c.beginPath();

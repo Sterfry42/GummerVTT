@@ -7,6 +7,7 @@ export type LibraryDatabase = {
   entries: Map<string, Entry>;
 };
 export type Entry = {
+  source?: string;
   id: string;
   title: string;
   group: string;

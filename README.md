@@ -39,7 +39,7 @@ The gear on a campaign changes its name and built-in packages. Standard supplies
 | Ctrl/Cmd+Shift+P or F1 | Search commands, including every saved page type. |
 | Ctrl/Cmd+K | Keep using workspace search with individual block matches and scene search. |
 
-If the browser reserves a shortcut, use the magnifier beside the dice. Typing `>` in Quick Open switches to commands. Use arrows and Enter to choose, or Escape to close. Try `item`, `3d20` or `Roll 2d6 + 3`. Rolls run only on selection and use the normal dice history. Entity results open sheets when a scene is active. Without a scene they open the source page.
+If the browser reserves a shortcut, use the magnifier beside the dice. Typing `>` in Quick Open switches to commands. Use arrows and Enter to choose, or Escape to close. Try `item`, `3d20` or `Roll 2d6 + 3`. Choose an expression to roll immediately or select **Roll dice** to compose a roll. Click the same die again to add another. Hold Shift when choosing a roll to edit it. Chat accepts `/r 2d6 + 3` and `/roll d20` and keeps the results for the chosen audience. Entity results open sheets when a scene is active. Without a scene they open the source page.
 
 ## Workspace panels and contextual actions
 
@@ -69,7 +69,11 @@ Use the gear beside the scene name to load a PNG, JPEG or WebP map. Grid setting
 
 | Action | Control |
 | --- | --- |
-| Pan | Drag empty space, use hand mode or right-drag |
+| Select | Click a token or drag a rectangle from empty space. Shift-click toggles and Shift-drag adds. Click empty space to clear. |
+| Move | Drag a token or a selected group. Escape cancels. All members must be movable. Undo reverses the group move together. |
+| Keyboard selection | Use [ and ] to cycle, Shift with brackets to add, Ctrl+A to select all, Shift+F10 for the menu |
+| Focus | G frames the selection. Shift+G centers at the current zoom. |
+| Pan | Right-drag, middle-drag, Space + left-drag or hand mode |
 | Zoom | Wheel, pinch or +/− |
 | Select, pan, measure | V, H, M |
 | Edit | Double-click a token or click its row |
@@ -79,10 +83,24 @@ Use the gear beside the scene name to load a PNG, JPEG or WebP map. Grid setting
 | Flip selected token | F |
 | Recenter | Shift+F |
 
+### Acting at the table
+
+Players act as their active character. As GM, select one token or use the current GM combatant. Right-clicking a target keeps your actor. Use **Act as** to start from a different token or select several tokens for group commands. Instances can share a source page while keeping separate HP.
+
+- Right-click a target and choose **Attack**, **Cast spell** or **Use item**. You can also start on the actor, on a sheet or in the command palette. Pick a token on the map or from the target list. For multiple targets, select each and choose **Continue**. For circular areas, choose a center. Escape cancels.
+- Search by name or category. Use arrows and Enter to choose, the star for favorites and the circle for a default melee attack. Recent choices and favorites stay in this browser per player and character. Hold Shift or check **Configure before use** to review modifiers. Select an available spell slot to upcast.
+- In running combat, drag a participant over an opposing participant to preview a melee attack. Release to review before executing. The attacker stays put. Shift-drag forces movement. PCs default to party and creature instances to hostile. The GM can override this with **Set allegiance**.
+- Choose the audience in Chat before acting. The hosted server checks control and visibility, reconstructs the action from enabled packages and rolls the dice. The GM can approve full or half damage or healing once per recipient. Resolve saves and situational effects before applying. **Roll again** is a new action and can spend another slot.
+
+### Placing creatures
+
+GMs can drag from the library, choose **Place on Board** on a placeable page or sheet, right-click empty space, or use Shift+Enter on a placeable search result. Click to place, hold Shift or enable **Repeat** for additional tokens, and press Escape when done. **Place at center** works without pointing at the board. Repeated placements reuse the matching campaign entry.
+
 Offline mode uses IndexedDB to autosave multiple scene pages per browser origin. Export a .gum file to take an individual board to another device. Local file storage differs by browser. The board menu imports saves. Version 1 stores JSON with uploaded images inline and built-in art by key. The last 50 board changes can be undone until reload.
 
 ## Structure
 
+- src/actions.ts discovers actions from enabled package providers. A provider receives the actor, optional token, board, active event and a page reader. Return stable local action IDs, targeting and availability metadata, and a plan that returns roll steps and an optional resource update. Only requests with package-qualified IDs and configuration cross the wire. Both client and server load the same rules. See src/packages/fiveActions.ts and src/standardActions.ts.
 - src/model.ts owns versioned data, identity, placement and import validation. Positions are token centers in world pixels. The model can run without a DOM.
 - src/view.ts renders the active Board in a Phaser scene. Camera, selection, active gestures and the decoded image cache are local to the view.
 
@@ -161,6 +179,17 @@ Expand **5e Revised** under Libraries. Open a record, then choose **Actions** in
 
 Use **Build 5e character** in the command palette to start a 5e page. Browse Libraries as read-only databases in Notebook or searchable lists in Tabletop. Drag a monster onto the board to create a campaign copy. Drop spells and items on the floating 5e player character panel. Choose **Open character sheet** from Notebook or a Tabletop entity window. Advance updates single-class features from Foundry ItemGrant records. Enter final scores, then tick the skills and saves that use proficiency. Configure maximum slots under Spells. Damage uses temporary HP first. Check HP, AC, equipment, resources and spell slots manually. The builder uses the fixed hit-die average for starting levels above one. Subsequent advancement preserves edited HP. Spell learning records names without enforcing class restrictions. Readied attacks, optional feature selection, multiclassing and effect automation are outside this preview.
 
+### Local artwork for development
+
+Close Foundry and point the importer at your own installed dnd5e folder containing `system.json`.
+
+```sh
+npm run art:local -- "/path/to/Data/systems/dnd5e"
+npm run dev
+```
+
+The importer reads a temporary copy of installed packs, matches source IDs and falls back to unambiguous names by kind. It reports counts and writes `.local-art/report.json` and a manifest alongside copied art. Portrait and token images fall back to each other. Missing art uses the regular UI defaults. Keep this development server local. The directory is ignored by Git and Docker and the production client skips the manifest. Remove `.local-art` to reset.
+
 ### Updating the bundled data
 
 Use Python 3 with PyYAML (LibYAML enabled) and the source archive of [foundryvtt/dnd5e release-6.1.2](https://github.com/foundryvtt/dnd5e/tree/release-6.1.2). From this repository run
@@ -173,4 +202,4 @@ npm run offline
 
 The build-time importer reads unpacked YAML, resolves journal and item references, and emits a compressed JSON snapshot. It cannot open installed LevelDB packs, live worlds, purchased modules or arbitrary systems. Record IDs retain the source pack and ID. Item and actor imports require explicit CC-BY-4.0 metadata. Only the system's public reference journals are used. No art or executable macros are bundled. See THIRD-PARTY.txt for credits.
 
-Descriptions come from source markup with formatting flattened, secrets removed and selected references expanded. Review unresolved references, inline commands and actor actions against the source before play. Damage buttons roll individual dice terms without applying situational modifiers. The snapshot is a subset of the system, not a verbatim edition of the SRD. Regeneration replaces the bundled data only. Customized copies do not receive automatic updates.
+Descriptions come from source markup with formatting flattened, secrets removed and selected references expanded. Review unresolved references, inline commands and actor actions against the source before play. Structured activities provide weapon, spell and monster rolls. Check proficiency, critical dice, cantrip scaling, saves and special effects at the table. Use manual resolution to post the description without spending a slot. Conversion diagnostics go to `data/foundry-diagnostics.json`. The snapshot is a subset of the system, not a verbatim edition of the SRD. Regeneration replaces the bundled data only. Customized copies do not receive automatic updates.

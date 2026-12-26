@@ -3,7 +3,7 @@ import { isType } from "./packages/policy";
 import { appearance } from "./home";
 import { install, type Schema } from "./catalog";
 import { notify, syncBoard } from "./tabletop";
-import { connectTray } from "./tray";
+
 import { packages, types } from "./packages/registry";
 import { type BoardData } from "./model";
 import { Workspace, assets } from "./storage";
@@ -15,7 +15,7 @@ import { receiveProfile, prefs, animateRoll, type Player } from "./players";
 type Scene = BoardData & { versionCounter?: number };
 type Member = { name: string; id: string; role: string };
 type Shared = Page & { right: string };
-import { syncChat, rollContext, type Entry } from "./chat";
+import { syncChat, type Entry } from "./chat";
 type State = {
   events: import("./events").Combat[];
   presence: Player[];
@@ -357,7 +357,6 @@ export function joinHosted(
     dirtySchema = false,
     timer = 0,
     flight = 0,
-    rollSeq = 0,
     failed = false;
   const bases = new Map<string, number | null>();
   const dirtyPages = new Set<string>(),
@@ -371,6 +370,19 @@ export function joinHosted(
     if (socket.readyState !== 1 || !me) {
       notify("Reconnect to save");
       return 0;
+    }
+    // Serialize sheet/board changes ahead of any operation that reads them.
+    if (
+      ["action", "applyEffect", "event", "moveGroup"].includes(
+        String(data.op),
+      ) &&
+      hasWork()
+    ) {
+      flush();
+      if (failed || dirtyBoards.size || dirtyPages.size || dirtySchema) {
+        notify("Finish saving changes before acting.");
+        return 0;
+      }
     }
     const msg = JSON.stringify({ ...data, seq: ++seq });
     if (msg.length > 63000000) {
@@ -437,17 +449,6 @@ export function joinHosted(
     w.status("Saving…");
     clearTimeout(timer);
     timer = window.setTimeout(flush, 100);
-  }
-  function roll(expr: string, mode = 0, caption?: string, actor?: string) {
-    const ctx = rollContext();
-    rollSeq = send({
-      op: "roll",
-      expr,
-      mode,
-      ...ctx,
-      actor: actor ?? ctx.actor,
-      caption,
-    });
   }
   function control(board: string, token: string) {
     const d = el(root, "dialog", "", "liveDialog");
@@ -638,7 +639,6 @@ export function joinHosted(
       event: (board, command) => send({ op: "event", board, command }),
       control,
       choose,
-      roll,
       previewMove(board, token, point) {
         if (
           !preview &&
@@ -656,6 +656,8 @@ export function joinHosted(
             }),
           );
       },
+      moveGroup: (board, from, dx, dy) =>
+        send({ op: "moveGroup", board, from, dx, dy }),
       move(board, token, x, y, flipped) {
         send({ op: "move", board, token, x, y, flipped });
       },
@@ -688,7 +690,7 @@ export function joinHosted(
         queue();
       },
     };
-    connectTray(roll);
+
     share.hidden = !w.referee;
     document.body.dataset.role = me.role;
   }
@@ -875,15 +877,31 @@ export function joinHosted(
     if (pagesChanged && w.active.database) full = true;
     if (full || own || pagesChanged) refresh(full);
     if (changedPC && !preview && types.get(w.active.typeId)?.sheet?.open)
-      document.querySelector<HTMLButtonElement>(".folioOpen")?.click();
+      document
+        .querySelector<HTMLButtonElement>(
+          ".folioOpen:not(.placeAction,.playAction)",
+        )
+        ?.click();
     if (pagesChanged && !full)
       window.dispatchEvent(new Event("property-update"));
     const entry = next.feed?.at(-1);
     if (started) {
+      for (const e of next.feed ?? [])
+        if (e.card && !prior.has(e.id) && (!prevRoll || e.at >= prevRoll.at)) {
+          for (const l of e.card.lines)
+            animateRoll(
+              l.roll.values,
+              l.roll.label,
+              e.sender === me.id,
+              e.dice,
+            );
+        }
       const fresh = (next.feed ?? []).filter(
         (e) => e.roll && !prior.has(e.id) && (!prevRoll || e.at >= prevRoll.at),
       );
-      const initiative = fresh.filter((e) => e.token);
+      const initiative = fresh.filter(
+        (e) => e.token && e.caption === "Initiative",
+      );
       if (initiative.length)
         animateRoll(
           initiative.flatMap((e) => e.roll!.values),
@@ -892,7 +910,7 @@ export function joinHosted(
           initiative[0].dice,
         );
       for (const e of fresh)
-        if (!e.token)
+        if (!initiative.includes(e))
           animateRoll(
             e.roll!.values,
             e.roll!.label,
@@ -904,23 +922,6 @@ export function joinHosted(
       window.dispatchEvent(
         new CustomEvent("workspace-roll", { detail: entry.roll }),
       );
-    }
-    if (started && ack === rollSeq && ack) {
-      const msg =
-        entry?.roll && entry.id !== prevRoll?.id
-          ? entry.who +
-            " · " +
-            entry.roll.label +
-            " [" +
-            entry.roll.values.join(", ") +
-            "] → " +
-            entry.roll.total
-          : "Blind roll sent to GM";
-      const out =
-        document.querySelector(".folio .f-result") ??
-        document.getElementById("outcome");
-      if (out) out.textContent = msg;
-      else notify(msg);
     }
     started = true;
     failed = false;

@@ -82,6 +82,7 @@ export function tracker(
     action: Command["action"],
     token?: string,
     score?: number,
+    ids?: string[],
   ) => void;
   function actions(t: Token): Action[] {
     const e = get(),
@@ -155,14 +156,19 @@ export function tracker(
     table.invalidate();
     const scroll = panel.querySelector(".turnRows")?.scrollTop ?? 0;
     panel.replaceChildren();
-    function send(action: Command["action"], token?: string, score?: number) {
+    function send(
+      action: Command["action"],
+      token?: string,
+      score?: number,
+      ids?: string[],
+    ) {
       const cmd = {
         action,
         eventId: e?.id,
         revision: e?.revision,
         token,
         score,
-        ids: draft ? [...draft] : undefined,
+        ids: ids ?? (draft ? [...draft] : undefined),
       };
       if (w.remote) {
         w.remote.event?.(id, cmd);
@@ -215,7 +221,7 @@ export function tracker(
         draw();
       });
       button(choices, "Selected", () => {
-        draft = new Set([table.selected]);
+        draft = new Set(table.selection);
         draw();
       }).disabled = !table.board.find(table.selected);
       const rows = node(panel, "section");
@@ -424,6 +430,25 @@ export function tracker(
   window.addEventListener("combat-update", refresh);
   return {
     draw,
+    get,
+    group(add: boolean) {
+      const e = get();
+      if (!gm || !table.selection.size) return;
+      if (
+        !add &&
+        e?.participants.every((p) => table.selection.has(p.id)) &&
+        !confirm("End combat?")
+      )
+        return;
+      draft = undefined;
+      dispatch(
+        add ? (e ? "include" : "start") : "exclude",
+        undefined,
+        undefined,
+        [...table.selection],
+      );
+      show(true);
+    },
     actions,
     dispose: () => window.removeEventListener("combat-update", refresh),
   };

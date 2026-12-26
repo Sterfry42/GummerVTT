@@ -18,6 +18,7 @@ import type { Page } from "./packages/registry";
 import type { Token } from "./model";
 import type { Player } from "./players";
 import { isType } from "./packages/policy";
+import { localArt } from "./localArt";
 import { portrait } from "./sections";
 import { url } from "./view";
 import "./identity.css";
@@ -64,6 +65,7 @@ export function face(
   );
   const art =
     (page && w.docs.has(page.id) && portrait(w, page)) ||
+    localArt(page?.semanticKey) ||
     token?.art ||
     page?.cover;
   function fallback() {
@@ -75,6 +77,7 @@ export function face(
       name,
       page?.typeId,
       page?.properties["five.type"],
+      page?.properties["five.creature"],
       page?.properties["standard.type"],
       token?.properties?.type,
     ].join(" ");

@@ -23,6 +23,8 @@ export type Command = {
   action:
     | "start"
     | "add"
+    | "include"
+    | "exclude"
     | "remove"
     | "roll"
     | "set"
@@ -121,6 +123,27 @@ export function transition(
   switch (cmd.action) {
     case "end":
       return undefined;
+    case "include":
+    case "exclude": {
+      const ids = cmd.ids;
+      requireState(
+        Array.isArray(ids) &&
+          ids.length &&
+          new Set(ids).size === ids.length &&
+          ids.every((k) => tokens.some((t) => t.id === k)),
+      );
+      if (cmd.action === "include") {
+        for (const id of ids!)
+          if (!order.some((p) => p.id === id)) order.push({ id });
+      } else {
+        reconcile(
+          event,
+          tokens.filter((t) => !ids!.includes(t.id)),
+        );
+        if (!event.participants.length) return;
+      }
+      break;
+    }
     case "add":
       requireState(token && !p);
       order.push({ id: token.id });
