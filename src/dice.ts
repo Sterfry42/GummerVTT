@@ -15,6 +15,20 @@ export function parseDice(expression: string) {
     label: count + "d" + sides + (bonus > 0 ? "+" : "") + (bonus || ""),
   };
 }
+export function rollMode(expression: string, mode = 0, random = Math.random) {
+  const result = roll(expression, random);
+  if (!mode) return result;
+  if (![1, -1].includes(mode) || !/^1d20([+-]\d+)?$/.test(result.label))
+    throw Error("Advantage and disadvantage require one d20.");
+  const other = roll(expression, random);
+  result.total =
+    mode === 1
+      ? Math.max(result.total, other.total)
+      : Math.min(result.total, other.total);
+  result.values.push(...other.values);
+  result.label += mode === 1 ? " ADV" : " DIS";
+  return result;
+}
 export function roll(expression: string, random = Math.random) {
   const { count, sides, bonus, label } = parseDice(expression);
   const values = Array.from(

@@ -1,3 +1,55 @@
+:is(#chatTab, .chatToggle)[data-unread]:not([data-unread=""])::after {
+  content: attr(data-unread);
+  background: var(--mint);
+  color: var(--paper);
+  padding: 1px 6px;
+  border-radius: 12px;
+}
+#chatPanel .jumpLatest {
+  color: var(--mint);
+  margin: 6px;
+}
+.chatLog .continued {
+  margin-top: -10px;
+}
+.chatLog .continued > div:first-child {
+  float: right;
+  margin-left: 5px;
+}
+.chatLog .roundDivider,
+.chatLog .combatEvent {
+  color: var(--mint);
+  font-size: 12px;
+  padding: 6px 0;
+}
+.chatLog .roundDivider {
+  text-align: center;
+  border-block: 1px solid var(--line);
+  letter-spacing: 0.06em;
+}
+.chatLog .combatEvent::before {
+  content: "⚔  ";
+}
+.chatLog .rollPool {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+  margin-top: 5px;
+}
+.chatLog .rollPool span {
+  flex: none;
+  border-radius: 5px;
+  background: var(--paper);
+  padding: 2px 6px;
+  font-weight: bold;
+}
+.rollPool .discarded {
+  opacity: 0.6;
+  text-decoration: line-through;
+}
+.chatLog section > span button .identityFace {
+  margin-right: 5px;
+}
 #chatPanel {
   background: var(--side);
   color: var(--ink);

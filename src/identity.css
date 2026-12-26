@@ -1,0 +1,118 @@
+.turnRows small {
+  color: var(--mint);
+  font-weight: 700;
+  font-size: 10px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .turnArrival {
+    animation: turnIn 0.55s ease-out;
+  }
+  @keyframes turnIn {
+    from {
+      background: color-mix(in srgb, var(--mint) 38%, transparent);
+      transform: translateX(4px);
+    }
+  }
+}
+#actorHud .hudChip {
+  background: var(--tint);
+  border-radius: 6px;
+  padding: 4px 8px;
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex: none;
+}
+#actorHud .presenceStrip {
+  display: flex;
+  gap: 4px;
+  padding-right: 8px;
+  border-right: 1px solid var(--line);
+}
+#actorHud button.identityFace,
+#chatPanel button.identityFace,
+.tabletop .turnTracker button.identityFace,
+.tabletop .selectionBar button.identityFace,
+body .identityFace {
+  display: inline-grid;
+  place-items: center;
+  vertical-align: middle;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  min-width: 32px;
+  border-radius: 50%;
+  overflow: hidden;
+  border: 2px solid var(--ring);
+  background: var(--tint);
+  color: var(--ink);
+  padding: 0;
+  font-size: 17px;
+  line-height: 1;
+  box-sizing: border-box;
+}
+.identityFace img,
+.identityFace svg {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.identityFace svg {
+  width: 60%;
+  height: 60%;
+}
+button.identityFace:hover {
+  outline: 2px solid var(--mint);
+}
+dialog:has(.personal) {
+  width: min(490px, 95vw);
+}
+dialog .personal label:has(input:not([type="checkbox"])),
+dialog .personal label:has(select) {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 5px;
+}
+dialog .personal label:has(input[type="checkbox"]) {
+  justify-content: flex-start;
+  gap: 8px;
+  align-self: center;
+}
+.personal {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  align-items: end;
+}
+.personal label {
+  min-width: 0;
+  font-size: 13px;
+}
+.personal :is(input:not([type="checkbox"]), select) {
+  width: 100%;
+  height: 34px;
+}
+.personal input[type="checkbox"] {
+  width: auto;
+}
+#sampleDice {
+  grid-column: 1/-1;
+  height: 154px;
+  background: radial-gradient(ellipse, #304146, #12171e);
+  border-radius: 14px;
+}
+.diceCanvas {
+  position: fixed;
+  pointer-events: none;
+  z-index: 99999;
+  top: 25%;
+  left: 15%;
+  width: 70%;
+  height: 50%;
+  filter: drop-shadow(0 6px 9px #0006);
+}
+#sampleDice .diceCanvas {
+  position: static;
+  width: 100%;
+  height: 100%;
+}

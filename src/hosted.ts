@@ -1,3 +1,4 @@
+import { face } from "./identity";
 import { isType } from "./packages/policy";
 import { appearance } from "./home";
 import { install, type Schema } from "./catalog";
@@ -10,12 +11,14 @@ import type { Page, Doc } from "./packages/registry";
 
 import "./hosted.css";
 
+import { receiveProfile, prefs, animateRoll, type Player } from "./players";
 type Scene = BoardData & { versionCounter?: number };
 type Member = { name: string; id: string; role: string };
 type Shared = Page & { right: string };
 import { syncChat, rollContext, type Entry } from "./chat";
 type State = {
   events: import("./events").Combat[];
+  presence: Player[];
   feed: Entry[];
   contacts: { id: string; name: string }[];
   available?: { id: string; title: string }[];
@@ -485,7 +488,7 @@ export function joinHosted(
       button(d, "Play as " + p.title, () => {
         send({ op: "activate", page: p.id });
         d.close();
-      });
+      }).prepend(face(w, { page: p }));
     claims(el(d, "div", "", "claimable"));
     const name = field(d, "Character name");
     const type = select(
@@ -785,6 +788,7 @@ export function joinHosted(
     }
     if (eventsChanged) window.dispatchEvent(new Event("combat-update"));
     const prevRoll = state?.feed?.at(-1);
+    const prior = new Set(state?.feed?.map((e) => e.id));
     const changedPC = next.active && state?.active !== next.active;
     const scene = next.pages.find(
       (p) => p.boardId && p.boardId === next.present,
@@ -875,6 +879,27 @@ export function joinHosted(
     if (pagesChanged && !full)
       window.dispatchEvent(new Event("property-update"));
     const entry = next.feed?.at(-1);
+    if (started) {
+      const fresh = (next.feed ?? []).filter(
+        (e) => e.roll && !prior.has(e.id) && (!prevRoll || e.at >= prevRoll.at),
+      );
+      const initiative = fresh.filter((e) => e.token);
+      if (initiative.length)
+        animateRoll(
+          initiative.flatMap((e) => e.roll!.values),
+          "d20",
+          initiative[0].sender === me.id,
+          initiative[0].dice,
+        );
+      for (const e of fresh)
+        if (!e.token)
+          animateRoll(
+            e.roll!.values,
+            e.roll!.label,
+            e.sender === me.id,
+            e.dice,
+          );
+    }
     if (started && entry?.roll && entry.id !== prevRoll?.id) {
       window.dispatchEvent(
         new CustomEvent("workspace-roll", { detail: entry.roll }),
@@ -986,6 +1011,13 @@ export function joinHosted(
       users = packet.users;
       online = packet.online;
       if (!w.remote) setup();
+      receiveProfile(packet.profile, packet.state.presence, (p) =>
+        send({ op: "profile", profile: p }),
+      );
+      if (prefs.theme) {
+        w.layout.theme = prefs.theme;
+        appearance(w);
+      }
       for (const id of known) if (!packet.keep.includes(id)) assets.delete(id);
       known = new Set(packet.keep);
       for (const [id, value] of packet.assets) assets.set(id, value);

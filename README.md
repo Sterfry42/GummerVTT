@@ -2,6 +2,16 @@
 
 A server-first tabletop with a shared Notebook and Tabletop, campaign roles and one-time invitations. See [hosting and upgrades](HOSTING.md) before starting an existing server.
 
+## Player identity and dice
+
+Open **Roll dice → Player & dice** or **Appearance → Player & dice**. Choose a display name, avatar, player accent and dice color. Use **Roll preview** to try the dice privately. Hosted preferences follow your account across campaigns on the same server. Offline preferences stay in your browser. Character portraits and token art stay with the campaign.
+
+**Show rolls** controls the animation and sound you receive. Use the audience menu in Chat to choose who receives a roll. Hosted rolls use the server's recorded faces. The dice tray supports advantage and disadvantage for one d20 with an optional modifier. Initiative follows the visibility of the scene and token.
+
+Use `[[Page title]]` in chat or paste a copied page reference to link a character or other page. Click a character portrait to open the page or a combat portrait to locate its token. Players can collapse the character bar and enable the connected-player strip in preferences.
+
+Packages can register numeric dice with `dice: [{ sides: 30, label: "Fate d30", shape: 20 }]`. Enabled packages add tray shortcuts. The existing parser supports 2 through 1000 sides. The optional visual shape uses a d4, d6, d8, d10, d12 or d20 mesh and does not change roll probabilities.
+
 ## Run
 
 Use Node 24 and npm. Choose the admin password in the terminal on first run, or set GUMMER_ADMIN for unattended setup. Sign in as **admin**.

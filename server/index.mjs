@@ -5,6 +5,7 @@ import websocket from "@fastify/websocket";
 import files from "@fastify/static";
 import { DatabaseSync } from "node:sqlite";
 import { randomUUID, createHash } from "node:crypto";
+import { normalize, publicProfile } from "../src/profile.ts";
 import { accounts } from "./accounts.mjs";
 import { choices, party, placeParty } from "./party.mjs";
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
@@ -45,6 +46,17 @@ export async function server({
     return rooms.get(id);
   }
   const auth = await accounts(app, db, admin, origin, rooms, room, broadcast);
+  db.exec(
+    "CREATE TABLE IF NOT EXISTS profiles(account TEXT PRIMARY KEY, body TEXT)",
+  );
+  function profile(id) {
+    const row = db
+      .prepare(
+        "SELECT body FROM profiles JOIN identities USING(account) WHERE identities.id=?",
+      )
+      .get(id);
+    return normalize(JSON.parse(row?.body ?? "{}"));
+  }
   const assetPath = (id, key) => resolve(dir, "assets", digest(id + ":" + key));
   function send(ws, packet) {
     if (ws.readyState === 1) {
@@ -56,6 +68,19 @@ export async function server({
     const { ws, known } = client;
     const u = client.preview ?? client.u;
     const snapshot = project(r.w, u);
+    const connected = new Set([...r.clients.values()].map((c) => c.u.id));
+    const people = db
+      .prepare(
+        "SELECT id,name,role,body FROM identities LEFT JOIN profiles USING(account) WHERE world=?",
+      )
+      .all(u.world)
+      .map(({ id, name, role, body }) => ({
+        id,
+        name,
+        role,
+        online: connected.has(id),
+        ...publicProfile(normalize(JSON.parse(body ?? "{}"))),
+      }));
     const needed = new Set();
     function image(key) {
       if (typeof key === "string" && /^asset:[a-f0-9-]{36}$/i.test(key))
@@ -85,17 +110,17 @@ export async function server({
     send(ws, {
       state: {
         ...snapshot,
+        presence: people.filter((x) => x.online),
         contacts:
           u.role === "spectator"
             ? []
-            : members(u.world)
-                .filter((x) => x.role !== "spectator")
-                .map(({ id, name }) => ({ id, name })),
+            : people.filter((x) => x.role !== "spectator"),
         ...choices(r.w, u),
         pending: u.role === "gm" ? auth.unused(u.world) : [],
       },
       assets,
       keep: [...needed],
+      profile: profile(client.u.id),
       me: { id: u.id, name: u.name, role: u.role },
       users: u.role === "gm" ? members(u.world) : [],
       online: [...new Set([...r.clients.values()].map((c) => c.u.name))],
@@ -268,6 +293,21 @@ export async function server({
           return;
         }
         check(m.seq === undefined || Number.isSafeInteger(m.seq));
+        if (m.op === "profile") {
+          check(m.profile && typeof m.profile === "object");
+          db.prepare("INSERT OR REPLACE INTO profiles VALUES(?,?)").run(
+            u.account,
+            JSON.stringify(normalize(m.profile)),
+          );
+          for (const active of rooms.values())
+            if (
+              [...active.clients.values()].some(
+                (c) => c.u.account === u.account,
+              )
+            )
+              broadcast(active, client, m.seq);
+          return;
+        }
         const next = structuredClone(r.w);
         if (m.op === "patch") {
           patch(next, u, m);
@@ -305,7 +345,13 @@ export async function server({
                 party(next, u, { op: "activate", page: rec.key });
         } else if (["claim", "activate", "present"].includes(m.op))
           party(next, u, m);
-        else apply(next, u, m, members(u.world));
+        else
+          apply(
+            next,
+            { ...u, ...publicProfile(profile(u.id)) },
+            m,
+            members(u.world),
+          );
         if (m.op !== "move") placeParty(next, members(u.world));
 
         db.prepare("UPDATE worlds SET body=? WHERE id=?").run(

@@ -11,6 +11,8 @@ import { descendants, packages, type Page } from "./packages/registry";
 import type { Workspace } from "./storage";
 import { url } from "./view";
 
+import { preferences } from "./preferences";
+import { prefs, saveProfile } from "./players";
 const themes = [
   ["studio", "Studio", "#272727", "#4e4e4e", "#90d7ff"],
   ["dark", "Dark", "#14161b", "#1b1e24", "#85efcd"],
@@ -33,6 +35,7 @@ function themeChoices(host: HTMLElement, w: Workspace) {
     b.setAttribute("aria-pressed", String(id === selected));
     b.onclick = () => {
       localStorage.setItem("gummer.theme", id);
+      saveProfile({ ...prefs, theme: id });
       w.layout.theme = id;
       w.layout.light = id === "light";
       w.commit();
@@ -44,8 +47,12 @@ function themeChoices(host: HTMLElement, w: Workspace) {
   }
 }
 export function chooseTheme(w: Workspace) {
-  modal("Appearance", '<div class="themes" id="chooseTheme"></div>');
+  modal(
+    "Appearance",
+    '<div class="themes" id="chooseTheme"></div><button type="button" id="personalize">Player &amp; dice</button>',
+  );
   themeChoices($("chooseTheme"), w);
+  $("personalize").onclick = preferences;
 }
 export function landing(w: Workspace, enter: (id: string) => void) {
   const home = $("home");

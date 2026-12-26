@@ -24,13 +24,16 @@
     "@tiptap/extension-unique-id": "^3.35.3",
     "@tiptap/pm": "^3.35.3",
     "@tiptap/starter-kit": "^3.35.3",
+    "cannon-es": "^0.20.0",
     "fastify": "^5.12.10",
     "lucide": "^1.95.0",
     "phaser": "^3.90.0",
+    "three": "^0.188.0",
     "typescript": "5.9",
     "vite": "^6.4.6"
   },
   "devDependencies": {
+    "@types/three": "^0.188.0",
     "fake-indexeddb": "^6.2.9",
     "prettier": "^3.10.3"
   },

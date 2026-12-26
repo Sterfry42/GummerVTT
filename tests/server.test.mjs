@@ -112,7 +112,7 @@ test(
     assert.equal((await host("bad")).statusCode, 403);
     const { world } = (await host(key)).json();
     assert(world);
-    async function client(token, password = "", preview) {
+    async function client(token, password = "", preview, campaign = world) {
       const s = new WebSocket(base.replace("http", "ws") + "/live", {
         headers: { cookie: token },
       });
@@ -134,11 +134,27 @@ test(
       }
       await once(s, "open");
       const send = (m) => s.send(JSON.stringify(m));
-      send({ op: "join", world, preview });
+      send({ op: "join", world: campaign, preview });
       const first = await next(() => true);
       return { s, first, send, next };
     }
     const owner = await client(key);
+    owner.send({
+      op: "profile",
+      seq: 405,
+      profile: { display: "Keeper", skin: "Ember", theme: "ocean" },
+    });
+    await owner.next((x) => x.ack === 405);
+    const second = await client(
+      key,
+      "",
+      undefined,
+      (await host(key)).json().world,
+    );
+    assert.equal(second.first.profile.skin, "Ember");
+    assert.equal(second.first.profile.display, "Keeper");
+    assert.equal(second.first.profile.theme, "ocean");
+    second.s.close();
     assert(!JSON.stringify(owner.first).includes("Other campaign"));
     async function invite(name) {
       owner.send({ op: "invite", role: "player" });
@@ -250,6 +266,25 @@ test(
     );
     assert(!JSON.stringify(filtered).includes("secret whisper"));
     a.send({
+      op: "profile",
+      seq: 122,
+      profile: {
+        display: "Moon",
+        skin: "Custom",
+        custom: "#804321",
+        sound: true,
+        visibility: "Mine",
+        color: "invalid",
+      },
+    });
+    const saved = await a.next((x) => x.ack === 122);
+    assert.equal(saved.profile.visibility, "Mine");
+    const contact = saved.state.contacts.find((c) => c.id === a.first.me.id);
+    assert.equal(contact.display, "Moon");
+    assert.equal(contact.dice, "#804321");
+    assert.equal(contact.color, "#73daca");
+    assert(!("visibility" in contact || "sound" in contact));
+    a.send({
       op: "roll",
       expr: "d20+3",
       mode: 1,
@@ -260,6 +295,7 @@ test(
     assert.equal(result.state.rolls[0].values.length, 2);
     assert.equal(result.state.feed.at(-1).who, pc.title);
     assert.equal(result.state.feed.at(-1).caption, "Stealth");
+    assert.equal(result.state.feed.at(-1).dice, "#804321");
     assert.equal(
       result.state.feed.at(-1).roll.total,
       result.state.rolls[0].total,
@@ -781,6 +817,13 @@ test("Combat is scene-scoped, filters hidden actors and enforces turn ownership"
   assert.throws(() => send(player, "roll", { token: a.id }));
   send(gm, "set", { token: a.id, score: 30 });
   send(gm, "fill");
+  const initiative = project(w, player).feed.filter(
+    (e) => e.caption === "Initiative",
+  );
+  assert.equal(initiative.length, 1);
+  assert.equal(initiative[0].token, a.id);
+  assert.equal(initiative[0].roll.total, initiative[0].roll.values[0] + 4);
+  assert(project(w, gm).feed.some((e) => e.token === b.id));
   send(gm, "begin");
   assert.equal(w.events[0].current, a.id);
   const stale = w.events[0].revision;

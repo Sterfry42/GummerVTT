@@ -10,7 +10,7 @@ import { isType } from "../src/packages/policy.ts";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual as equal } from "node:util";
 import { newBoard, parseBoard } from "../src/model.ts";
-import { roll } from "../src/dice.ts";
+import { rollMode } from "../src/dice.ts";
 export const check = (condition, message = "Access denied") => {
   if (!condition) throw Error(message);
 };
@@ -293,7 +293,15 @@ export function project(w, u) {
         : [];
     }),
     feed: (w.feed ?? [])
-      .filter((e) => !e.board || boards.some(([id]) => id === e.board))
+      .filter(
+        (e) =>
+          !e.board ||
+          boards.some(
+            ([id, b]) =>
+              id === e.board &&
+              (!e.token || b.tokens.some((t) => t.id === e.token)),
+          ),
+      )
       .filter(
         (e) =>
           e.audience === "public" ||
@@ -389,6 +397,36 @@ export function apply(w, u, m, users) {
     );
     w.events = (w.events ?? []).filter((e) => e !== before);
     if (after) w.events.push(after);
+    if (["roll", "fill"].includes(m.command.action)) {
+      for (const row of after.participants) {
+        if (
+          m.command.action === "roll"
+            ? row.id !== m.command.token
+            : before.participants.find((p) => p.id === row.id)?.score !==
+              undefined
+        )
+          continue;
+        const t = board.tokens.find((t) => t.id === row.id);
+        (w.feed ??= []).push({
+          id: randomUUID(),
+          at: Date.now(),
+          kind: "roll",
+          board: board.id,
+          token: t.id,
+          who: t.name,
+          sender: u.id,
+          dice: u.dice,
+          caption: "Initiative",
+          audience: t.hidden ? "gm" : "public",
+          roll: {
+            label: "1d20" + (row.bonus > 0 ? "+" : "") + (row.bonus || ""),
+            values: [row.die],
+            total: row.score,
+          },
+        });
+      }
+      w.feed = w.feed.slice(-500);
+    }
     const text = announcement(before, after);
     if (text) {
       (w.feed ??= []).push({
@@ -533,7 +571,8 @@ export function apply(w, u, m, users) {
       id: randomUUID(),
       at: Date.now(),
       sender: u.id,
-      who: u.name,
+      who: u.display || u.name,
+      dice: u.dice,
       audience,
       kind: m.op,
     };
@@ -569,17 +608,7 @@ export function apply(w, u, m, users) {
           typeof m.expr === "string" &&
           m.expr.length < 32,
       );
-      const r = roll(m.expr);
-      if (m.mode === 1 || m.mode === -1) {
-        check(/^1d20([+-]\d+)?$/.test(r.label));
-        const other = roll(m.expr);
-        r.total =
-          m.mode === 1
-            ? Math.max(r.total, other.total)
-            : Math.min(r.total, other.total);
-        r.values.push(...other.values);
-        r.label += m.mode === 1 ? " ADV" : " DIS";
-      }
+      const r = rollMode(m.expr, m.mode);
       entry.roll = r;
       if (audience === "public") w.rolls.unshift({ who: entry.who, ...r });
       w.rolls.length = Math.min(w.rolls.length, 30);

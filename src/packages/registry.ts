@@ -41,6 +41,7 @@ export type PageType = {
   suggested: string[];
 };
 interface Package {
+  dice?: { sides: number; label?: string; shape?: 4 | 6 | 8 | 10 | 12 | 20 }[];
   commands?: import("../commands.ts").Provider;
   name?: string;
   id: string;

@@ -115,6 +115,11 @@ export function boardPanels(
             label: def.title,
             run: () => controls.get(def.id)!(true),
           });
+          if (def.id === "chat") {
+            tab.classList.add("chatToggle");
+            tab.dataset.unread =
+              document.getElementById("chatTab")?.dataset.unread ?? "";
+          }
           tab.ariaPressed = String(active === entry && !state.collapsed);
           tab.oncontextmenu = (e) => panel.oncontextmenu?.call(panel, e);
         }
@@ -223,6 +228,11 @@ export function boardPanels(
         show(panel.hidden || !!state.collapsed);
       },
     });
+    if (def.id === "chat") {
+      item.classList.add("chatToggle");
+      item.dataset.unread =
+        document.getElementById("chatTab")?.dataset.unread ?? "";
+    }
     const pin = actionButton(bar, {
       label: "Pin",
       run: () => {

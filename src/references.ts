@@ -1,6 +1,7 @@
 import { definition, type Page } from "./packages/registry";
 import type { Workspace } from "./storage";
 import { words } from "./sections";
+import {face} from "./identity"
 import { reference } from "./commands";
 export const pageDrag = "application/x-gummer-page";
 export function pageSummary(w: Workspace, p: Page) {
@@ -46,7 +47,7 @@ export function pageSource(el: HTMLElement, w: Workspace, p: Page) {
         title = document.createElement("strong");
       kind.textContent = definition(p).label;
       title.textContent = p.title;
-      card.append(kind, title, pageSummary(w, p));
+      card.append(face(w,{page:p}),kind, title, pageSummary(w, p));
       document.body.append(card);
       const r = el.getBoundingClientRect();
       card.style.left =

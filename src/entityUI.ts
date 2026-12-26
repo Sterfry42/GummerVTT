@@ -1,3 +1,4 @@
+import { face } from "./identity";
 import { pageSource, pageDrag } from "./references";
 import {
   contextMenu,
@@ -188,6 +189,19 @@ export function entities(
       el(inspector, "p", "Select a token to inspect it.");
       return;
     }
+    inspector.append(
+      face(w, {
+        token: t,
+        action: () => {
+          table.selected = t.id;
+          table.invalidate();
+          shell.dispatchEvent(
+            new CustomEvent("locate-token", { detail: t.id }),
+          );
+        },
+        title: "Locate " + t.name,
+      }),
+    );
     el(inspector, "strong", t.name);
     el(
       inspector,
@@ -315,7 +329,7 @@ export function entities(
       const spec = sheetFor(w, p.typeId)!;
       const row = el(records, "div", "", "entityLine entry");
       const b = btn(row, "", () => inspect(p));
-      photo(b, spec.document ? portraitArt(w, p) : p.cover, p.title);
+      b.append(face(w, { page: p }));
       const view = readSheet(w, p);
       const meta = el(b, "span");
       el(meta, "b", p.title);
@@ -544,7 +558,7 @@ export function entities(
         }),
       );
       portrait.title = "Change portrait";
-      photo(portrait, spec.document ? portraitArt(w, p) : p.cover, data.title);
+      portrait.append(face(w, { page: p, token: t }));
       portrait.disabled = !!t;
       const name = el(hero, "input");
       name.value = data.title;

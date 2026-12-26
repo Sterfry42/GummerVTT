@@ -13,7 +13,9 @@ import type { Workspace } from "./storage";
 import type { Table } from "./view";
 import type { Token } from "./model";
 import { readSheet } from "./sections";
-import { recordEvent } from "./chat";
+import { face } from "./identity";
+import { prefs } from "./players";
+import { recordEvent, recordInitiative } from "./chat";
 import "./tracker.css";
 
 function node<K extends keyof HTMLElementTagNameMap>(
@@ -182,6 +184,15 @@ export function tracker(
           },
         );
         save();
+        if (local && (action === "roll" || action === "fill")) {
+          const rolls = local.participants.filter((p) =>
+            action === "roll"
+              ? p.id === token
+              : e?.participants.find((old) => old.id === p.id)?.score ===
+                undefined,
+          );
+          recordInitiative(id, rolls, tokens);
+        }
         recordEvent(announcement(e, local));
         refresh();
       } catch (err) {
@@ -214,7 +225,10 @@ export function tracker(
           box = node(row, "input");
         box.type = "checkbox";
         box.checked = draft.has(t.id);
-        row.append(t.name + (t.hidden ? " · Hidden" : ""));
+        row.append(
+          face(w, { token: t }),
+          t.name + (t.hidden ? " · Hidden" : ""),
+        );
         box.onchange = () => {
           if (box.checked) draft!.add(t.id);
           else draft!.delete(t.id);
@@ -256,9 +270,12 @@ export function tracker(
     );
     summary.role = "status";
     if (current) button(top, "Locate", () => locate(current));
+    const changed = lastTurn !== e.id + e.round + e.current;
     if (mine(current) && running) {
+      summary.textContent =
+        "Your Turn · " + current!.name + " · Round " + e.round;
       if (lastTurn !== e.id + e.round + e.current)
-        notify("Your turn · " + current!.name);
+        notify("Your Turn · " + current!.name);
       button(top, "End turn", () => send("next", current!.id));
     }
     lastTurn = running ? e.id + e.round + e.current : "";
@@ -268,7 +285,26 @@ export function tracker(
       const t = tokens.find((t) => t.id === p.id);
       if (!t) continue;
       const row = node(rows, "div");
-      if (e.current === p.id) row.setAttribute("aria-current", "true");
+      if (e.current === p.id) {
+        row.setAttribute("aria-current", "true");
+        if (changed && prefs.motion) row.classList.add("turnArrival");
+      }
+      row.append(
+        face(w, {
+          token: t,
+          action: () => locate(t),
+          title: "Locate " + t.name,
+        }),
+      );
+      if (
+        running &&
+        current &&
+        e.participants.length > 1 &&
+        e.participants[(i + e.participants.length - 1) % e.participants.length]
+          .id === current.id
+      )
+        node(row, "small", "Next");
+      if (running && current === t) node(row, "small", "Now");
       const who = button(
         row,
         t.name + (t.hidden ? " · Hidden" : ""),

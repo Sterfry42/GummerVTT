@@ -7,13 +7,12 @@ import { bonus, healthChange, skills, slots, trained } from "./packages/pc";
 import {
   readSheet,
   writeSheet,
-  portrait,
   rowsOf,
   section,
   words,
 } from "./sections";
 import { adjustItem } from "./entities";
-import { url } from "./view";
+import { face } from "./identity";
 import { recordRoll } from "./chat";
 import { roll } from "./dice";
 import { browse, builder, library } from "./fiveUI";
@@ -63,9 +62,7 @@ export function characterSheet(
     refresh();
   };
   const header = node(d, "div", "", "f-head");
-  const art = portrait(w, p);
-  if (art) node(header, "img").src = url(art);
-  else node(header, "b", p.title.slice(0, 1).toUpperCase(), "sigil");
+  header.append(face(w, { page: p }));
   const identity = node(header, "div");
   const name = node(identity, "h2"),
     line = node(identity, "small");
@@ -106,6 +103,7 @@ export function characterSheet(
       },
       label,
       p.title,
+      p.id,
     );
     result.textContent =
       label +
@@ -217,7 +215,7 @@ export function characterSheet(
             try {
               const r = roll(dice),
                 total = r.total;
-              recordRoll(r, title, p.title);
+              recordRoll(r, title, p.title, p.id);
               result.textContent = title + " · " + dice + " = " + total;
             } catch {
               result.textContent = "Unsupported dice expression";

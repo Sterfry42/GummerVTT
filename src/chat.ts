@@ -5,12 +5,24 @@ import type { Workspace } from "./storage";
 import { isType } from "./packages/policy";
 import "./chat.css";
 
-type Contact = { id: string; name: string };
+import { dieColor } from "./profile";
+import { face, followIdentity } from "./identity";
+import {
+  bindDice,
+  animateRoll,
+  prefs,
+  type Player as Contact,
+} from "./players";
 export type Entry = {
   id: string;
   at: number;
   who: string;
   actor?: string;
+  sender?: string;
+  dice?: string;
+  token?: string;
+  board?: string;
+  recipient?: string;
   kind: "chat" | "roll" | "event";
   text?: string;
   emote?: boolean;
@@ -35,7 +47,7 @@ export function syncChat(next: Session) {
   session = next;
   refresh();
 }
-function append(entry: Partial<Entry>) {
+function append(entry: Partial<Entry>, animate = true) {
   local.push({
     id: crypto.randomUUID(),
     at: Date.now(),
@@ -43,15 +55,22 @@ function append(entry: Partial<Entry>) {
       document.querySelector<HTMLOptionElement>(
         "#chatPanel select[aria-label='Speak as'] option:checked",
       )?.text ?? "GM",
+    actor: speaker,
+    dice: dieColor(prefs),
     kind: "roll",
     audience: visibility,
     ...entry,
   });
   if (entry.roll) {
+    if (animate) animateRoll(entry.roll.values, entry.roll.label);
     window.dispatchEvent(
       new CustomEvent("workspace-roll", { detail: entry.roll }),
     );
   }
+  if (!animate) return;
+  persistLocal();
+}
+function persistLocal() {
   local = local.slice(-500);
   try {
     localStorage.setItem(key, JSON.stringify(local));
@@ -59,6 +78,37 @@ function append(entry: Partial<Entry>) {
     console.warn("Chat storage full");
   }
   refresh();
+}
+export function recordInitiative(
+  board: string,
+  rows: import("./events").Participant[],
+  tokens: import("./model").Token[],
+) {
+  if (session || !rows.length) return;
+  for (const row of rows) {
+    const t = tokens.find((t) => t.id === row.id)!;
+    append(
+      {
+        actor: undefined,
+        board,
+        token: t.id,
+        who: t.name,
+        caption: "Initiative",
+        audience: t.hidden ? "gm" : "public",
+        roll: {
+          label: "1d20" + ((row.bonus ?? 0) > 0 ? "+" : "") + (row.bonus || ""),
+          values: [row.die!],
+          total: row.score!,
+        },
+      },
+      false,
+    );
+  }
+  persistLocal();
+  animateRoll(
+    rows.map((r) => r.die!),
+    "d20",
+  );
 }
 export function recordEvent(text: string) {
   if (!session && text)
@@ -68,8 +118,10 @@ export function recordRoll(
   result: ReturnType<typeof roll>,
   caption?: string,
   who?: string,
+  actor?: string,
 ) {
-  if (!session) append({ roll: result, caption, ...(who ? { who } : {}) });
+  if (!session)
+    append({ roll: result, caption, ...(who ? { who, actor } : {}) });
 }
 function audience() {
   return visibility.startsWith("@")
@@ -90,12 +142,39 @@ function make<K extends keyof HTMLElementTagNameMap>(
   return n;
 }
 export function setupChat(w: Workspace) {
+  bindDice(w);
   const panel = document.createElement("aside");
   panel.id = "chatPanel";
   panel.ariaLabel = "Campaign chat";
   const log = make(panel, "div");
   log.setAttribute("role", "log");
   log.className = "chatLog";
+  const jump = make(panel, "button");
+  jump.className = "jumpLatest";
+  let unread = 0,
+    signature = "";
+  function badge(count: number) {
+    unread = count;
+    for (const tab of document.querySelectorAll<HTMLElement>(
+      "#chatTab,.chatToggle",
+    ))
+      tab.dataset.unread = count ? String(count) : "";
+    jump.hidden = !count;
+    jump.textContent = count + " new · Jump to latest ↓";
+  }
+  badge(0);
+  function latestMessage() {
+    log.scrollTop = log.scrollHeight;
+    badge(0);
+  }
+  jump.onclick = latestMessage;
+  log.onscroll = () => {
+    if (
+      log.clientHeight &&
+      log.scrollHeight - log.scrollTop - log.clientHeight < 30
+    )
+      badge(0);
+  };
   const form = make(panel, "form"),
     options = make(form, "div"),
     as = make(options, "select"),
@@ -105,6 +184,7 @@ export function setupChat(w: Workspace) {
   const row = make(form, "div"),
     input = make(row, "input");
   input.placeholder = "Message or /roll 2d6+3";
+  input.title = "Link a page with [[Page title]] or paste a page reference.";
   input.maxLength = 2000;
   input.ariaLabel = "Chat message";
   make(row, "button", "Send");
@@ -172,20 +252,21 @@ export function setupChat(w: Workspace) {
       key = "gummer.chat." + id;
       local = session ? [] : JSON.parse(localStorage.getItem(key) ?? "[]");
       last = previous = speaker = input.value = "";
+      badge(0);
       visibility = "public";
     }
-    const prefs = JSON.parse(localStorage.getItem(key + ".layout") ?? "{}");
+    const layout = JSON.parse(localStorage.getItem(key + ".layout") ?? "{}");
     registerChat({
       id: "chat",
       title: "Chat",
       scope: "campaign",
       content: panel,
       defaults: {
-        dock: prefs.position?.toLowerCase() ?? "right",
-        open: prefs.manual ? prefs.open : !!w.layout.tabletop,
+        dock: layout.position?.toLowerCase() ?? "right",
+        open: layout.manual ? layout.open : !!w.layout.tabletop,
       },
       onOpen: () => {
-        log.scrollTop = log.scrollHeight;
+        latestMessage();
         if (!form.hidden) input.focus();
       },
     });
@@ -202,7 +283,9 @@ export function setupChat(w: Workspace) {
         : isType(p.typeId, "core.pc") &&
           (p as { right?: string }).right === "owner",
     );
-    as.replaceChildren(new Option(session?.me.name ?? "GM", ""));
+    as.replaceChildren(
+      new Option(prefs.display || session?.me.name || "GM", ""),
+    );
     for (const p of actors) as.add(new Option(p.title, p.id));
     as.value = speaker;
     if (as.selectedIndex < 0) as.value = speaker = "";
@@ -221,14 +304,32 @@ export function setupChat(w: Workspace) {
     if (to.selectedIndex < 0) to.value = visibility = "self";
     const entries = session?.feed ?? local;
     const latest = entries.at(-1)?.id ?? "empty";
-    if (last === latest) return;
+    const stamp = JSON.stringify([
+      entries.length,
+      session?.contacts,
+      prefs,
+      w.list.map((p) => [p.id, p.revision]),
+    ]);
+    if (last === latest && signature === stamp) return;
+    signature = stamp;
+    const index = entries.findIndex((e) => e.id === last);
+    const added =
+      last === "empty"
+        ? entries.length
+        : index < 0
+          ? 0
+          : entries.length - index - 1;
     const follow =
-      !last || log.scrollHeight - log.scrollTop - log.clientHeight < 30;
+      !last ||
+      (log.clientHeight > 0 &&
+        log.scrollHeight - log.scrollTop - log.clientHeight < 30);
+    if (last && added) badge(follow ? 0 : unread + added);
     const offset = log.scrollTop;
     last = latest;
     log.replaceChildren();
     if (!entries.length)
       make(log, "small", "Messages and dice rolls appear here.");
+    let prev: Entry | undefined;
     for (const item of entries) {
       const block = make(log, "section");
       block.tabIndex = 0;
@@ -241,7 +342,8 @@ export function setupChat(w: Workspace) {
               label: "Use dice expression",
               visible: () => !!item.roll && !form.hidden,
               run: () => {
-                input.value = "/roll " + item.roll!.label;
+                input.value =
+                  "/roll " + item.roll!.label.replace(/ (ADV|DIS)$/, "");
                 input.focus();
               },
             },
@@ -256,8 +358,79 @@ export function setupChat(w: Workspace) {
             },
           ]),
         );
+      if (item.kind === "event") {
+        block.className = item.text?.includes("Round ")
+          ? "roundDivider"
+          : "combatEvent";
+        make(block, "b", item.text);
+        prev = undefined;
+        continue;
+      }
+      const page = w.pages.get(item.actor ?? "");
+      const token = w.boards
+        .get(item.board ?? "")
+        ?.tokens.find((t) => t.id === item.token);
+      const player = session
+        ? session.contacts.find((p) => p.id === item.sender)
+        : { ...prefs, id: "local", name: "GM" };
+      const grouped =
+        prev &&
+        prev.sender === item.sender &&
+        prev.who === item.who &&
+        prev.actor === item.actor &&
+        prev.token === item.token &&
+        prev.audience === item.audience &&
+        prev.recipient === item.recipient &&
+        item.at - prev.at < 180000;
+      prev = item;
       const line = make(block, "div");
-      make(line, "b", item.who);
+      if (grouped) block.className = "continued";
+      else {
+        const action = page
+          ? () => followIdentity(page)
+          : token
+            ? () =>
+                document
+                  .querySelector("#content.full .tabletop")
+                  ?.dispatchEvent(
+                    new CustomEvent("locate-token", { detail: token.id }),
+                  )
+            : session && player && player.id !== session.me.id && !form.hidden
+              ? () => {
+                  to.value = visibility = "@" + player.id;
+                  input.focus();
+                }
+              : undefined;
+        line.append(
+          face(w, {
+            page,
+            token,
+            player: item.actor || item.token ? undefined : player,
+            action,
+            title: page
+              ? "Open " + page.title
+              : token
+                ? "Locate " + token.name
+                : action
+                  ? "Whisper to " + player?.name
+                  : item.who,
+          }),
+        );
+        const name = make(line, "b", item.who);
+        if (player?.color)
+          name.style.color =
+            "color-mix(in srgb," + player.color + " 65%,var(--ink))";
+        if (player && (item.actor || item.token || (session && player.display)))
+          make(
+            line,
+            "small",
+            !item.actor && !item.token
+              ? "@" + player.name
+              : player.display && player.display !== player.name
+                ? player.display + " (@" + player.name + ")"
+                : player.name,
+          );
+      }
       make(
         line,
         "time",
@@ -266,7 +439,7 @@ export function setupChat(w: Workspace) {
           minute: "2-digit",
         }),
       );
-      if (item.audience !== "public")
+      if (!grouped && item.audience !== "public")
         make(
           block,
           "small",
@@ -283,19 +456,54 @@ export function setupChat(w: Workspace) {
           card = make(block, "div");
         card.className = "chatRoll";
         const label = make(card, "span", item.caption || r.label);
-        make(
-          label,
-          "small",
-          (item.caption ? r.label + " · " : "") +
-            "[" +
-            r.values.join(", ") +
-            "]",
-        );
+        if (item.caption) make(label, "small", r.label);
+        const pool = make(label, "div");
+        pool.className = "rollPool";
+        const keep = r.label.endsWith(" ADV")
+          ? Math.max(...r.values)
+          : r.label.endsWith(" DIS")
+            ? Math.min(...r.values)
+            : undefined;
+        r.values.forEach((v, i) => {
+          const chip = make(pool, "span", String(v));
+          if (keep !== undefined && i !== r.values.indexOf(keep))
+            chip.className = "discarded";
+        });
+        card.style.borderLeft =
+          "3px solid " + (item.dice || player?.color || "var(--mint)");
         make(card, "strong", String(r.total));
-      } else make(block, item.emote ? "em" : "span", item.text);
+      } else {
+        const body = make(block, item.emote ? "em" : "span");
+        const text = item.text ?? "";
+        let at = 0;
+        for (const m of text.matchAll(
+          /gummer:\/\/page\/([\w%.-]+)(?:#([\w%-]+))?|\[\[([^\]]+)\]\]/g,
+        )) {
+          let ref: import("./packages/registry").Page | undefined,
+            id: string | undefined;
+          try {
+            ref = m[3]
+              ? w.list.find((p) => p.title.toLowerCase() === m[3].toLowerCase())
+              : w.pages.get(decodeURIComponent(m[1]));
+            id = m[2] ? decodeURIComponent(m[2]) : undefined;
+          } catch {
+            continue;
+          }
+          if (!ref) continue;
+          body.append(text.slice(at, m.index));
+          const link = make(body, "button");
+          link.append(face(w, { page: ref }), ref.title);
+          link.onclick = () => followIdentity(ref!, id);
+          at = m.index! + m[0].length;
+        }
+        body.append(text.slice(at));
+      }
     }
     log.scrollTop = follow ? log.scrollHeight : offset;
   }
+  window.addEventListener("players-update", () => {
+    if (!session) update();
+  });
   refresh = update;
   return update;
 }

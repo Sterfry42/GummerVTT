@@ -6,6 +6,9 @@ import {
   dismiss,
   type Action,
 } from "./commands";
+import { slots } from "./packages/pc";
+import { face } from "./identity";
+import { prefs, people } from "./players";
 import { tracker } from "./tracker";
 import { diceTray } from "./tray";
 import { artwork, readSheet } from "./sections";
@@ -349,28 +352,56 @@ export function mountBoard(
   const hud = document.createElement("div");
   hud.id = "actorHud";
   if (!inline) host.after(hud);
+  let collapsed = localStorage.getItem("gummer.hud") === "compact";
   function actorHud() {
-    if (inline || ws.referee) return;
+    if (inline) return;
     hud.replaceChildren();
+    if (prefs.presence && people.length) {
+      const strip = document.createElement("span");
+      strip.className = "presenceStrip";
+      strip.ariaLabel = "Connected players";
+      for (const player of people)
+        strip.append(
+          face(ws, {
+            player,
+            title:
+              (player.display || player.name) +
+              " · @" +
+              player.name +
+              " online",
+          }),
+        );
+      hud.append(strip);
+    }
+    if (ws.referee) return;
     const token = board.data.tokens.find(
       (t) => t.target?.objectId === ws.activePC,
     );
     const actor = ws.pages.get(ws.activePC ?? "");
     if (!actor || !ws.editable(actor)) return;
     const spec = sheetFor(ws, actor.typeId);
-    if (!spec?.health) return;
+    if (!spec) return;
     const data = token?.instance ?? readSheet(ws, actor);
-    const art = artwork(ws, actor) || token?.art;
-    if (art) {
-      const img = document.createElement("img");
-      img.alt = "";
-      img.src = url(art);
-      hud.append(img);
+    function sheet() {
+      if (spec?.open && !token?.instance) spec.open(ws, actor!, render);
+      else library?.inspect(actor!, token);
     }
+    hud.append(
+      face(ws, { page: actor, action: sheet, title: "Open " + actor.title }),
+    );
+    add(collapsed ? "Expand" : "Collapse", () => {
+      collapsed = !collapsed;
+      localStorage.setItem("gummer.hud", collapsed ? "compact" : "full");
+      actorHud();
+    });
+    if (token)
+      for (const a of turns?.actions(token) ?? [])
+        if (a.visible?.()) add(a.label, a.run);
+    if (collapsed) return;
     const identity = document.createElement("b");
     identity.textContent = token?.instance ? token.name : actor.title;
     hud.append(identity);
-    const [hp, max] = spec.health.map((k) => data.properties[k]);
+    const [hp, max] = spec.health?.map((k) => data.properties[k]) ?? [];
     const ac = data.properties["standard.ac"];
     if (typeof hp === "number") hud.append(hp + "/" + (max ?? "–") + " HP");
     if (typeof ac === "number") hud.append(" · AC " + ac);
@@ -380,15 +411,41 @@ export function mountBoard(
       b.onclick = fn;
       hud.append(b);
     }
-    add("Sheet", () => {
-      if (spec.open && !token?.instance) spec.open(ws, actor, render);
-      else library?.inspect(actor, token);
-    });
+    if (data.properties["five.slots"] && ws.enabled("five.revised")) {
+      const counts = slots({ ...actor, properties: data.properties }).counts;
+      const total = counts.reduce((n, p) => n + p[1], 0);
+      if (total)
+        hud.append(
+          " · Slots " + counts.reduce((n, p) => n + p[0], 0) + "/" + total,
+        );
+    }
+    const temp = data.properties["standard.temp"];
+    if (typeof temp === "number" && temp > 0)
+      hud.append(" · +" + temp + " temporary HP");
+    for (const value of [
+      data.properties["standard.conditions"],
+      token?.properties?.status,
+      data.properties["five.resources"],
+    ]) {
+      if (typeof value === "string" && value.trim()) {
+        const chip = document.createElement("span");
+        chip.className = "hudChip";
+        chip.textContent = chip.title = value;
+        hud.append(chip);
+      }
+    }
+    if (table.targets.size)
+      add("Targets · " + table.targets.size, () => {
+        table.targets.clear();
+        render();
+      });
+    add("Sheet", sheet);
     if (token) add("Locate", () => locate(token));
     if (!ws.preview) add("Roll", () => diceTray(undefined, actor));
     if (!ws.referee && ws.remote?.choose && !ws.preview)
       add("Switch", ws.remote.choose);
   }
+  window.addEventListener("players-update", actorHud);
   window.addEventListener("property-update", render);
   const turns = inline
     ? undefined
@@ -413,6 +470,13 @@ export function mountBoard(
         run: () => {
           if (targeted) table.targets.delete(t.id);
           else table.targets.add(t.id);
+          notify(
+            (targeted ? "Removed " : "Targeted ") +
+              t.name +
+              " · " +
+              table.targets.size +
+              " selected",
+          );
           render();
         },
       },
@@ -614,11 +678,22 @@ export function mountBoard(
     if (selected && table.tool === "select") {
       const name = document.createElement("b");
       name.textContent = selected.name;
-      actions.append(name);
+      actions.append(
+        face(ws, {
+          token: selected,
+          action: () => inspect(selected),
+          title: "Inspect " + selected.name,
+        }),
+        name,
+      );
       for (const a of available.filter((a) => a.primary)) {
         const button = actionButton(actions, a);
-        if (a.shortcut === "R")
+        if (a.shortcut === "R") {
           button.ariaPressed = String(table.targets.has(selected.id));
+          button.title =
+            [...table.targets].map((id) => board.find(id)?.name).join(", ") ||
+            "Target " + selected.name;
+        }
       }
       const hp = resource(selected);
       if (hp) actions.append(hp);
@@ -1135,6 +1210,7 @@ export function mountBoard(
   return () => {
     toolsByScene.set(key, { tool: table.tool, selected: table.selected });
     window.removeEventListener("art-change", render);
+    window.removeEventListener("players-update", actorHud);
     hud.remove();
     window.removeEventListener("property-update", render);
     turns?.dispose();

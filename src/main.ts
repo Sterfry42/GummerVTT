@@ -116,6 +116,7 @@ const icons = () => {
       },
     });
 };
+import { face } from "./identity";
 import { setupChat } from "./chat";
 let updateChat = () => {};
 const ws = new Workspace();
@@ -721,7 +722,10 @@ function workspaceCommands() {
 }
 function palette(commands = false) {
   let selected = 0;
-  let options: Command[] = [];
+  let options: (Command & {
+    portraitPage?: Page;
+    portraitToken?: import("./model").Token;
+  })[] = [];
   const run = (index: number) => {
     const action = options[index];
     if (action) {
@@ -785,6 +789,7 @@ function palette(commands = false) {
       : matchesFor(ws, field.value, mode === "entities").map(
           ({ page, hint, blockId }) => ({
             label: page.title,
+            portraitPage: page,
             hint: [hint, ws.pages.get(page.parentId ?? "")?.title]
               .filter(Boolean)
               .join(" · "),
@@ -806,6 +811,7 @@ function palette(commands = false) {
             .filter((t) => t.name.toLowerCase().includes(q))
             .map((t) => ({
               label: t.name,
+              portraitToken: t,
               hint: "Token · Current scene",
               run: () =>
                 shell?.dispatchEvent(
@@ -844,14 +850,19 @@ function palette(commands = false) {
       });
     options = options.filter((a) => a.enabled?.() !== false);
     if (!options.length) list.textContent = "No matches";
-    options.forEach(({ label, hint }, i) => {
+    options.forEach(({ label, hint, portraitPage, portraitToken }, i) => {
       const el = document.createElement("button");
       el.type = "button";
       el.tabIndex = -1;
       el.id = "suggestion-" + i;
       el.setAttribute("role", "option");
       const title = document.createElement("span");
-      title.textContent = label;
+      if (portraitPage || portraitToken)
+        title.append(
+          face(ws, { page: portraitPage, token: portraitToken }),
+          " ",
+        );
+      title.append(label);
       el.append(title);
       if (hint) {
         const info = document.createElement("small");
@@ -1327,7 +1338,15 @@ function render() {
     summary.textContent = pageSummary(ws, p);
     const title = document.createElement("strong");
     title.textContent = p.title;
-    inspector.append(title, summary);
+    inspector.append(
+      face(ws, {
+        page: p,
+        action: () => revealEntity(p),
+        title: "Open " + p.title,
+      }),
+      title,
+      summary,
+    );
     for (const a of pageActions(p).filter(
       (a) => a.label !== "Open in Notebook",
     ))
