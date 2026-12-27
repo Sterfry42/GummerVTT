@@ -1,3 +1,4 @@
+import { structured, blankStat } from "./structured";
 import {
   pageSource,
   pageDrag,
@@ -408,6 +409,7 @@ export function editDocument(
       return ({ node }) => {
         const dom = document.createElement("button");
         dom.className = "mention";
+        dom.contentEditable = "false";
         const p = ws.pages.get(node.attrs.objectId);
         const ref = entry(ws, node.attrs.objectId);
         dom.textContent = p
@@ -416,8 +418,17 @@ export function editDocument(
             ? "↗ " + ref.title
             : "Missing page";
         if (ref) dom.title = ref.group + " · Package reference";
-        if (p) pageSource(dom, ws, p, node.attrs.blockId);
-        else if (ref) referenceDrag(dom, ref.id);
+        if (p) {
+          pageSource(dom, ws, p, node.attrs.blockId);
+          dom.oncontextmenu = (e) =>
+            contextMenu(e, [
+              { label: "Open original", run: () => dom.click() },
+              {
+                label: "Copy reference",
+                run: () => copyText(reference(p, node.attrs.blockId)),
+              },
+            ]);
+        } else if (ref) referenceDrag(dom, ref.id);
         dom.onclick = () => {
           if (p && node.attrs.blockId)
             window.dispatchEvent(
@@ -506,23 +517,43 @@ export function editDocument(
       chain()
         .insertContent(block("databaseView", "", { objectId: p.id, viewId }))
         .run();
-    if (!page.database?.explicitOnly)
-      add("▦", "Inventory database", () =>
-        chain()
-          .insertContent(block("inventory", "", { rows: [] }))
-          .run(),
-      );
+    add("▦", "Statistics", () =>
+      chain()
+        .insertContent(
+          block("statistics", "", { rows: [blankStat()], sources: [] }),
+        )
+        .run(),
+    );
+    add("▦", "Table of contents", () =>
+      chain().insertContent(block("contentsList")).run(),
+    );
+    add("▦", "Subpages", () => chain().insertContent(block("subpages")).run());
     if (ws.referee || ws.personalParent(page.id))
-      add("▦", "Database", () => {
-        const db = ws.create("core.database", "New database", page.id);
-        ws.commit();
-        embedDB(db);
-        window.dispatchEvent(new Event("page-tree"));
-      });
+      for (const contextual of [false, true]) {
+        add(
+          "▦",
+          contextual
+            ? "Collection · Bring together pages from anywhere"
+            : "Database · Organize a group of pages",
+          () => {
+            const db = ws.create(
+              "core.database",
+              contextual ? "New collection" : "New database",
+              page.id,
+            );
+            db.database!.explicitOnly = contextual;
+            ws.commit(db);
+            embedDB(db);
+            window.dispatchEvent(new Event("page-tree"));
+          },
+        );
+      }
     for (const p of ws.list)
       if (p.database)
         for (const v of p.database.views)
-          add("▦", "Link " + p.title + " · " + v.name, () => embedDB(p, v.id));
+          add("▦", "Database view · " + p.title + " · " + v.name, () =>
+            embedDB(p, v.id),
+          );
     if (!ws.tabletopEnabled || !ws.referee) return list;
     add("▤", "Board", () => {
       const p = page.boardId
@@ -686,6 +717,7 @@ export function editDocument(
       embedded,
       inventory,
       database,
+      ...structured(ws, page, open),
       unknown,
       meta,
       ...[...factories.values()].flatMap((create) => create()),
@@ -923,6 +955,31 @@ export function editDocument(
           run: () => copyText(reference(page, src.attrs.id)),
         },
         {
+          label: "Turn into page",
+          visible: () =>
+            src.type.name === "paragraph" &&
+            !!src.textContent.trim() &&
+            (ws.referee || !!ws.personalParent(page.id)),
+          run: () => {
+            if (!valid()) return;
+            const child = ws.create(
+              "core.page",
+              src.textContent.trim().slice(0, 60),
+              page.id,
+            );
+            ws.docs.set(
+              child.id,
+              encode({ type: "doc", content: [src.toJSON()] }),
+            );
+            const paragraph = ed.schema.nodes.paragraph.create(
+              { id: uid() },
+              ed.schema.nodes.pageLink.create({ objectId: child.id }),
+            );
+            ed.view.dispatch(ed.state.tr.replaceWith(pos, end, paragraph));
+            window.dispatchEvent(new Event("page-tree"));
+          },
+        },
+        {
           label: "Insert paragraph below",
           run: () => {
             if (valid())
@@ -939,7 +996,11 @@ export function editDocument(
           run: () => move(1),
         },
         {
-          label: "Delete block",
+          label: ["databaseView", "subpages", "contentsList"].includes(
+            src.type.name,
+          )
+            ? "Remove from page"
+            : "Delete block",
           run: () => {
             if (valid())
               ed.chain().focus().deleteRange({ from: pos, to: end }).run();

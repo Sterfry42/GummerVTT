@@ -1,7 +1,8 @@
+import {blocks,statistics,normalize} from "./statistics.ts"
 import { upgrade, resolveSource, type Membership } from "./membership.ts";
 import { readSheet } from "./sections.ts";
 import { entry } from "./library.ts";
-import { isType, personalType } from "./packages/policy.ts";
+import { groupFor, isType, personalType } from "./packages/policy.ts";
 import {
   uid,
   definition,
@@ -53,6 +54,7 @@ export interface Rule {
   value: string;
 }
 export interface SavedView {
+  collection?: import("./packages/policy.ts").Group;
   id: string;
   name: string;
   layout: "table" | "gallery";
@@ -66,7 +68,7 @@ export interface Database {
   defaultType?: string;
   directOnly?: boolean;
   views: SavedView[];
-  members: string[];
+  members?: string[];
   version?: 2;
   entries?: Membership[];
   localFields?: Field[];
@@ -112,7 +114,7 @@ export function fresh(doc: Doc) {
     }
   });
   walk(d, (n) => {
-    if (n.attrs?.tableId)
+    if(n.type==="statistics")for(const s of n.attrs?.sources??[])if(s.block)s.block=keys.get(s.block)??s.block; if (n.attrs?.tableId)
       n.attrs.tableId = keys.get(n.attrs.tableId) ?? n.attrs.tableId;
   });
   return d;
@@ -264,6 +266,13 @@ export function queryRows(w: Workspace, db: Page, v: SavedView) {
                 database: undefined,
               });
       const props = { ...page.properties };
+ const requested=[...v.columns,v.sort,...v.rules.map(r=>r.key)].filter(k=>k.startsWith("stat."))
+ if(original&&requested.length)for(const table of blocks(w.docs.get(page.id))){
+ for(const [row,c] of statistics(w,table,page).results){
+ const key=requested.find(k=>normalize(k.slice(5))===normalize(row.name))
+ if(key&&!Object.hasOwn(props,key))props[key]=c.value
+ }
+ }
       if (
         (preview || original) &&
         [...v.columns, v.sort, ...v.rules.map((r) => r.key)].some((k) =>
@@ -287,8 +296,10 @@ export function queryRows(w: Workspace, db: Page, v: SavedView) {
         original,
       };
     })
-    .filter(({ projected: p }) =>
-      v.rules.every((r) => matches(w, p, r, data.localFields)),
+    .filter(
+      ({ projected: p }) =>
+        (!v.collection || groupFor(p.typeId) === v.collection) &&
+        v.rules.every((r) => matches(w, p, r, data.localFields)),
     )
     .sort(({ projected: p }, { projected: q }) => {
       const a = value(p, v.sort),
@@ -347,6 +358,9 @@ export function references(w: Workspace, p: Page) {
     if (n.type === "inventory")
       for (const row of n.attrs?.rows ?? [])
         add(row.id, "Inventory", p.title + " × " + row.quantity, n.attrs?.id);
+    if (n.type === "statistics")
+      for (const s of n.attrs?.sources ?? [])
+        add(s.page, "Statistics", p.title, n.attrs?.id);
     if (n.type === "databaseView")
       add(n.attrs?.objectId, "Database view", p.title, n.attrs?.id);
     if (n.type === "board") {

@@ -892,7 +892,7 @@ export function joinHosted(
     document.getElementById("workspace")!.hidden = false;
     if (pagesChanged && w.active.database) full = true;
     if (full || own || pagesChanged) refresh(full);
-    if (!full && changedReferences.size) w.refreshCards?.(changedReferences);
+    if (!full && changedReferences.size){w.refreshCards?.(changedReferences);window.dispatchEvent(new Event("structured-update"))}
     if (changedPC && !preview && types.get(w.active.typeId)?.sheet?.open)
       document
         .querySelector<HTMLButtonElement>(

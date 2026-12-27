@@ -1,4 +1,5 @@
-﻿import { uid, type Page, type Doc, definition } from "./packages/registry.ts";
+import { blocks, statistics } from "./statistics.ts";
+import { uid, type Page, type Doc, definition } from "./packages/registry.ts";
 import type { Workspace, Layout } from "./storage.ts";
 import { section, words, readSheet } from "./sections.ts";
 import { sheetFor } from "./entities.ts";
@@ -207,6 +208,12 @@ export function preview(r: Resolved, s: Source) {
     fields.push(...(custom.extra ?? []));
     if (r.extra) fields.splice(Math.min(5, fields.length), 0, ...r.extra);
   }
+  if (p && !s.heading)
+    for (const t of blocks(r.workspace.docs.get(p.id)))
+      if (!s.blockId || s.blockId === t.id)
+        for (const [row, c] of statistics(r.workspace, t, p).results)
+          if (row.name.trim())
+            add("stat." + t.id + "." + row.id, row.name, c.value);
   if (r.text && !fields.length) add("excerpt", "Excerpt", r.text);
   return fields;
 }

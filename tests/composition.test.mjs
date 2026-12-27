@@ -13,15 +13,12 @@ import {
 import {
   readSheet,
   writeSheet,
-  seedDocument,
-  inventory,
 } from "../src/sections.ts";
 import { materialize, key } from "../src/packages/revised.ts";
 import {
   composition,
   definitions,
   prefix,
-  initialize,
 } from "../src/packages/components.ts";
 import { discover } from "../src/actions.ts";
 import { prepare, project, migrateWorld } from "../server/world.mjs";
@@ -39,13 +36,18 @@ const find = (name, kind) =>
   [...definitions.values()].find((r) => r.name === name && r.kind === kind);
 const ref = (name, kind) => prefix + find(name, kind).id;
 const worn = { "local.equipped": true };
-test("legacy memberships, sparse children, shared local columns, duplicates and query rules", () => {
+test("versioned memberships, sparse children, shared local columns, duplicates and query rules", () => {
   const { w, root } = fixture(),
     db = w.create("core.database", "Stock", root.id);
   const child = w.create("core.page", "Child", db.id),
     item = w.create("core.page", "Longsword", root.id);
   const v = newView(),
-    data = (db.database = { members: [item.id], views: [v] });
+    data = (db.database = {
+      members: [],
+      version: 2,
+      entries: [{ id: "stock", source: item.id, values: {} }],
+      views: [v],
+    });
   upgrade(data);
   const field = {
     id: "local.price",
@@ -143,44 +145,14 @@ test("stable spells, weapons and stale activity removal", () => {
   w.layout.disabled = { [w.scope]: ["five.revised"] };
   assert(!names().includes("Warhammer"));
 });
-test("character migration archives ambiguous choices and inventory once", () => {
-  const { w, pc, root } = fixture();
-  const item = w.create("core.item", "Homebrew", root.id);
-  delete pc.database;
-  delete pc.documentVersion;
-  w.docs.set(pc.id, {
-    type: "doc",
-    content: [
-      {
-        type: "paragraph",
-        content: [{ type: "text", text: "Keep my history" }],
-      },
-    ],
-  });
-  seedDocument(w, pc);
-  const data = readSheet(w, pc);
-  Object.assign(data.properties, {
-    "five.class": "Wizard",
-    "five.level": 6,
-    "five.spells": "Fireball, Mystery",
-    "standard.inventory": [item.id],
-    "standard.equipped": [item.id],
-    "standard.hp": 4,
-  });
-  data.quantities["standard.inventory"] = { [item.id]: 3 };
-  writeSheet(w, pc, data);
-  initialize(w, pc, true);
-  const snap = JSON.stringify(w.campaignSnapshot(root.id));
-  initialize(w, pc, true);
-  assert.equal(JSON.stringify(w.campaignSnapshot(root.id)), snap);
-  assert.match(snap, /Keep my history/);
-  assert.equal(inventory(w.docs.get(pc.id)), undefined);
-  assert.equal(pc.database.entries.length, 4);
-  assert.match(pc.database.entries[2].unresolved, /Mystery/);
-  assert.equal(pc.database.entries.at(-1).values["local.quantity"], 3);
-  assert.equal(readSheet(w, pc).properties["standard.hp"], 4);
-  assert.equal(readSheet(w, pc).properties["five.level"], 6);
-});
+test("old character saves require explicit conversion before import",()=>{
+ const {w,root,pc}=fixture()
+ delete pc.database
+ const snapshot=w.campaignSnapshot(root.id)
+ const before=structuredClone(snapshot)
+ assert.throws(()=>prepare(snapshot),/Unsupported database/)
+ assert.deepEqual(snapshot,before)
+})
 test("campaign cloning remaps campaign links and relations while package identity survives IndexedDB", async () => {
   globalThis.indexedDB = new IDBFactory();
   const w = new Workspace();
@@ -253,27 +225,12 @@ test("hosted owner edits entry, cannot alter definition or use revoked reference
   assert.throws(() => send(pc.id, (p) => (p.database.entries = [])));
 });
 
-test("ambiguity and unavailable package records require explicit repair", () => {
-  const { w, pc } = fixture();
-  delete pc.database;
-  delete pc.documentVersion;
-  w.docs.set(pc.id, { type: "doc", content: [] });
-  seedDocument(w, pc);
-  const data = readSheet(w, pc);
-  data.properties["five.spells"] = "Fireball";
-  writeSheet(w, pc, data);
-  const duplicate = { ...find("Fireball", "spell"), id: "different.id" };
-  definitions.set(duplicate.id, duplicate);
-  try {
-    initialize(w, pc, true);
-  } finally {
-    definitions.delete(duplicate.id);
-  }
-  const unresolved = pc.database.entries[0];
-  assert.match(unresolved.unresolved, /Fireball/);
-  assert.equal(composition(readSheet(w, pc)).parts.length, 0);
-  assert.equal(composition(readSheet(w, pc)).stats.AC.warnings.length, 1);
-});
+test("unavailable package records require explicit repair",()=>{
+ const {w,pc}=fixture()
+ link(pc.database,prefix+"unavailable")
+ assert.equal(composition(readSheet(w,pc)).parts.length,0)
+ assert.equal(composition(readSheet(w,pc)).stats.AC.warnings.length,1)
+})
 test("retyping an existing Standard PC retains notes and seeds missing abilities", () => {
   const { w, root } = fixture();
   const sample = w.create("core.pc", "McGummer", root.id);

@@ -81,6 +81,24 @@ export const dialog = document.querySelector("dialog")!,
   form = document.querySelector("form")!;
 const output = document.querySelector("output")!;
 let timer = 0;
+window.addEventListener("entry-removed", (event) => {
+  const undo = (event as CustomEvent<() => boolean>).detail;
+  notify("Entry removed. Original kept. ");
+  const button = document.createElement("button");
+  button.textContent = "Undo";
+  button.onclick = () =>
+    notify(
+      undo()
+        ? "Entry restored"
+        : "Collection changed. Check the current entries.",
+    );
+  output.append(button);
+  clearTimeout(timer);
+  timer = window.setTimeout(() => {
+    output.hidden = true;
+    output.replaceChildren();
+  }, 7000);
+});
 export function notify(message: string) {
   output.textContent = message;
   output.hidden = false;

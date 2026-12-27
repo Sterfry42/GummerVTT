@@ -14,15 +14,14 @@ export interface Calculation {
   warnings?: string[];
 }
 export function upgrade(db: Database) {
-  const entries = (db.entries ??= []);
-  db.localFields ??= [];
-  for (const [i, source] of db.members.entries()) {
-    if (!entries.some((e) => e.source === source))
-      entries.push({ id: "legacy-" + i, source, values: {} });
-  }
-  if (db.members.length) db.members = [];
+  if (db.members?.length || (db.version !== undefined && db.version !== 2))
+    throw Error(
+      "Unsupported database format. Export with the previous development build before upgrading.",
+    );
   db.version = 2;
-  return entries;
+  db.localFields ??= [];
+  delete db.members;
+  return (db.entries ??= []);
 }
 export function link(
   db: Database,
@@ -58,7 +57,7 @@ export function setLocal(
 }
 export function removeEntry(db: Database, row: Membership) {
   db.entries = upgrade(db).filter((e) => e.id !== row.id);
-  if (!db.entries.some((e) => e.source === row.source))
+  if (!db.explicitOnly && !db.entries.some((e) => e.source === row.source))
     (db.excluded ??= []).push(row.source);
 }
 export function dependsOn(p: Page | undefined, ids: ReadonlySet<string>) {
@@ -77,4 +76,39 @@ export function resolveSource<T>(
   const page = pages.get(source);
   if (!page || page.boardOnly || (allowed && !allowed.has(source))) return {};
   return { page };
+}
+export function transfer(
+  from: Database,
+  to: Database,
+  row: Membership,
+  n: number,
+) {
+  const quantity = row.values["local.quantity"] ?? 1;
+  if (
+    from === to ||
+    !from.explicitOnly ||
+    !to.explicitOnly ||
+    !from.entries?.includes(row) ||
+    row.implicit ||
+    row.unresolved ||
+    row.source.startsWith("restricted:") ||
+    typeof quantity !== "number" ||
+    !Number.isSafeInteger(quantity) ||
+    !Number.isSafeInteger(n) ||
+    n < 1 ||
+    n > quantity
+  )
+    return false;
+  const values = { ...row.values, "local.quantity": n };
+  for (const key of Object.keys(values)) {
+    const f = from.localFields?.find((x) => x.id === key);
+    if (!f || !to.localFields?.some((x) => x.id === key && x.kind === f.kind))
+      return false;
+  }
+  for (const key of ["local.equipped", "local.attuned", "local.prepared"])
+    if (key in values) Object.assign(values, { [key]: false });
+  link(to, row.source, values);
+  if (n === quantity) removeEntry(from, row);
+  else row.values["local.quantity"] = quantity - n;
+  return true;
 }

@@ -1,3 +1,4 @@
+import { link as addMembership } from "../src/membership.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { IDBFactory } from "fake-indexeddb";
@@ -54,7 +55,7 @@ test("standard campaigns own three ordinary databases and retain user changes", 
   const names = () => rows(w, party, view).map((p) => p.title);
   assert.deepEqual(names(), ["Hero", "Not a character"]);
   assert.ok(w.notesFor(hero));
-  party.database.members.push(outside.id);
+  addMembership(party.database, outside.id);
   assert.equal(names().length, 3);
   assert.equal(outside.parentId, notes.id);
   party.database.defaultType = "core.item";

@@ -17,7 +17,7 @@ import {
   type Calculation,
 } from "../membership.ts";
 import { readBase, table, words, inventory, rowsOf } from "../sections.ts";
-import { isType, legacyItems } from "./policy.ts";
+import { groupFor, isType, legacyItems } from "./policy.ts";
 
 export const prefix = "pkg:five.revised:";
 export const definitions = new Map<string, Record5>();
@@ -59,6 +59,7 @@ export function components(): Database {
     v.columns = columns.map((k) =>
       k === "type" || k.startsWith("calc.") ? k : local(k),
     );
+    if (type) v.collection = groupFor(type);
     if (type) v.rules = [{ key: "type", op: "eq", value: type }];
     if (id === "equipment" || id === "prepared")
       v.rules.push({
@@ -71,7 +72,6 @@ export function components(): Database {
   return {
     version: 2,
     explicitOnly: true,
-    members: [],
     entries: [],
     localFields,
     views: [
@@ -83,6 +83,15 @@ export function components(): Database {
         "prepared",
         "notes",
       ]),
+      {
+        ...view("identity", "Character Features", [
+          "type",
+          "level",
+          "origin",
+          "notes",
+        ]),
+        collection: "features",
+      },
       view("classes", "Classes", ["level", "notes"], "five.class"),
       view(
         "inventory",
@@ -109,45 +118,11 @@ export function components(): Database {
     ],
   };
 }
-function legacyLink(
-  db: Database,
-  kind: string,
-  name: string,
-  values: Fields = {},
-) {
-  const found = [...definitions.values()].filter(
-    (r) => r.kind === kind && r.name.toLowerCase() === name.toLowerCase(),
-  );
-  const id = "component-" + db.entries!.length;
-  const e = link(
-    db,
-    found.length === 1 ? prefix + found[0].id : "missing:" + kind + ":" + id,
-    values,
-    id,
-  );
-  if (found.length !== 1) e.unresolved = kind + " · " + name;
-  return e;
-}
-export function initialize(w: Workspace, p: Page, legacy: boolean) {
+export function initialize(w: Workspace, p: Page, converting: boolean) {
   if (p.database) return;
   const doc = w.docs.get(p.id)!,
     data = readBase(w, p),
     db = components();
-  const get = (name: string) =>
-    String(data.properties["five." + name] ?? "").trim();
-  for (const kind of roles)
-    if (get(kind))
-      legacyLink(
-        db,
-        kind,
-        get(kind),
-        kind === "class" ? { "local.level": Number(get("level")) || 1 } : {},
-      );
-  for (const spell of get("spells")
-    .split(/[,;\n]/)
-    .map((s) => s.trim())
-    .filter(Boolean))
-    legacyLink(db, "spell", spell, { "local.prepared": true });
   for (const r of inventory(doc)?.attrs?.rows ?? rowsOf(data))
     link(
       db,
@@ -159,10 +134,9 @@ export function initialize(w: Workspace, p: Page, legacy: boolean) {
       "gear-" + db.entries!.length,
     );
   const old = inventory(doc);
-  // Keep the original blocks for recovery, outside the active document.
-  const archived = [];
+  // Standard characters may already carry items when the GM changes type.
   if (old && doc.content?.includes(old)) {
-    archived.push(old);
+
     doc.content.splice(doc.content.indexOf(old), 1);
   }
   for (const f of definition(p).sheet!.fields) {
@@ -178,16 +152,16 @@ export function initialize(w: Workspace, p: Page, legacy: boolean) {
       [...roles, "spells"].includes(f.id.slice(5)) &&
       f.id.startsWith("five.")
     ) {
-      archived.push(row);
+
       t!.content!.splice(t!.content!.indexOf(row), 1);
     }
-    if (f.id === "standard.ac" && !legacy && data.properties[f.id] === 10)
+    if (f.id === "standard.ac" && !converting && data.properties[f.id] === 10)
       row.content![1].content![0].content = [];
   }
-  if (legacy) p.properties["five.migrationBackup"] = archived;
+
   p.database = db;
   const blocks = db.views
-    .filter((v) => ["all", "inventory", "spells"].includes(v.id))
+    .filter((v) => ["identity", "inventory", "spells"].includes(v.id))
     .flatMap((v) => [
       block("heading", v.id === "inventory" ? "Carried items" : v.name, {
         level: 2,
@@ -207,6 +181,16 @@ export function initialize(w: Workspace, p: Page, legacy: boolean) {
     blocks.splice(2, 2);
   }
   doc.content!.push(...blocks);
+  doc.content!.push(
+      block("statistics", "", {
+        id: p.id + "-statistics",
+        sources: [],
+        hideBase: true,
+        rows: ["Level", "Proficiency", "AC", "STR save", "Known weight"].map(
+          (name, i) => ({ id: "five-" + i, name, base: 0, metric: name }),
+        ),
+      }),
+    );
 }
 export type Component = {
   entry: Membership;

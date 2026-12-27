@@ -28,3 +28,17 @@ export function personalType(type: string) {
     ["core.page", "core.database"].includes(type) || isType(type, "core.item")
   );
 }
+
+export const groups = {
+  features: "Character Features",
+  inventory: "Inventory",
+  spells: "Spellbook",
+};
+export type Group = keyof typeof groups;
+export function groupFor(type: string): Group {
+  return isType(type, "core.item")
+    ? "inventory"
+    : isType(type, "five.spell")
+      ? "spells"
+      : "features";
+}

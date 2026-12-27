@@ -66,6 +66,7 @@ export function actionButton(host: HTMLElement, a: Action) {
   b.type = "button";
   b.textContent = a.label;
   b.disabled = a.enabled?.() === false;
+  if (a.hint) b.title = a.hint;
   if (a.shortcut) b.title = a.label + " (" + a.shortcut + ")";
   b.onclick = a.run;
   host.append(b);
@@ -81,8 +82,11 @@ export function contextMenu(e: MouseEvent, actions: Action[]) {
   if (
     !actions.length ||
     e.shiftKey ||
-    target.closest("input,textarea,select,a,[contenteditable=true]") ||
-    (!window.getSelection()?.isCollapsed &&
+    target.closest("input,textarea,select,a") ||
+    target.closest("[contenteditable]")?.getAttribute("contenteditable") ===
+      "true" ||
+    (!target.closest("[contenteditable=false]") &&
+      !window.getSelection()?.isCollapsed &&
       window.getSelection()?.containsNode(target, true))
   )
     return;
@@ -93,6 +97,9 @@ export function contextMenu(e: MouseEvent, actions: Action[]) {
   menu.className = "panelMenu actionsMenu";
   menu.popover = "auto";
   menu.role = "menu";
+  menu.style.maxHeight = "calc(100dvh - 12px)";
+  menu.style.overflow = "auto";
+  menu.style.maxWidth = "calc(100vw - 12px)";
   const prior = document.activeElement as HTMLElement | null;
   const close = () => {
     menu.remove();

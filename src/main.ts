@@ -1,3 +1,4 @@
+import { pickEntry } from "./entryUI";
 import {
   pageSource,
   requestCard,
@@ -916,7 +917,52 @@ function mode(p: Page) {
     : "document";
 }
 function pageActions(p: Page) {
+  const createEntry = (base: string, type: string) =>
+    pickEntry(
+      ws,
+      p,
+      () => window.dispatchEvent(new Event("refresh-page")),
+      undefined,
+      base,
+      open,
+      type,
+    );
   return resolve(ws, { kind: "page", page: p }, [
+    {
+      label: "Add item",
+      visible: () => p.typeId === "five.pc" && !!p.database && ws.editable(p),
+      run: () => createEntry("core.item", "five.item"),
+    },
+    {
+      label: "Add spell",
+      visible: () => p.typeId === "five.pc" && !!p.database && ws.editable(p),
+      run: () => createEntry("five.spell", "five.spell"),
+    },
+    {
+      label: "Add existing",
+      visible: () =>
+        p.typeId === "core.database" &&
+        !!p.database?.explicitOnly &&
+        ws.editable(p),
+      run: () => createEntry("", "core.page"),
+    },
+    {
+      label: "Move to…",
+      visible: () => p.id !== ws.scope && ws.referee && !p.boardOnly,
+      run: () => {
+        manage(p);
+        input("parent").focus();
+      },
+    },
+    {
+      label: "Duplicate with children",
+      visible: () => p.id !== ws.scope && ws.referee && !p.boardOnly,
+      run: () => {
+        const copy = ws.duplicate(p);
+        ws.commit(copy);
+        open(copy);
+      },
+    },
     {
       label: "Place on Board",
       visible: () => placeable(ws, p.typeId),
@@ -954,6 +1000,13 @@ function pageActions(p: Page) {
 function bindPage(el: HTMLElement, p: Page) {
   pageSource(el, ws, p);
   el.oncontextmenu = (e) => contextMenu(e, pageActions(p));
+  el.addEventListener("keydown", (e) => {
+    if (e.key === "F2" && ws.referee && e.target === el) {
+      e.preventDefault();
+      manage(p);
+      input("ptitle").select();
+    }
+  });
 }
 function chromeUI() {
   const l = ws.layout,
@@ -1502,6 +1555,9 @@ async function start() {
     console.error(e);
     document.body.innerHTML =
       '<div class="error"><h2>Workspace could not open</h2><p>Your original data is still in local storage. Check browser storage access and close other Gummer windows before retrying.</p><button class="accent">Retry</button></div>';
+    if (e instanceof Error && e.message.startsWith("Unsupported database"))
+      document.querySelector(".error p")!.textContent =
+        e.message + " Original storage has been preserved.";
     document.querySelector("button")!.onclick = () => location.reload();
     return;
   }
@@ -1642,6 +1698,10 @@ async function start() {
     follow(page, id);
   });
   window.addEventListener("page-tree", chromeUI);
+  window.addEventListener("layout-reset", () => {
+    shown = "";
+    render();
+  });
   window.addEventListener("refresh-page", render);
   matchMedia("(max-width:759px)").addEventListener("change", (e) => {
     if (!$("home").hidden || document.querySelector("dialog.folio[open]"))

@@ -16,11 +16,64 @@ function documentCheck(node, depth = 0) {
       (!node.content || Array.isArray(node.content)),
     "Invalid document",
   );
+  if (node.type === "statistics") {
+    const a = node.attrs;
+    check(
+      id(a?.id) &&
+        Array.isArray(a.rows) &&
+        a.rows.length <= 500 &&
+        a.rows.every(
+          (r) =>
+            id(r?.id) &&
+            typeof r.name === "string" && (r.metric===undefined||typeof r.metric==="string")&&
+            Number.isFinite(r.base) &&
+            [undefined, "sum", "count", "min", "max", "average"].includes(
+              r.operation,
+            ),
+        ) &&
+        new Set(a.rows.map((r) => r.id)).size === a.rows.length,
+      "Invalid statistics",
+    );
+    check(
+      Array.isArray(a.sources) &&
+        a.sources.length <= 100 &&
+        a.sources.every(
+          (s) =>
+            id(s?.page) && [undefined,"features","inventory","spells"].includes(s.collection)&&
+            (!s.block || id(s.block)) &&
+            (!s.condition || typeof s.condition === "string") &&
+            (s.quantity === undefined || typeof s.quantity === "boolean"),
+        ),
+      "Invalid statistics sources",
+    );
+  }
   if (node.type === "text") check(typeof node.text === "string");
   if (node.type === "image")
     check(safeArt(node.attrs?.src), "Use an uploaded image");
   if (node.attrs?.src) check(safeArt(node.attrs.src));
   for (const child of node.content ?? []) documentCheck(child, depth + 1);
+}
+function validateSources(before,after,rights){
+ const prior=new Map()
+ function visit(n,fn){
+ if(n?.type==="gmSection")return
+ if(n?.type==="statistics")fn(n.attrs)
+ for(const child of n?.content??[])visit(child,fn)
+ }
+ visit(before,a=>prior.set(a.id,a.sources))
+ visit(after,a=>{
+ const old=prior.get(a.id)
+ a.sources=a.sources.map(s=>{
+ const token=/^restricted_(\d+)$/.exec(s.page)
+ if(token){
+ const original=old?.[Number(token[1])]
+ check(original&&(!rights.has(original.page)||rights.get(original.page)==="none"),"Invalid restricted source")
+ return original
+ }
+ check(["view","control","edit","owner"].includes(rights.get(s.page)),"Statistics source unavailable")
+ return s
+ })
+ })
 }
 function boardCheck(board) {
   const copy = structuredClone(board);
@@ -79,8 +132,7 @@ export function patch(w, u, m) {
       check(
         (page.typeId === "core.database" ||
           (page.typeId === "five.pc" && db?.explicitOnly === true)) &&
-          Array.isArray(db?.members) &&
-          db.members.every(id) &&
+          db &&
           Array.isArray(db.views) &&
           db.views.length &&
           db.views.every(
@@ -204,7 +256,7 @@ export function patch(w, u, m) {
     if (!p) continue;
     const old = w.pages.find((x) => x.id === key);
     if (old?.typeId === "five.pc" && old.database) check(p.database);
-    validateDatabase(
+    if(!gm)validateSources(new Map(w.documents).get(key),docs.get(key),rights);validateDatabase(
       p,
       old,
       (id) =>

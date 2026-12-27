@@ -1,3 +1,4 @@
+import { link as addMembership } from "../src/membership.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { IDBFactory } from "fake-indexeddb";
@@ -117,7 +118,7 @@ test("membership is independent of sidebar parentage and scopes", async () => {
   const { w, db, hero } = await sample();
   const view = newView();
   assert.equal(rows(w, db, view).length, 0);
-  db.database.members.push(hero.id);
+  addMembership(db.database, hero.id);
   assert.equal(rows(w, db, view)[0], hero);
   assert.notEqual(hero.parentId, db.id);
   view.scope = "workspace";

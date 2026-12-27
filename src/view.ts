@@ -166,7 +166,9 @@ export class Table extends Phaser.Scene {
       this.invalidate();
     });
     const canvas = this.game.canvas;
-    canvas.oncontextmenu = (e) => e.preventDefault();
+    canvas.oncontextmenu = (e) => {
+      if (!e.shiftKey) e.preventDefault();
+    };
     const pos = (e: MouseEvent) => {
       const rect = canvas.getBoundingClientRect();
       return { x: e.clientX - rect.left, y: e.clientY - rect.top };
@@ -176,7 +178,7 @@ export class Table extends Phaser.Scene {
       this.scaleAt(this.zoom * Math.exp(-e.deltaY * 0.0014), pos(e));
     };
     canvas.onpointerdown = (e) => {
-      if (e.button > 2) return;
+      if (e.button > 2 || (e.button === 2 && e.shiftKey)) return;
       cancelAnimationFrame(this.animation);
       if (e.button === 2) e.preventDefault();
       canvas.setPointerCapture(e.pointerId);

@@ -1,14 +1,8 @@
 import { composition, prefix, roles } from "./packages/components";
 import { entry } from "./library";
-import {
-  editLocal,
-  pickEntry,
-  rowMenu,
-  allowDrop,
-  saveEntries,
-} from "./entryUI";
+import { editLocal, pickEntry, rowMenu, allowDrop } from "./entryUI";
 import { readBase } from "./sections";
-import { link } from "./membership";
+import { blocks, statistics } from "./statistics";
 import { requestCard } from "./references";
 import { beginPlacement, placeable } from "./placement";
 import { canAct, hasActions, sheetActions } from "./actionUI";
@@ -219,10 +213,33 @@ export function characterSheet(w: Workspace, p: Page, refresh: () => void) {
         });
       else node(host, "span", "Unavailable");
     }
+    function editOriginal(page: Page) {
+      d.close();
+      window.dispatchEvent(
+        new CustomEvent("follow-reference", { detail: { page } }),
+      );
+    }
     function entries(host: HTMLElement, base: string, columns: string[]) {
       if (!model) return;
       if (editable)
-        btn(host, "Link or copy", () => pickEntry(w, p, draw, undefined, base));
+        btn(
+          host,
+          base === "core.item"
+            ? "Add item"
+            : base === "five.spell"
+              ? "Add spell"
+              : "Add feat",
+          () =>
+            pickEntry(
+              w,
+              p,
+              draw,
+              undefined,
+              base,
+              editOriginal,
+              base === "core.item" ? "five.item" : base,
+            ),
+        );
       for (const c of model.parts.filter((c) => isType(c.type, base))) {
         const row = node(host, "div", "", "f-line");
         source(row, c.entry.source, c.title);
@@ -266,7 +283,7 @@ export function characterSheet(w: Workspace, p: Page, refresh: () => void) {
           btn(row, "Use", () =>
             sheetActions(w, p, undefined, c.title, c.entry.id),
           );
-        rowMenu(row, w, p, c.entry, draw);
+        rowMenu(row, w, p, c.entry, draw, editOriginal);
         const text = String(
           c.properties["standard.description"] ?? c.record?.text ?? "",
         );
@@ -312,6 +329,13 @@ export function characterSheet(w: Workspace, p: Page, refresh: () => void) {
       if (model) {
         const details = node(right, "details");
         node(details, "summary", "Calculation details");
+        for (const table of blocks(w.docs.get(p.id)))
+          for (const [row, c] of statistics(w, table, p).results) {
+            if (!row.name.trim() || row.metric) continue;
+            node(details, "strong", row.name + " " + c.value);
+            for (const part of c.contributions)
+              node(details, "div", part.label + " " + part.value);
+          }
         for (const [id, stat] of Object.entries(model.stats)) {
           node(details, "strong", id + " " + stat.value);
           for (const c of stat.contributions) {
@@ -497,15 +521,7 @@ export function characterSheet(w: Workspace, p: Page, refresh: () => void) {
           "Browse equipment",
           () => void browse(w, draw, { base: "core.item", character: p }),
         );
-      if (editable && (w.referee || w.personalParent(p.id)))
-        btn(gear, "Custom item", () => {
-          const title = prompt("Item name")?.trim();
-          if (!title) return;
-          const item = w.create("five.item", title, p.id);
-          link(p.database!, item.id);
-          saveEntries(w, p);
-          draw();
-        });
+
       entries(gear, "core.item", ["quantity", "equipped", "attuned"]);
     }
     if (tab === "Features") {

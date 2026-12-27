@@ -1,10 +1,11 @@
+import { contextMenu } from "./commands";
+import { rowSelection } from "./rowSelection";
 import {
   allowDrop,
   calculated,
   dropField,
   editLocal,
   pickEntry,
-  rowMenu,
   saveEntries,
 } from "./entryUI";
 import { link as addEntry, upgrade } from "./membership";
@@ -616,7 +617,10 @@ function viewSettings(
     label(root, "Pages from"),
     "Source",
     [
-      ["children", "Database children & added pages"],
+      [
+        "children",
+        db.database!.explicitOnly ? "Collection entries" : "Database children",
+      ],
       ["workspace", "Entire workspace"],
       ...pageOptions(w)
         .filter(([id]) => id !== db.id)
@@ -624,6 +628,10 @@ function viewSettings(
     ],
     draft.scope,
   );
+  if (v.collection) {
+    scope.disabled = true;
+    nested.disabled = true;
+  }
   const fields = [
     ...builtins,
     ...w.schema.fields,
@@ -766,16 +774,18 @@ export function collection(
   function bindRow(link: HTMLElement, p: Page) {
     if (!p.boardOnly) referenceDrag(link, sourceId(p) ?? p.id);
   }
+  const selection = rowSelection();
   let data = db.database!;
   upgrade(data);
   const field = (id: string) =>
     data.localFields?.find((f) => f.id === id) ??
     w.field(id) ??
-    calculated().find((f) => f.id === id);
+    (id.startsWith("stat.")?{name:id.slice(5),id,kind:"number" as const,options:[]} as Field:calculated().find((f) => f.id === id));
   if (w.editable(db)) allowDrop(host, w, db, draw);
   let current = pinned ?? w.layout.selected?.[db.id],
     query = "";
   function choose(v: SavedView) {
+    selection.clear();
     current = v.id;
     if (!inline) {
       w.layout.selected ??= {};
@@ -797,6 +807,7 @@ export function collection(
     const tabs = el(host, "div", "viewTabs");
     if (inline) btn(tabs, db.title, () => open(db), "Database");
     for (const view of data.views) {
+      if (inline && v.collection && view.collection !== v.collection) continue;
       const tab = btn(
         tabs,
         view.name,
@@ -871,13 +882,32 @@ export function collection(
         "",
       );
     if (w.editable(db)) {
-      btn(
-        tools,
-        "Link page or library entry",
-        () => pickEntry(w, db, draw),
-        "Plus",
-        "Link",
-      );
+      const base =
+        v.rules.find((r) => r.key === "type" && r.op === "eq")?.value ?? "";
+      const verb = !data.explicitOnly
+        ? "Move here"
+        : base === "core.item"
+          ? "Add item"
+          : base === "five.spell"
+            ? "Add spell"
+            : "Add existing";
+      if (data.explicitOnly || w.referee)
+        btn(
+          tools,
+          verb,
+          () =>
+            pickEntry(
+              w,
+              db,
+              draw,
+              undefined,
+              base,
+              open,
+              defaultType(w, db, v),
+            ),
+          "Plus",
+          verb,
+        );
       if (manage)
         btn(
           tools,
@@ -894,14 +924,24 @@ export function collection(
               save();
             };
             if (w.referee || w.schema.fields.length)
-              btn(root, "Page property · shared everywhere", () => {
+              btn(root, "From the page · shared everywhere", () => {
                 dialog.close();
                 attachField(w, show);
               });
-            btn(root, "New local property · only this entry", () => {
-              dialog.close();
-              makeField(w, show, undefined, data.localFields);
-            });
+            btn(
+              root,
+              data.explicitOnly
+                ? "In this collection · only this entry"
+                : "In this database · only this row",
+              () => {
+                dialog.close();
+                makeField(w, show, undefined, data.localFields);
+              },
+            );
+            btn(root,"Statistic from each page",()=>{
+ const name=prompt("Statistic name (first matching row on each page)")?.trim()
+ if(name)show(field("stat."+name)!)
+ })
             const calc = options(root, "Calculated property", [
               ["", "Calculated · read only"],
               ...calculated().map((f) => [f.id, f.name]),
@@ -1040,7 +1080,7 @@ export function collection(
         if (f.appliesTo && !isType(item.page.typeId, f.appliesTo)) return;
         if (data.localFields!.includes(f))
           editLocal(root, w, db, item.row, f, item.page.title, draw);
-        else if (f.id.startsWith("calc.") || !item.original)
+        else if (f.id.startsWith("stat.")||f.id.startsWith("calc.") || !item.original)
           el(root, "span", "cell", display(w, item.projected, f.id));
         else propertyCell(w, root, item.page, f, open, draw);
       }
@@ -1049,6 +1089,7 @@ export function collection(
         else if (item.ref) item.ref.open(w, open);
         else if (w.editable(db)) pickEntry(w, db, draw, item.row);
       }
+      const bind = selection.bind(w, db, matches, visit, draw, open);
       if (v.layout === "gallery") {
         const grid = el(boxRows, "div", "cardGrid");
         for (const item of matches) {
@@ -1071,14 +1112,14 @@ export function collection(
           const link = btn(card, p.title, () => visit(item));
           link.className = "cardName";
           bindRow(link, p);
-          rowMenu(link.parentElement!, w, db, item.row, draw);
+          bind(card, item, card);
           for (const f of fields) cell(card, item, f);
         }
       } else {
         const table = el(boxRows, "table", "records");
         const header = el(el(table, "thead"), "tr");
-        for (const f of [builtins[0], ...fields])
-          btn(
+        for (const f of [builtins[0], ...fields]) {
+          const headerButton = btn(
             el(header, "th"),
             f.name,
             () => {
@@ -1093,13 +1134,43 @@ export function collection(
               f.name +
               (v.sort === f.id ? (v.desc ? " ↓" : " ↑") : ""),
           );
+          if (manage)
+            headerButton.oncontextmenu = (e) =>
+              contextMenu(e, [
+                ...[false, true].map((desc) => ({
+                  label: desc ? "Sort descending" : "Sort ascending",
+                  run: () => {
+                    v.sort = f.id;
+                    v.desc = desc;
+                    saveEntries(w, db);
+                    draw();
+                  },
+                })),
+                ...(f.id === "title"
+                  ? []
+                  : [
+                      {
+                        label: "Hide column",
+                        run: () => {
+                          v.columns = v.columns.filter((id) => id !== f.id);
+                          saveEntries(w, db);
+                          draw();
+                        },
+                      },
+                    ]),
+                {
+                  label: "View settings",
+                  run: () => viewSettings(w, db, v, draw),
+                },
+              ]);
+        }
         const body = el(table, "tbody");
         for (const item of matches) {
           const p = item.page;
           const tr = el(body, "tr");
           const link = btn(el(tr, "td"), p.title, () => visit(item));
           bindRow(link, p);
-          rowMenu(link.parentElement!, w, db, item.row, draw);
+          bind(tr, item, link.parentElement!);
           const image = item.original ? cover(w, p) : "";
           if (image) {
             const img = document.createElement("img");
@@ -1116,7 +1187,9 @@ export function collection(
           "emptyRows",
           query || v.rules.length
             ? "No matching pages. Try a different search or filter."
-            : "Use New to create a page or Link to add a reference.",
+            : data.explicitOnly
+              ? "Add an existing page or create one."
+              : "Create a page or move one here.",
         );
     }
     search.oninput = () => {

@@ -165,6 +165,9 @@ register({
     "image",
     "pageLink",
     "inventory",
+    "statistics",
+    "subpages",
+    "contentsList",
     "databaseView",
     "unknownBlock",
   ],
@@ -243,7 +246,12 @@ export function clonePages(pages: Page[], docs: Map<string, Doc>) {
   return pages.map((page) => {
     const doc = structuredClone(docs.get(page.id)!);
     walk(doc, (n) => {
-      if (n.type === "inventory")
+      if (n.type === "statistics") {
+        for (const s of n.attrs?.sources ?? []) {
+          s.page = remap(s.page);
+          if (s.block) s.block = remap(s.block);
+        }
+      } else if (n.type === "inventory")
         for (const row of n.attrs?.rows ?? []) row.id = remap(row.id);
       if (n.attrs)
         for (const key of ["id", "boardId", "objectId", "blockId", "tableId"])

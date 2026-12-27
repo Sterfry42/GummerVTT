@@ -1,3 +1,4 @@
+import { statisticsDependOn } from "./statistics";
 import { dependsOn } from "./membership";
 import type { Workspace } from "./storage";
 import type { Page } from "./packages/registry";
@@ -482,7 +483,11 @@ export function mountCards(
     if (ids && !ids.size) return;
     if (ids) {
       for (const [c, v] of views)
-        if (ids.has(c.page) || dependsOn(w.pages.get(c.page), ids)) v.update();
+        if (
+          statisticsDependOn(w, c.page, ids) ||
+          dependsOn(w.pages.get(c.page), ids)
+        )
+          v.update();
     } else sync();
     if (dialog?.open) {
       if (dialog.querySelector(".cardResults")) {

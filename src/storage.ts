@@ -380,19 +380,20 @@ export class Workspace {
       )
     )
       throw Error("Missing records");
+    for(const p of pages as Page[])if(definition(p).composition&&!p.database?.explicitOnly)throw Error("Unsupported database format. Open the character in the previous development build to convert it first.")
     for (const p of pages as Page[])
       if (definition(p).sheet?.document && !p.documentVersion) {
         this.applyType(p, p.typeId, true);
       }
     for (const p of pages as Page[]) {
-      if (p.database && p.database.version !== 2) {
+      if (
+        p.database &&
+        (p.database.version !== 2 || p.database.members?.length)
+      ) {
         upgrade(p.database);
         this.dirty.add(p.id);
       }
-      if (!p.database && definition(p).composition) {
-        definition(p).composition!.initialize(this, p, true);
-        this.dirty.add(p.id);
-      }
+
     }
     if (this.dirty.size) {
       this.commit();
@@ -606,7 +607,6 @@ export class Workspace {
         version: 2,
         entries: [],
         localFields: [],
-        members: [],
         directOnly: true,
       };
     const custom = this.schema.templates.find((t) => t.id === typeId);
@@ -785,6 +785,10 @@ export class Workspace {
       }
     }
     this.refreshCards?.(new Set(removed.map((p) => p.id)));
+  }
+  commitTogether(pages: Page[]) {
+    for (const p of pages) this.dirty.add(p.id);
+    this.commit();
   }
   commit(page?: Page) {
     if (page) this.dirty.add(page.id);

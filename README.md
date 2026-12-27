@@ -1,5 +1,9 @@
 ﻿# Gummer VTT
 
+A VTT for those who miss playing DnD with a pen, paper, and a stack of notecards.
+
+Imagine holding up a stack of cards and saying, “This is my character.” One describes your class, another your background. The rest might be spells, equipment or something you invented at the table. You can rearrange them, pass one to another player or write a new one. That freedom is the goal. Gummer works across rulesets.
+
 Gummer is a campaign notebook and virtual tabletop for tabletop roleplaying games. Write down a rumor between sessions, link it to the place it came from, and keep it beside the map when the party starts asking questions.
 
 See [Design](DESIGN.md) for how pages, databases, packages and tokens work together across Notebook and Tabletop.
@@ -18,9 +22,11 @@ Choose packages in campaign settings. Standard supplies notebook tools and basic
 
 ## Collections and characters
 
-In Notebook, type `/database` and choose **Database**. Use **New** to create a page or **Link** to search campaign pages and libraries. A link follows the original. **Independent copy** creates a campaign page you can change separately.
+In Notebook, use **/Database** to organize pages. **New** creates a child and **Move here** changes an existing page’s home. Use **/Collection** to bring pages together from anywhere. **Add existing** searches available pages and libraries. Type a title to create a page from the picker.
 
-Choose **Add column → New local property** for something specific to a single entry, like a merchant’s price or a party member’s role. Choose **Page property** for a shared fact. Use **Settings** to filter or hide columns. The row menu **⋯** duplicates or removes an entry while keeping its source. Use `/link` to embed another view.
+Use **Add column** to choose shared page information, a local value for each entry or a calculated statistic. **Customize** gives an entry its own editable copy. **/Database view** embeds a saved view. Removing the block leaves the source intact.
+
+Use **/Table** for freeform writing or **/Statistics** for named numbers. In **Statistics settings**, add sources and choose which entries count. Click a total for the breakdown. See [Workflows](WORKFLOWS.md) for controls, permissions and recovery.
 
 With 5e Revised enabled, run **Build 5e character** in the command palette. Alternatively, create a **5e · Player Character** page and link classes, equipment, spells and features in **All components**. Set levels in **Classes**, check **Equipped** in **Inventory** and check **Prepared** in **Spellbook**. The **Database** tab opens the full collection. Click AC or Level above the document to inspect the calculation.
 

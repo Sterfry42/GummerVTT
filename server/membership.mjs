@@ -47,7 +47,12 @@ export function validateDatabase(page, old, visible, manage, disabled) {
       );
     }
   }
-  requireValid(Array.isArray(db.members) && !db.members.length);
+  requireValid(
+    (db.members === undefined ||
+      (Array.isArray(db.members) && !db.members.length)) &&
+      (db.version === undefined || db.version === 2) &&
+      (db.explicitOnly === undefined || typeof db.explicitOnly === "boolean"),
+  );
   requireValid(!prior?.version || db.version === prior.version);
   requireValid(
     db.excluded === undefined ||

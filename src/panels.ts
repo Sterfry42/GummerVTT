@@ -433,11 +433,24 @@ export function boardPanels(
   observer.observe(shell);
   const open = (e: Event) => controls.get((e as CustomEvent).detail)?.(true);
   shell.addEventListener("open-panel", open);
-  const commands = (): Action[] =>
-    [...entries.values()].map(({ def }) => ({
+  const reset: Action = {
+    label: "Reset workspace layout",
+    run: () => {
+      for (const key of Object.keys(layout))
+        if (key.startsWith(prefix) || entries.has(key)) delete layout[key];
+      w.layout.collapsed = false;
+      w.commit();
+      window.dispatchEvent(new Event("layout-reset"));
+    },
+  };
+  actionButton(menu, reset);
+  const commands = (): Action[] => [
+    reset,
+    ...[...entries.values()].map(({ def }) => ({
       label: "Open " + def.title,
       run: () => controls.get(def.id)?.(true),
-    }));
+    })),
+  ];
   function dispose() {
     api.onDispose?.();
     observer.disconnect();
@@ -451,7 +464,7 @@ export function boardPanels(
     workspacePanels = undefined;
   }
   const api = {
-    onDispose:undefined as (()=>void)|undefined,
+    onDispose: undefined as (() => void) | undefined,
     first(id: string) {
       const entry = entries.get(id);
       if (!entry) return;

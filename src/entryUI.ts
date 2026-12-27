@@ -1,10 +1,17 @@
+import { contextMenu, type Action } from "./commands";
 import type { Workspace } from "./storage";
 import { entry, lookup } from "./library";
-import { definition, types, type Page } from "./packages/registry";
+import { descendants, definition, types, type Page } from "./packages/registry";
 import type { Field, Database } from "./catalog";
-import { link, removeEntry, setLocal, type Membership } from "./membership";
+import {
+  transfer,
+  link,
+  removeEntry,
+  setLocal,
+  type Membership,
+} from "./membership";
 import { pageDrag } from "./references";
-import { isType } from "./packages/policy";
+import { personalType, isType } from "./packages/policy";
 
 export function calculated() {
   const fields = new Map<string, Field>();
@@ -33,20 +40,44 @@ export function pickEntry(
   refresh: () => void,
   replace?: Membership,
   base = "",
+  open?: (p: Page) => void,
+  createType = "core.page",
 ) {
   const d = document.createElement("dialog"),
     q = document.createElement("input"),
     list = document.createElement("div");
+  const structural = !db.database!.explicitOnly && !replace;
   d.className = "entryPicker";
   d.ariaLabel = replace ? "Replace source" : "Add entry";
-  q.placeholder = "Search pages and libraries";
-  q.ariaLabel = q.placeholder;
+  q.placeholder = structural
+    ? "Move an existing page here"
+    : "Search pages and libraries";
+  q.ariaLabel = q.placeholder;q.maxLength=60;
   d.append(q);
   button(d, "Close", () => d.close());
   d.append(list);
   function draw() {
     list.replaceChildren();
     const term = q.value.trim().toLowerCase();
+    if (
+      !replace &&
+      !structural &&
+      term &&
+      open &&
+      (w.referee || (w.personalParent(db.id) && personalType(createType)))
+    ) {
+      const title = q.value.trim();
+      button(list, "Create “" + title + "”", () => {
+        if (!d.open || !w.editable(db)||w.pages.get(db.id)!==db) return;
+        const p = w.create(createType, title, db.id);
+        link(db.database!, p.id);
+        saveEntries(w, db);
+        d.close();
+        refresh();
+        window.dispatchEvent(new Event("page-tree"));
+        open(p);
+      });
+    }
     function option(
       source: string,
       title: string,
@@ -57,6 +88,21 @@ export function pickEntry(
       line.className = "entryChoice";
       list.append(line);
       const use = (id: string) => {
+        if (
+          !d.open ||
+          !w.editable(db) ||
+          w.pages.get(db.id) !== db ||
+          (replace &&
+            !replace.implicit &&
+            !db.database?.entries?.includes(replace))
+        )
+          return;
+        if (structural) {
+          moveHere(w, db, id);
+          d.close();
+          refresh();
+          return;
+        }
         if (replace) {
           const data = db.database!;
           if (replace.implicit) {
@@ -74,13 +120,17 @@ export function pickEntry(
       const name = document.createElement("span");
       name.textContent = title + " · " + detail;
       line.append(name);
-      button(line, replace ? "Relink" : "Link", () => use(source));
-      if (copy) button(line, "Independent copy", () => use(copy().id));
+      button(line, structural ? "Move here" : replace ? "Relink" : "Add", () =>
+        use(source),
+      );
+      if (!structural && copy)
+        button(line, "Independent copy", () => use(copy().id));
     }
     for (const p of w.list
       .filter(
         (p) =>
           !p.boardOnly &&
+          (!structural || canMove(w, db, p)) &&
           p.id !== db.id &&
           (!base || isType(p.typeId, base)) &&
           p.title.toLowerCase().includes(term),
@@ -95,13 +145,14 @@ export function pickEntry(
         w.referee && p.parentId ? () => w.duplicate(p) : undefined,
       );
     }
-    for (const r of lookup(w, term, base))
-      option(
-        r.id,
-        r.title,
-        r.group,
-        w.referee && r.copy ? () => r.copy!(w) : undefined,
-      );
+    if (!structural)
+      for (const r of lookup(w, term, base))
+        option(
+          r.id,
+          r.title,
+          r.group,
+          w.referee && r.copy ? () => r.copy!(w) : undefined,
+        );
     if (!list.childElementCount)
       list.textContent = "Type a name to find a page or library entry.";
   }
@@ -112,6 +163,36 @@ export function pickEntry(
   d.showModal();
   q.focus();
 }
+function canMove(w: Workspace, db: Page, p: Page) {
+  return (
+    w.referee &&
+    w.editable(db) &&
+    w.editable(p) &&
+    p.parentId &&
+    p.parentId !== db.id &&
+    p.id !== w.scope &&
+    !descendants(w.list, p.id).includes(db)
+  );
+}
+function moveHere(w: Workspace, db: Page, id: string) {
+  const p = w.pages.get(id);
+  if (
+    !p ||
+    !canMove(w, db, p) ||
+    !confirm(
+      "Move " +
+        p.title +
+        " into " +
+        db.title +
+        "? Its location and inherited access may change.",
+    )
+  )
+    return;
+  p.parentId = db.id;
+  w.commit(p);
+  window.dispatchEvent(new Event("page-tree"));
+  window.dispatchEvent(new Event("property-update"));
+}
 export function allowDrop(
   host: HTMLElement,
   w: Workspace,
@@ -120,11 +201,16 @@ export function allowDrop(
 ) {
   host.ondragover = (e) => {
     if (e.dataTransfer?.types.includes(pageDrag)) {
+      host.dataset.dropHint = db.database!.explicitOnly
+        ? "Add to collection"
+        : "Move here";
       e.preventDefault();
       e.stopPropagation();
     }
   };
+  host.ondragleave = () => delete host.dataset.dropHint;
   host.ondrop = (e) => {
+    delete host.dataset.dropHint;
     const id = e.dataTransfer?.getData(pageDrag);
     if (!id || !w.editable(db)) return;
     e.preventDefault();
@@ -134,6 +220,11 @@ export function allowDrop(
       !(entry(w, id) || w.list.some((p) => p.id === id && !p.boardOnly))
     )
       return;
+    if (!db.database!.explicitOnly) {
+      moveHere(w, db, id);
+      draw();
+      return;
+    }
     link(db.database!, id);
     saveEntries(w, db);
     draw();
@@ -216,51 +307,146 @@ export function rowMenu(
   db: Page,
   row: Membership,
   refresh: () => void,
+  open?: (p: Page) => void,
 ) {
-  if (!w.editable(db) || row.source.startsWith("restricted:")) return;
+  const actions: Action[] = [];
+  if (row.implicit || !w.editable(db) || row.source.startsWith("restricted:"))
+    return actions;
   const data = db.database!;
+  function valid() {
+    return (
+      w.editable(db) &&
+      w.pages.get(db.id) === db &&
+      db.database === data &&
+      data.entries?.includes(row)
+    );
+  }
+  const type =
+    w.pages.get(row.source)?.typeId ?? entry(w, row.source)?.typeId ?? "";
+  const item = isType(type, "core.item");
+  function give() {
+    const targets = w.list.filter(
+      (p) =>
+        p !== db &&
+        w.editable(p) &&
+        p.database?.explicitOnly &&
+        p.database.localFields?.some((f) => f.id === "local.quantity"),
+    );
+    if (!targets.length)
+      return alert("No editable recipient. Ask the GM to give this item.");
+    const dialog = document.createElement("dialog"),
+      select = document.createElement("select"),
+      qty = document.createElement("input");
+    select.ariaLabel = "Recipient";
+    for (const p of targets) select.add(new Option(p.title, p.id));
+    qty.type = "number";
+    qty.min = "1";
+    qty.max = String(row.values["local.quantity"] ?? 1);
+    qty.value = "1";
+    qty.ariaLabel = "Quantity";
+    dialog.append(select, qty);
+    button(dialog, "Give", () => {
+      const dest = targets.find((p) => p.id === select.value);
+      if (
+        !dest ||
+        !valid() ||
+        w.pages.get(dest.id) !== dest ||
+        !w.editable(dest) ||
+        !transfer(data, dest.database!, row, qty.valueAsNumber)
+      )
+        return alert("Check quantity and recipient. No items transferred.");
+      w.commitTogether([db, dest]);
+      dialog.close();
+      refresh();
+      window.dispatchEvent(new Event("property-update"));
+    });
+    button(dialog, "Cancel", () => dialog.close());
+    dialog.onclose = () => dialog.remove();
+    document.body.append(dialog);
+    dialog.showModal();
+  }
+
+  function customize() {
+    const ref = entry(w, row.source),
+      source = w.pages.get(row.source);
+    const copy = ref?.copy?.(w) ?? (source && w.duplicate(source));
+    if (!copy) return;
+    row.source = copy.id;
+    saveEntries(w, db);
+    refresh();
+    window.dispatchEvent(new Event("page-tree"));
+    open?.(copy);
+    return;
+  }
+
+  function remove() {
+    const at = data.entries!.indexOf(row);
+    removeEntry(data, row);
+    saveEntries(w, db);
+    refresh();
+    window.dispatchEvent(
+      new CustomEvent("entry-removed", {
+        detail: () => {
+          if (
+            !w.editable(db) ||
+            w.pages.get(db.id) !== db ||
+            data !== db.database ||
+            data.entries!.some((e) => e.id === row.id) ||
+            !(w.pages.has(row.source) || entry(w, row.source))
+          )
+            return false;
+          data.entries!.splice(at, 0, row);
+          data.excluded = data.excluded?.filter((id) => id !== row.source);
+          saveEntries(w, db);
+          refresh();
+          return true;
+        },
+      }),
+    );
+  }
+  const add = (label: string, run: () => void) =>
+    actions.push({
+      label,
+      run: () => {
+        if (valid()) run();
+      },
+    });
+  if (
+    item &&
+    data.explicitOnly &&
+    data.localFields?.some((f) => f.id === "local.quantity")
+  )
+    add("Give to…", give);
+  if (
+    w.referee &&
+    (entry(w, row.source)?.copy || w.pages.get(row.source)?.parentId)
+  )
+    add("Customize", customize);
+  add("Duplicate entry", () => {
+    link(data, row.source, row.values);
+    saveEntries(w, db);
+    refresh();
+  });
+  add("Replace source", () => pickEntry(w, db, refresh, row));
+  add(
+    item && db.typeId === "five.pc"
+      ? "Remove from inventory"
+      : "Remove from collection",
+    remove,
+  );
   const menu = document.createElement("select");
   menu.className = "entryActions";
   menu.ariaLabel = "Entry actions";
-  for (const label of [
-    "⋯",
-    "Duplicate entry",
-    "Replace source",
-    "Remove from database",
-  ])
-    menu.add(new Option(label));
-  if (
-    w.referee &&
-    !row.implicit &&
-    (entry(w, row.source)?.copy || w.pages.get(row.source)?.parentId)
-  )
-    menu.add(new Option("Customize independent copy"));
+  menu.add(new Option("⋯"));
+  for (const a of actions) menu.add(new Option(a.label));
   menu.onchange = () => {
-    const action = menu.selectedIndex;
+    const a = actions[menu.selectedIndex - 1];
     menu.selectedIndex = 0;
-    if (action === 2) return pickEntry(w, db, refresh, row);
-    if (action === 4) {
-      const ref = entry(w, row.source),
-        source = w.pages.get(row.source);
-      const copy = ref?.copy?.(w) ?? (source && w.duplicate(source));
-      if (!copy) return;
-      row.source = copy.id;
-      saveEntries(w, db);
-      refresh();
-      return;
-    }
-    if (action === 1) {
-      if (row.implicit) {
-        row.implicit = false;
-        if (!data.entries?.includes(row)) data.entries!.push(row);
-      }
-      link(data, row.source, row.values);
-    } else if (action === 3) removeEntry(data, row);
-    else return;
-    saveEntries(w, db);
-    refresh();
+    a?.run();
   };
   root.append(menu);
+  root.oncontextmenu = (e) => contextMenu(e, actions);
+  return actions;
 }
 export function dropField(data: Database, id: string) {
   data.localFields = data.localFields!.filter((f) => f.id !== id);

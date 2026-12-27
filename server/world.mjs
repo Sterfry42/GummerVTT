@@ -18,7 +18,7 @@ setRecords(
   ),
 );
 import { execute, applyEffect } from "../src/actions.ts";
-import { readSheet, writeSheet, seedDocument } from "../src/sections.ts";
+import { readSheet, writeSheet } from "../src/sections.ts";
 import {
   transition,
   initiative,
@@ -36,18 +36,11 @@ export const check = (condition, message = "Access denied") => {
 };
 export const rights = ["none", "view", "control", "edit", "owner"];
 export function migrateWorld(x) {
-  const workspace = {
-    pages: new Map(x.pages.map((p) => [p.id, p])),
-    docs: new Map(x.documents),
-  };
-  for (const p of x.pages) {
-    if (p.database) upgrade(p.database);
-    else if (definition(p).composition) {
-      if (!p.documentVersion) seedDocument(workspace, p, undefined, true);
-      definition(p).composition.initialize(workspace, p, true);
-    }
-  }
-  return x;
+ for(const p of x.pages){
+ if(definition(p).composition&&!p.database?.explicitOnly)throw Error("Unsupported database format. Open the character in the previous development build to convert it first.")
+ if(p.database)upgrade(p.database)
+ }
+ return x;
 }
 export function prepare(x) {
   check(
@@ -154,11 +147,15 @@ export function seesBoard(w, u, b) {
     )
   );
 }
-export function publicDoc(n) {
+export function publicDoc(n,visible) {
+ if(visible&&n.type==="statistics"){
+ const sources=n.attrs.sources.map((s,index)=>visible.has(s.page)?s:{page:"restricted_"+index})
+ return {...n,attrs:{...n.attrs,sources}}
+ }
   if (!n.content) return n;
   return {
     ...n,
-    content: n.content.filter((c) => c.type !== "gmSection").map(publicDoc),
+    content: n.content.filter((c) => c.type !== "gmSection").map(child=>publicDoc(child,visible)),
   };
 }
 // A player saves the visible document. Preserve secret subtrees, including
@@ -310,7 +307,7 @@ export function project(w, u) {
     ]);
   const documents = w.documents
     .filter(([id]) => visible.has(id))
-    .map(([id, d]) => [id, gm ? d : publicDoc(d)]);
+    .map(([id, d]) => [id, gm ? d : publicDoc(d,visible)]);
   for (const p of shells) documents.push([p.id, { type: "doc", content: [] }]);
   const fields = new Set();
   if (!gm)

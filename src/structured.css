@@ -1,0 +1,40 @@
+﻿.structured {
+  padding: 0.6rem;
+  border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+  border-radius: 8px;
+  margin: 0.6rem 0;
+}
+.structured div {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+  margin: 0.3rem 0;
+}
+.structured input:first-child {
+  flex: 1 1 9rem;
+  min-width: 5rem;
+}
+.structured input + input {
+  width: 5rem;
+}
+.structured select {
+  max-width: 100%;
+}
+.structured summary {
+  cursor: pointer;
+  font-size: 0.85em;
+}
+.structured small,
+.structured > button {
+  display: block;
+}
+.collection [aria-selected="true"] {
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+.collection[data-drop-hint]::before {
+  content: attr(data-drop-hint);
+  font-weight: bold;
+  display: block;
+  padding: 0.5rem;
+}

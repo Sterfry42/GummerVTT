@@ -74,6 +74,26 @@ A die landing, a card settling into place or a visit from McGummer can give the 
 | Roll20 | An approachable shared table that a new participant can join and understand |
 | Traditional tabletop gaming | The flexibility of paper, dice, handwritten notes, a GM screen and improvised notecards |
 
+## Meet users where they expect to act
+
+Start with the object and the task. Where will someone look first, what have they selected, and what is still unknown? Give visible controls, contextual menus, keyboard commands and direct manipulation the same outcome. Each path should reuse the information already in front of the user.
+
+## Let users express their intentions
+
+Use verbs that fit the situation. “Add item”, “Prepare spell”, “Give to” and “Show breakdown” tell players what they can do. Ask for a recipient only when the destination is still unknown.
+
+## Make consequences understandable
+
+Distinguish changing a shared original from customizing a copy. Say what moves, what stays linked and what a removal affects. Let people trace a changed total back to the contributing entries.
+
+## Make experimentation safe
+
+Keep drafts while someone checks a reference. Let them cancel before committing. Prefer a scoped undo, a repair action or a layout reset. Explain irreversible losses before confirmation. Recovery must respect work done by other participants.
+
+## Make complexity contextual
+
+Show the usual action first. Put occasional choices in context menus or settings. Hide irrelevant actions. If a player explicitly looks for an unavailable action, explain the next step when doing so is safe.
+
 ## Design review
 
 - What can someone accomplish with just a sentence? What survives when they add structure?
