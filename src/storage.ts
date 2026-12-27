@@ -1,5 +1,14 @@
+import { upgrade } from "./membership.ts";
 import { isType, personalType } from "./packages/policy.ts";
-import { setImage, readSheet, seedDocument } from "./sections.ts";
+import {
+  cell,
+  section,
+  table,
+  words,
+  setImage,
+  readSheet,
+  seedDocument,
+} from "./sections.ts";
 import {
   newView,
   install,
@@ -375,6 +384,16 @@ export class Workspace {
       if (definition(p).sheet?.document && !p.documentVersion) {
         this.applyType(p, p.typeId, true);
       }
+    for (const p of pages as Page[]) {
+      if (p.database && p.database.version !== 2) {
+        upgrade(p.database);
+        this.dirty.add(p.id);
+      }
+      if (!p.database && definition(p).composition) {
+        definition(p).composition!.initialize(this, p, true);
+        this.dirty.add(p.id);
+      }
+    }
     if (this.dirty.size) {
       this.commit();
       await this.flush();
@@ -582,7 +601,14 @@ export class Workspace {
       this.setBoard(b);
     }
     if (typeId === "core.database")
-      p.database = { views: [newView()], members: [], directOnly: true };
+      p.database = {
+        views: [newView()],
+        version: 2,
+        entries: [],
+        localFields: [],
+        members: [],
+        directOnly: true,
+      };
     const custom = this.schema.templates.find((t) => t.id === typeId);
     this.pages.set(p.id, p);
     this.docs.set(p.id, custom ? fresh(custom.doc) : template(p));
@@ -615,6 +641,12 @@ export class Workspace {
   }
   applyType(p: Page, typeId: string, legacy = false) {
     const wasReusable = definition(p).sheet?.reusable;
+    const converting =
+      !!p.documentVersion &&
+      p.typeId !== typeId &&
+      types.get(typeId)?.composition;
+    const oldFields = new Set(definition(p).sheet?.fields.map((f) => f.id));
+
     p.typeId = typeId;
     const sheet = definition(p).sheet;
     let changed = false;
@@ -649,6 +681,28 @@ export class Workspace {
         );
     }
     seedDocument(this, p, sheet?.notes ? this.notesFor(p) : undefined, legacy);
+    if (converting) {
+      const doc = this.docs.get(p.id)!;
+      const fresh = { ...p, documentVersion: undefined, properties: {} };
+      const sample = { type: "doc", content: [] } as Doc;
+      seedDocument({ docs: new Map([[p.id, sample]]) } as Workspace, fresh);
+      for (const name of new Set(
+        sheet!.fields
+          .filter((f) => !oldFields.has(f.id) && f.section)
+          .map((f) => f.section!),
+      )) {
+        const src = table(sample, name),
+          dest = table(doc, name);
+        if (!src) continue;
+        if (!dest) doc.content!.push(section(sample, name)!.heading, src);
+        else
+          for (const row of src.content ?? [])
+            if (!cell(doc, name, words(row.content![0])))
+              dest.content!.push(row);
+      }
+    }
+    if (!p.database)
+      definition(p).composition?.initialize(this, p, legacy || !!converting);
     // Existing placements of a newly reusable note need independent snapshots too.
     if (!wasReusable && sheet?.reusable) {
       for (const b of this.boards.values()) {

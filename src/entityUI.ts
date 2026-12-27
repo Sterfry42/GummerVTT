@@ -1,3 +1,4 @@
+import { allowDrop } from "./entryUI";
 import { beginPlacement, placeable } from "./placement";
 import { hasActions, sheetActions } from "./actionUI";
 import { face } from "./identity";
@@ -716,6 +717,7 @@ export function entities(
         }
       }
       const isItem = (id?: string) => isType(id ?? "", "core.item");
+      if (p.database?.explicitOnly && w.editable(p)) allowDrop(win, w, p, draw);
       const inv = spec.inventory;
       if (!spec.document) {
         for (const node of w.docs.get(p.id)?.content ?? []) {

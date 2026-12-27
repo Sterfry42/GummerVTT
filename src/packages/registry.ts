@@ -30,6 +30,18 @@ export interface Page extends Identity {
 export type Doc = JSONContent;
 export type View = "document" | "board" | "database";
 export type PageType = {
+  composition?: {
+    initialize: (
+      w: import("../storage.ts").Workspace,
+      p: Page,
+      legacy: boolean,
+    ) => void;
+    project: (w: import("../storage.ts").Workspace, data: Page) => void;
+    derived: Record<string, string>;
+    calculations: (
+      data: Page,
+    ) => Record<string, import("../membership.ts").Calculation> | undefined;
+  };
   parentTypeId?: string;
   replaces?: string;
   legacy?: boolean;

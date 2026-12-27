@@ -1,3 +1,5 @@
+import { link } from "../src/membership.ts";
+import { setRecords } from "../src/packages/fiveActions.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { gunzipSync } from "node:zlib";
@@ -45,19 +47,20 @@ test("monster placements have independent hit points", () => {
 });
 test("level and subclass grants follow notebook edits", () => {
   const w = new Workspace(),
-    p = w.create("five.pc", "Ada", null),
-    d = readSheet(w, p);
-  Object.assign(d.properties, {
-    "five.class": "Fighter",
-    "five.subclass": "Champion",
-    "five.level": 1,
-  });
-  writeSheet(w, p, d);
+    p = w.create("five.pc", "Ada", null);
+  setRecords(rows);
+  const [fighter] = ["Fighter", "Champion"].map((name, i) =>
+    link(
+      p.database,
+      "pkg:five.revised:" +
+        rows.find((r) => r.name === name && r.kind === ["class", "subclass"][i])
+          .id,
+    ),
+  );
   const names = () => features(rows, readSheet(w, p)).map((r) => r.name);
   assert(names().includes("Second Wind"));
   assert(!names().includes("Improved Critical"));
-  d.properties["five.level"] = 3;
-  writeSheet(w, p, d);
+  fighter.values["local.level"] = 3;
   assert(names().includes("Improved Critical"));
   assert.equal(proficiency(5), 3);
   assert.equal(modifier(9), -1);

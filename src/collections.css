@@ -417,3 +417,73 @@ dialog:has(#results) {
   width: 72px;
   padding: 4px;
 }
+
+.entryPicker {
+  width: min(94vw, 620px);
+  max-height: 75vh;
+  overflow: auto;
+  color: var(--text);
+  background: var(--paper);
+}
+.entryPicker > input {
+  width: 75%;
+  margin: 8px;
+}
+.entryChoice {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px;
+}
+.entryChoice > :first-child {
+  flex: 1;
+}
+.entryActions {
+  width: 36px;
+  margin-inline: 4px;
+}
+.entryValue:not([type="checkbox"]) {
+  width: 115px;
+  max-width: 100%;
+}
+.entryValue[type="checkbox"] {
+  width: 17px;
+  height: 17px;
+  cursor: pointer;
+}
+.entryValue[multiple] {
+  height: 65px;
+}
+.collection .dbTools {
+  flex-wrap: wrap;
+}
+
+.pageTags details {
+  font-size: 13px;
+  padding: 6px 10px;
+  background: var(--tint);
+  border-radius: 8px;
+}
+.pageTags summary {
+  cursor: pointer;
+  color: var(--mint);
+}
+.pageTags details > div {
+  padding-block: 3px;
+}
+.entryChoice button,
+.entryPicker button {
+  padding: 6px 9px;
+  border-radius: 6px;
+  background: var(--hover);
+  color: var(--ink);
+}
+.entryPicker input,
+.entryValue,
+.entryActions {
+  color: var(--ink);
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 5px;
+}

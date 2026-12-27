@@ -86,8 +86,14 @@ for key,x in docs.items():
         fields=dict(level=s['level'],school=s['school'],range=measure(s['range']),duration=measure(s['duration']),casting=measure(s['activation']),damage=damage(s),materials=s.get('materials',{}).get('value'),components=', '.join(s.get('properties',[])))
     elif category=='Equipment':
         fields=dict(weight=measure(s.get('weight',{})),price=measure(s.get('price',{}))+' '+s.get('price',{}).get('denomination',''),damage=damage(s))
+        armor=s.get('armor') or {}
+        category_id=(s.get('type') or {}).get('value')
+        if category_id in ('shield','light','medium','heavy') and armor.get('value'):
+            fields.update(armorType=category_id,armor=armor['value'],dexCap=armor.get('dex'),armorBonus=armor.get('magicalBonus'))
     else:
         fields=dict(parent=s.get('classIdentifier'),hitDie=s.get('hd',{}).get('denomination'))
+        if kind=='class':
+            fields['identifier']=s.get('identifier')
     for a in values(s.get('advancement')):
         if a['type']=='ItemGrant':
             for i in a['configuration']['items']:

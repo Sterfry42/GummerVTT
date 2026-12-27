@@ -1,4 +1,5 @@
-﻿import type { Workspace } from "./storage";
+import { dependsOn } from "./membership";
+import type { Workspace } from "./storage";
 import type { Page } from "./packages/registry";
 import { words } from "./sections";
 import { search as searchPages } from "./catalog";
@@ -480,7 +481,8 @@ export function mountCards(
   w.refreshCards = (ids) => {
     if (ids && !ids.size) return;
     if (ids) {
-      for (const [c, v] of views) if (ids.has(c.page)) v.update();
+      for (const [c, v] of views)
+        if (ids.has(c.page) || dependsOn(w.pages.get(c.page), ids)) v.update();
     } else sync();
     if (dialog?.open) {
       if (dialog.querySelector(".cardResults")) {

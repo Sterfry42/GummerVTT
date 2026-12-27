@@ -1,0 +1,151 @@
+import { isDeepStrictEqual as equal } from "node:util";
+import { components, definitions, prefix } from "../src/packages/components.ts";
+
+const kinds = new Set([
+  "text",
+  "number",
+  "check",
+  "date",
+  "select",
+  "tags",
+  "relation",
+]);
+function requireValid(ok) {
+  if (!ok) throw Error("Invalid or unauthorized database entry");
+}
+const plain = (x) => x && typeof x === "object" && !Array.isArray(x);
+export function validateDatabase(page, old, visible, manage, disabled) {
+  const db = page.database,
+    prior = old?.database;
+  if (!db) {
+    requireValid(!prior || manage);
+    return;
+  }
+  if (!manage && prior)
+    requireValid(
+      equal(db.localFields, prior.localFields) &&
+        equal(db.views, prior.views) &&
+        db.defaultType === prior.defaultType &&
+        db.directOnly === prior.directOnly &&
+        db.explicitOnly === prior.explicitOnly,
+    );
+  if (page.typeId === "five.pc") {
+    requireValid(db.explicitOnly === true && db.version === 2);
+    for (const core of components().localFields) {
+      const f = db.localFields?.find((x) => x.id === core.id);
+      requireValid(
+        f &&
+          [
+            "kind",
+            "fallback",
+            "appliesTo",
+            "reserved",
+            "min",
+            "step",
+            "max",
+          ].every((key) => f[key] === core[key]),
+      );
+    }
+  }
+  requireValid(Array.isArray(db.members) && !db.members.length);
+  requireValid(!prior?.version || db.version === prior.version);
+  requireValid(
+    db.excluded === undefined ||
+      (Array.isArray(db.excluded) &&
+        db.excluded.every((x) => typeof x === "string")),
+  );
+  requireValid(
+    db.views.every(
+      (v) =>
+        typeof v.sort === "string" &&
+        typeof v.scope === "string" &&
+        v.columns.every((x) => typeof x === "string") &&
+        v.rules.every(
+          (r) => typeof r.op === "string" && typeof r.value === "string",
+        ),
+    ),
+  );
+  requireValid(
+    Array.isArray(db.entries ?? []) &&
+      Array.isArray(db.localFields ?? []) &&
+      Array.isArray(db.excluded ?? []),
+  );
+  const schema = new Map();
+  for (const f of db.localFields ?? []) {
+    requireValid(
+      typeof f.id === "string" &&
+        /^local\.[a-z0-9_-]{1,100}$/i.test(f.id) &&
+        !schema.has(f.id) &&
+        typeof f.name === "string" &&
+        kinds.has(f.kind) &&
+        Array.isArray(f.options) &&
+        f.options.every((s) => typeof s === "string"),
+    );
+    requireValid(f.appliesTo === undefined || typeof f.appliesTo === "string");
+    requireValid(
+      f.fallback === undefined ||
+        (f.kind === "number" && Number.isFinite(f.fallback)) ||
+        (f.kind === "check" && typeof f.fallback === "boolean"),
+    );
+    schema.set(f.id, f);
+  }
+  const ids = new Set(),
+    previous = new Map(prior?.entries?.map((e) => [e.id, e]));
+  for (const e of db.entries ?? []) {
+    requireValid(
+      typeof e.id === "string" &&
+        /^[a-z0-9_-]{1,110}$/i.test(e.id) &&
+        !ids.has(e.id) &&
+        plain(e.values) &&
+        typeof e.source === "string" &&
+        e.source !== page.id,
+    );
+    ids.add(e.id);
+    const before = previous.get(e.id);
+    requireValid(
+      !e.implicit || (!db.explicitOnly && e.id === "auto-" + e.source),
+    );
+    const valid = e.source.startsWith(prefix)
+      ? !disabled.includes("five.revised") &&
+        definitions.has(e.source.slice(prefix.length))
+      : visible(e.source);
+    if (!valid)
+      requireValid(
+        equal(e, before) ||
+          (e.source.startsWith("missing:") && e.source === before?.source),
+      );
+    if (e.unresolved) requireValid(e.unresolved === before?.unresolved);
+    for (const [key, v] of Object.entries(e.values)) {
+      const f = schema.get(key);
+      requireValid(f);
+      if (v == null) continue;
+      if (f.kind === "number") {
+        requireValid(Number.isFinite(v));
+        requireValid(
+          (f.min === undefined || v >= f.min) &&
+            (f.max === undefined || v <= f.max) &&
+            (f.step !== 1 || Number.isSafeInteger(v)),
+        );
+      } else if (f.kind === "check") requireValid(typeof v === "boolean");
+      else if (f.kind === "relation" || f.kind === "tags")
+        requireValid(
+          Array.isArray(v) &&
+            v.every(
+              (x) =>
+                typeof x === "string" &&
+                (f.kind === "tags"
+                  ? f.options.includes(x)
+                  : visible(x) || before?.values[key]?.includes(x)),
+            ),
+        );
+      else {
+        requireValid(typeof v === "string");
+        if (f.kind === "select" && v) requireValid(f.options.includes(v));
+        if (f.kind === "date" && v)
+          requireValid(
+            /^\d{4}-\d{2}-\d{2}$/.test(v) && Number.isFinite(Date.parse(v)),
+          );
+      }
+    }
+  }
+}

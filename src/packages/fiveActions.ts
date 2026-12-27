@@ -1,3 +1,6 @@
+import { spellAbility } from "./fiveMath.ts";
+import { composition, definitions } from "./components.ts";
+import { isType } from "./policy.ts";
 import type { Context, PlayAction, ResultLine, Step } from "../actions.ts";
 import type { Token } from "../model.ts";
 import { rowsOf } from "../sections.ts";
@@ -39,15 +42,18 @@ export type Activity = {
   }[];
 };
 let records: Record5[] = [];
-const byId = new Map<string, Record5>(),
-  spells = new Map<string, Record5>();
+const byId = definitions,
+  spells = new Map<string, Record5 | undefined>();
 export function setRecords(rows: Record5[]) {
   records = rows;
   byId.clear();
   spells.clear();
   for (const r of rows) {
     byId.set(r.id, r);
-    if (r.kind === "spell") spells.set(r.name.toLowerCase(), r);
+    if (r.kind === "spell") {
+      const name = r.name.toLowerCase();
+      spells.set(name, spells.has(name) ? undefined : r);
+    }
   }
 }
 export function verdict(lines: ResultLine[], t: Token, ctx: Context) {
@@ -65,16 +71,6 @@ export function verdict(lines: ResultLine[], t: Token, ctx: Context) {
   if (typeof ac === "number") return attack.roll.total >= ac ? "Hit" : "Miss";
 }
 const signed = (n: number) => (n > 0 ? "+" + n : n ? String(n) : "");
-const spellAbility: Record<string, string> = {
-  cleric: "wis",
-  druid: "wis",
-  ranger: "wis",
-  bard: "cha",
-  paladin: "cha",
-  sorcerer: "cha",
-  warlock: "cha",
-  wizard: "int",
-};
 export function fiveActions(ctx: Context): PlayAction[] {
   const p = ctx.actor,
     npc = p.typeId === "five.npc",
@@ -122,6 +118,7 @@ export function fiveActions(ctx: Context): PlayAction[] {
     group: string,
     available = true,
     description = "",
+    entryId?: string,
   ) {
     const spell = group === "Spells",
       weapon = group === "Attacks",
@@ -153,7 +150,17 @@ export function fiveActions(ctx: Context): PlayAction[] {
         r?.text ||
         "Resolve using the character sheet.";
       const category = a?.attack && !spell ? "Attacks" : group;
-      const casting = spellAbility[String(get("class")).toLowerCase()];
+      const klass = composition(p)?.parts.filter(
+        (c) => c.type === "five.class",
+      );
+      const casting =
+        spellAbility[
+          klass
+            ? klass.length === 1
+              ? String(klass[0].record?.fields.identifier ?? "")
+              : ""
+            : String(get("class")).toLowerCase()
+        ];
       const ability =
         a?.ability === "best"
           ? mod("dex") > mod("str")
@@ -201,6 +208,7 @@ export function fiveActions(ctx: Context): PlayAction[] {
         .join(" · ");
       result.push({
         id: id + ":" + i,
+        entryId,
         name,
         group: category,
         source: title,
@@ -313,33 +321,80 @@ export function fiveActions(ctx: Context): PlayAction[] {
     const r = byId.get(p.semanticKey ?? "");
     if (r) add(r, "npc", p.title, "Abilities");
   }
-  for (const row of rowsOf(p)) {
-    const item = ctx.read(row.id);
-    if (!item) continue;
-    const r = byId.get(item.semanticKey ?? "");
-    const weapon =
-      r?.kind === "weapon" ||
-      item.typeId === "five.weapon" ||
-      item.properties["five.category"] === "Weapon";
-    add(
-      r,
-      "item:" + item.id,
-      item.title,
-      weapon ? "Attacks" : "Items",
-      !weapon || row.equipped,
-      String(
-        item.properties["standard.description"] ||
-          item.properties["five.damage"] ||
-          "",
-      ),
-    );
-  }
-  for (const name of String(get("spells") ?? "")
-    .split(/[,;\n]/)
-    .map((s) => s.trim())
-    .filter(Boolean)) {
-    const r = spells.get(name.toLowerCase());
-    add(r, "spell:" + (r?.id ?? name), name, "Spells");
+  const model = composition(p);
+  if (model) {
+    for (const c of model.parts) {
+      const e = c.entry,
+        id = "entry:" + e.id + ":" + e.source;
+      let r = c.record;
+      // Imported activity formulas cannot be inferred from changed dice text.
+      // Preserve the local description and offer manual resolution in that case.
+      if (
+        r &&
+        !e.source.startsWith("pkg:") &&
+        ["spell", "weapon", "consumable"].includes(r.kind)
+      ) {
+        const changed =
+          String(c.properties["five.damage"] ?? "") !==
+            String(r.fields.damage ?? "") ||
+          (r.kind === "spell" &&
+            Number(c.properties["five.level"]) !== Number(r.fields.level));
+        if (changed)
+          r = {
+            ...r,
+            activities: [],
+            fields: { ...r.fields, level: Number(c.properties["five.level"]) },
+          };
+      }
+      const text = String(c.properties["standard.description"] ?? "");
+      if (c.type === "five.spell") {
+        if (
+          e.values["local.prepared"] === true ||
+          c.properties["five.level"] === 0
+        )
+          add(r, id, c.title, "Spells", true, text, e.id);
+      } else if (
+        isType(c.type, "core.item") &&
+        Number(e.values["local.quantity"] ?? 1) > 0
+      ) {
+        const weapon =
+          r?.kind === "weapon" ||
+          c.type === "five.weapon" ||
+          c.properties["five.category"] === "Weapon";
+        if (!weapon || e.values["local.equipped"] === true)
+          add(r, id, c.title, weapon ? "Attacks" : "Items", true, text, e.id);
+      } else if (c.type === "five.feat")
+        add(r, id, c.title, "Abilities", true, text, e.id);
+    }
+  } else {
+    for (const row of rowsOf(p)) {
+      const item = ctx.read(row.id);
+      if (!item) continue;
+      const r = byId.get(item.semanticKey ?? "");
+      const weapon =
+        r?.kind === "weapon" ||
+        item.typeId === "five.weapon" ||
+        item.properties["five.category"] === "Weapon";
+      add(
+        r,
+        "item:" + item.id,
+        item.title,
+        weapon ? "Attacks" : "Items",
+        !weapon || row.equipped,
+        String(
+          item.properties["standard.description"] ||
+            item.properties["five.damage"] ||
+            "",
+        ),
+      );
+    }
+    for (const name of String(get("spells") ?? "")
+      .split(/[,;\n]/)
+      .map((s) => s.trim())
+      .filter(Boolean)) {
+      const r = spells.get(name.toLowerCase());
+      add(r, "spell:" + (r?.id ?? name), name, "Spells");
+    }
   }
   if (pc)
     for (const r of features(records, p))

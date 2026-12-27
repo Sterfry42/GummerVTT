@@ -1,3 +1,5 @@
+import { definition } from "../src/packages/registry.ts";
+import { upgrade } from "../src/membership.ts";
 import "../src/packages/revised.ts";
 import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
@@ -16,7 +18,7 @@ setRecords(
   ),
 );
 import { execute, applyEffect } from "../src/actions.ts";
-import { readSheet, writeSheet } from "../src/sections.ts";
+import { readSheet, writeSheet, seedDocument } from "../src/sections.ts";
 import {
   transition,
   initiative,
@@ -33,11 +35,26 @@ export const check = (condition, message = "Access denied") => {
   if (!condition) throw Error(message);
 };
 export const rights = ["none", "view", "control", "edit", "owner"];
+export function migrateWorld(x) {
+  const workspace = {
+    pages: new Map(x.pages.map((p) => [p.id, p])),
+    docs: new Map(x.documents),
+  };
+  for (const p of x.pages) {
+    if (p.database) upgrade(p.database);
+    else if (definition(p).composition) {
+      if (!p.documentVersion) seedDocument(workspace, p, undefined, true);
+      definition(p).composition.initialize(workspace, p, true);
+    }
+  }
+  return x;
+}
 export function prepare(x) {
   check(
     x?.pages?.length && Array.isArray(x.documents) && Array.isArray(x.boards),
     "Invalid campaign",
   );
+  migrateWorld(x);
   const docs = new Map(x.documents),
     pages = new Map(x.pages.map((p) => [p.id, p]));
   const roots = x.pages.filter((p) => !p.parentId);
@@ -378,11 +395,36 @@ export function project(w, u) {
     boards,
     documents,
     pages: pages
-      .map((p) => ({
-        ...p,
-        parentId: visible.has(p.parentId) ? p.parentId : null,
-        right: access(w, u, p),
-      }))
+      .map((p) => {
+        const copy = {
+          ...p,
+          parentId: visible.has(p.parentId) ? p.parentId : null,
+          right: access(w, u, p),
+        };
+        if (!gm) {
+          copy.properties = { ...p.properties };
+          delete copy.properties["five.migrationBackup"];
+          if (p.database?.entries)
+            copy.database = {
+              ...p.database,
+              entries: p.database.entries.map((e) => {
+                if (
+                  !visible.has(e.source) &&
+                  !e.source.startsWith("pkg:") &&
+                  !e.source.startsWith("missing:")
+                )
+                  return { id: e.id, source: "restricted:" + e.id, values: {} };
+                const values = { ...e.values };
+                for (const f of p.database.localFields ?? []) {
+                  if (f.kind === "relation" && Array.isArray(values[f.id]))
+                    values[f.id] = values[f.id].filter((id) => visible.has(id));
+                }
+                return { ...e, values };
+              }),
+            };
+        }
+        return copy;
+      })
       .concat(shells),
     ...(gm ? { acl: w.acl, controls: w.controls } : {}),
   };
@@ -439,7 +481,11 @@ export function apply(w, u, m, users) {
     p = w.pages.find((x) => x.id === m.page);
   const board = w.boards.find(([id]) => id === m.board)?.[1];
   const token = board?.tokens.find((t) => t.id === m.token);
-  const sheets = { docs: new Map(w.documents) };
+  const sheets = {
+    docs: new Map(w.documents),
+    pages: new Map(w.pages.map((p) => [p.id, p])),
+    enabled: (id) => !w.disabled?.includes(id),
+  };
   function saveSheet(p, t, data) {
     if (t?.instance) {
       t.instance.properties = data.properties;
@@ -726,15 +772,23 @@ export function apply(w, u, m, users) {
             token.target?.objectId === actor.id &&
             (gm || (!token.hidden && !token.instance))),
       );
+      const authorized = gm
+        ? sheets
+        : { enabled: sheets.enabled, pages: new Map(), docs: new Map() };
+      function authorize(id) {
+        const page = sheets.pages.get(id);
+        if (!page || (!gm && access(w, u, page) === "none")) return;
+        if (!authorized.pages.has(id)) {
+          authorized.pages.set(id, page);
+          authorized.docs.set(id, publicDoc(sheets.docs.get(id)));
+        }
+        return page;
+      }
       const read = (id) => {
-        const p = w.pages.find((p) => p.id === id);
-        if (!p || (!gm && access(w, u, p) === "none")) return;
-        return readSheet(
-          gm
-            ? sheets
-            : { docs: new Map([[p.id, publicDoc(sheets.docs.get(p.id))]]) },
-          p,
-        );
+        const p = authorize(id);
+        if (!p) return;
+        if (!gm) for (const e of p.database?.entries ?? []) authorize(e.source);
+        return readSheet(authorized, p);
       };
       const data = token?.instance
         ? { ...actor, title: token.name, properties: token.instance.properties }
@@ -751,7 +805,12 @@ export function apply(w, u, m, users) {
           read,
           resolveTarget: (id) => {
             const target = w.pages.find((p) => p.id === id);
-            return target && readSheet(sheets, target);
+            return (
+              target &&
+              (target.database?.explicitOnly
+                ? read(id)
+                : readSheet(sheets, target))
+            );
           },
           enabled: (id) => !w.disabled?.includes(id),
           event: w.events?.find((e) => e.board === board?.id),

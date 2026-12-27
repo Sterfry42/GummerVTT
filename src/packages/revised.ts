@@ -1,3 +1,4 @@
+import { composition, grants, initialize, project } from "./components.ts";
 import { bonus, slots } from "./pc.ts";
 import { legacyItems } from "./policy.ts";
 import { register, types, type Page, type PageType } from "./registry.ts";
@@ -15,12 +16,13 @@ export type Record5 = {
   text: string;
   grants: [number, string][];
 };
-export const abilities = ["str", "dex", "con", "int", "wis", "cha"];
-export const key = (k: string) =>
-  ["str", "int", "dex", "hp", "max", "ac", "weight", "description"].includes(k)
-    ? "standard." + k
-    : "five." + k;
+import { abilities, key, modifier, proficiency } from "./fiveMath.ts";
+export { abilities, key, modifier, proficiency };
 const labels: Record<string, string> = {
+  armorType: "Armor type",
+  armor: "Armor value",
+  armorBonus: "Magic bonus",
+  dexCap: "Dexterity cap",
   con: "Constitution",
   wis: "Wisdom",
   cha: "Charisma",
@@ -55,7 +57,17 @@ function extend(kind: string, base: string, columns: string) {
   for (const name of columns.split(" ").filter(Boolean)) {
     const stat = abilities.includes(name);
     const number =
-      stat || ["level", "success", "failure", "speed", "cr"].includes(name);
+      stat ||
+      [
+        "armor",
+        "armorBonus",
+        "dexCap",
+        "level",
+        "success",
+        "failure",
+        "speed",
+        "cr",
+      ].includes(name);
     sheet.fields.push({
       name: title(name),
       kind: number ? "number" : "text",
@@ -96,6 +108,18 @@ function extend(kind: string, base: string, columns: string) {
     const values: Record<string, string> = {};
     const extra: import("../notecards.ts").Detail[] = [];
     if (kind === "pc") {
+      const stats = composition(data)?.stats;
+      if (stats)
+        for (const [id, stat] of Object.entries(stats))
+          if (
+            ["Known weight", "Proficiency"].includes(id) ||
+            id.endsWith("spell DC")
+          )
+            extra.push({
+              id: "five." + id,
+              label: id,
+              value: String(stat.value),
+            });
       if (
         [data.properties[key("wis")], data.properties[key("level")]].every(
           Number.isFinite,
@@ -127,6 +151,12 @@ extend(
   "pc",
   "con wis cha class subclass race background level speed success failure skills saves slots resources spells",
 );
+templates["five.pc"].composition = {
+  initialize,
+  project,
+  derived: { "standard.ac": "AC", "five.level": "Level" },
+  calculations: (data) => composition(data)?.stats,
+};
 extend("npc", "generic", "con wis cha speed cr saves creature");
 extend(
   "spell",
@@ -141,7 +171,11 @@ for (const k of ["class", "subclass", "feat", "race", "background", "rule"])
     "page",
     k === "class" ? "hitDie" : k === "subclass" ? "parent" : "",
   );
-extend("item", "item", "category price damage");
+extend(
+  "item",
+  "item",
+  "category price damage armorType armor dexCap armorBonus",
+);
 for (const kind of legacyItems)
   Object.assign(templates["five." + kind], {
     legacy: true,
@@ -182,10 +216,9 @@ export function materialize(
   writeSheet(w, p, data);
   return p;
 }
-export const proficiency = (level: number) =>
-  2 + Math.floor((Math.max(1, Math.min(20, level)) - 1) / 4);
-export const modifier = (score: number) => Math.floor((score - 10) / 2);
 export function features(rows: Record5[], p: Page) {
+  const model = composition(p);
+  if (model) return grants(model.parts, Number(p.properties[key("level")]));
   const get = (k: string) => p.properties[key(k)];
   const level = Number(get("level"));
   const ids = new Set(

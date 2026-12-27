@@ -1,3 +1,5 @@
+import { upgrade, resolveSource, type Membership } from "./membership.ts";
+import { readSheet } from "./sections.ts";
 import { entry } from "./library.ts";
 import { isType, personalType } from "./packages/policy.ts";
 import {
@@ -26,6 +28,12 @@ export interface Field {
   kind: keyof typeof kinds;
   options: string[];
   counted?: boolean;
+  fallback?: unknown;
+  appliesTo?: string;
+  reserved?: boolean;
+  min?: number;
+  max?: number;
+  step?: number;
 }
 export interface Template {
   sheet?: import("./packages/sheets.ts").Sheet;
@@ -59,6 +67,11 @@ export interface Database {
   directOnly?: boolean;
   views: SavedView[];
   members: string[];
+  version?: 2;
+  entries?: Membership[];
+  localFields?: Field[];
+  excluded?: string[];
+  explicitOnly?: boolean;
 }
 export const builtins: Field[] = [
   { id: "title", name: "Name", kind: "text", options: [] },
@@ -118,7 +131,12 @@ export function value(p: Page, k: string): unknown {
       return p.properties[k];
   }
 }
-export function display(w: Workspace, p: Page, k: string): string {
+export function display(
+  w: Workspace,
+  p: Page,
+  k: string,
+  local?: Field[],
+): string {
   const v = value(p, k);
   if (k === "type") return definition(p).label;
   if (k === "updated" || k === "created")
@@ -126,7 +144,7 @@ export function display(w: Workspace, p: Page, k: string): string {
   if (Array.isArray(v))
     return v
       .map((a) =>
-        w.field(k)?.kind === "relation"
+        (local?.find((f) => f.id === k) ?? w.field(k))?.kind === "relation"
           ? (w.pages.get(a)?.title ?? "Missing page")
           : a,
       )
@@ -134,7 +152,7 @@ export function display(w: Workspace, p: Page, k: string): string {
   if (typeof v === "boolean") return v ? "Yes" : "No";
   return String(v ?? "");
 }
-export function matches(w: Workspace, p: Page, rule: Rule) {
+export function matches(w: Workspace, p: Page, rule: Rule, local?: Field[]) {
   let v = value(p, rule.key);
   const empty = v == null || v === "" || (Array.isArray(v) && !v.length);
   if (rule.op === "empty") return empty;
@@ -149,7 +167,7 @@ export function matches(w: Workspace, p: Page, rule: Rule) {
   const normalize = (x: unknown) => String(x).toLowerCase();
   const needle = normalize(rule.value);
   if (rule.op === "contains")
-    return display(w, p, rule.key).toLowerCase().includes(needle);
+    return display(w, p, rule.key, local).toLowerCase().includes(needle);
   if (rule.op === "gt" || rule.op === "lt") {
     const a = typeof v === "number" ? v : String(v),
       b = typeof v === "number" ? Number(rule.value) : rule.value;
@@ -163,30 +181,124 @@ export function matches(w: Workspace, p: Page, rule: Rule) {
   return rule.op === "neq" ? !eq : eq;
 }
 export function rows(w: Workspace, db: Page, v: SavedView) {
+  return queryRows(w, db, v).map((r) => r.page);
+}
+export function queryRows(w: Workspace, db: Page, v: SavedView) {
+  const data = db.database!,
+    entries = upgrade(data);
   const source = v.scope === "children" ? db.id : v.scope;
-  const included = new Set(db.database?.members);
   const candidates =
     v.scope === "workspace"
       ? w.list
       : v.scope === "children" && db.database?.directOnly
         ? w.list.filter((p) => p.parentId === db.id)
         : descendants(w.list, source).filter((p) => p.id !== source);
-  if (v.scope === "children") for (const p of candidates) included.add(p.id);
-  const pages =
-    v.scope === "children"
-      ? w.list.filter((p) => included.has(p.id))
-      : candidates;
-  return pages
-    .filter((p) => p.id !== db.id && v.rules.every((r) => matches(w, p, r)))
-    .sort((p, q) => {
+  const children = v.scope === "children";
+  const excluded = new Set(data.excluded);
+  const selected = new Map<string, Membership[]>();
+  for (const e of entries) {
+    if (e.implicit) continue;
+    const list = selected.get(e.source) ?? [];
+    list.push(e);
+    selected.set(e.source, list);
+  }
+  const implicit = new Map(
+    entries.filter((e) => e.implicit).map((e) => [e.source, e]),
+  );
+  const members = children ? entries.filter((e) => !e.implicit) : [];
+  if (!children || !data.explicitOnly)
+    for (const p of candidates) {
+      if (excluded.has(p.id) || p.boardOnly) continue;
+      const explicit = selected.get(p.id);
+      if (explicit) {
+        if (!children) members.push(...explicit);
+        continue;
+      }
+      members.push(
+        implicit.get(p.id) ?? {
+          id: "auto-" + p.id,
+          source: p.id,
+          implicit: true,
+          values: {},
+        },
+      );
+    }
+  const visible = new Map(
+    w.list
+      .filter(
+        (p) =>
+          !p.boardOnly && (!w.referencePages || w.referencePages.has(p.id)),
+      )
+      .map((p) => [p.id, p]),
+  );
+  return members
+    .filter((e) => e.source !== db.id)
+    .map((e) => {
+      const { library: ref, page: original } = resolveSource(
+        e.source,
+        visible,
+        (id) => entry(w, id),
+      );
+      const preview = ref?.preview?.();
+      const page: Page =
+        original ??
+        (preview
+          ? { ...preview.page, id: e.source }
+          : ref
+            ? {
+                ...db,
+                id: e.source,
+                title: ref.title,
+                typeId: ref.typeId,
+                properties: {},
+                database: undefined,
+              }
+            : {
+                ...db,
+                id: e.source,
+                typeId: "core.page",
+                title: e.unresolved
+                  ? "Link needed · " + e.unresolved
+                  : "Unavailable page",
+                properties: {},
+                database: undefined,
+              });
+      const props = { ...page.properties };
+      if (
+        (preview || original) &&
+        [...v.columns, v.sort, ...v.rules.map((r) => r.key)].some((k) =>
+          k.startsWith("calc."),
+        )
+      ) {
+        const sheet = preview
+          ? readSheet(preview.workspace, preview.page)
+          : readSheet(w, page);
+        for (const [id, x] of Object.entries(sheet.properties))
+          props["calc." + id] = x;
+      }
+      for (const f of data.localFields ?? [])
+        if (!f.appliesTo || isType(page.typeId, f.appliesTo))
+          props[f.id] = e.values[f.id] ?? f.fallback;
+      return {
+        page,
+        row: e,
+        projected: { ...page, properties: props },
+        ref,
+        original,
+      };
+    })
+    .filter(({ projected: p }) =>
+      v.rules.every((r) => matches(w, p, r, data.localFields)),
+    )
+    .sort(({ projected: p }, { projected: q }) => {
       const a = value(p, v.sort),
         b = value(q, v.sort);
       if (a == null || b == null) return Number(a == null) - Number(b == null);
       const compare =
         typeof a === "number" && typeof b === "number"
           ? a - b
-          : display(w, p, v.sort).localeCompare(
-              display(w, q, v.sort),
+          : display(w, p, v.sort, data.localFields).localeCompare(
+              display(w, q, v.sort, data.localFields),
               undefined,
               { numeric: true, sensitivity: "base" },
             );
@@ -243,6 +355,8 @@ export function references(w: Workspace, p: Page) {
     }
     n.content?.forEach((c) => scan(c, n));
   }
+  for (const e of p.database?.entries ?? [])
+    add(e.source, "Membership", p.title);
   scan(w.docs.get(p.id)!);
   for (const f of w.schema.fields)
     if (f.kind === "relation")
@@ -299,11 +413,23 @@ export function remapLinks(
         Object.entries(counts).map(([id, n]) => [remap(id), n]),
       );
   if (p.database) {
-    p.database.members = p.database.members.map(remap);
+    const db = p.database;
+    for (const e of upgrade(db)) {
+      if (!e.source.startsWith("pkg:")) e.source = remap(e.source);
+      if (e.implicit) e.id = "auto-" + e.source;
+      for (const f of db.localFields ?? [])
+        if (f.kind === "relation" && Array.isArray(e.values[f.id]))
+          e.values[f.id] = (e.values[f.id] as string[]).map(remap);
+    }
+    db.excluded = db.excluded?.map(remap);
     for (const v of p.database.views) {
       v.scope = remap(v.scope);
       for (const r of v.rules)
-        if (w.field(r.key)?.kind === "relation") r.value = remap(r.value);
+        if (
+          (db.localFields?.find((f) => f.id === r.key) ?? w.field(r.key))
+            ?.kind === "relation"
+        )
+          r.value = remap(r.value);
     }
   }
 }

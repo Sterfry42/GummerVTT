@@ -1,3 +1,4 @@
+import { link } from "../src/membership.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { gunzipSync } from "node:zlib";
@@ -39,16 +40,19 @@ function fixture() {
   Object.assign(hero.properties, {
     "standard.str": 16,
     "five.wis": 18,
-    "five.class": "Cleric",
-    "five.spells": "Cure Wounds, Fireball",
-    "standard.inventory": [weapon.id],
-    "standard.equipped": [weapon.id],
   });
   const pool = slots(hero);
   pool.counts[1] = [1, 1];
   pool.counts[2] = [1, 1];
   pool.store();
   writeSheet(w, pc, hero);
+  for (const name of ["Cleric", "Cure Wounds", "Fireball"]) {
+    const r = rows.find(
+      (r) => ["class", "spell"].includes(r.kind) && r.name === name,
+    );
+    link(pc.database, "pkg:five.revised:" + r.id, { "local.prepared": true });
+  }
+  link(pc.database, weapon.id, { "local.equipped": true });
   const board = new Board(newBoard());
   const a = place(w, board, pc, { x: 40, y: 40 }),
     b = place(w, board, dragon, { x: 120, y: 40 }),
@@ -180,7 +184,7 @@ test("weapon and monster actions use source dice, ability, proficiency and targe
   );
   assert.equal(amount(r.card), -9);
   assert.equal(discover({ ...context, enabled: () => false }).length, 0);
-  context.actor.properties["standard.equipped"] = [];
+  context.actor.database.entries.at(-1).values["local.equipped"] = false;
   assert.throws(() => execute(context, request("Warhammer")));
 });
 test("identical embedded spell activities appear once and manual requests cannot supply dice", () => {

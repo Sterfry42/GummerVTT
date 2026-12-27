@@ -29,7 +29,7 @@ index.html → src/main.ts → Workspace → Notebook editor and database views
 | Page | Stable ID, parent ID, title, type, properties, audit metadata and revision. Optional database, cover, token style, board ID and provenance live on this record. Documents are keyed by page ID. Moving a page changes its parent. Deleting a subtree deletes its contained pages. |
 | Block | A JSON node in a document. Addressable blocks have IDs in attributes. A heading’s range ends at the next heading of equal or higher rank. References can carry both object and block IDs. |
 | Type and template | Registered types identify default views, suggested or expected sections, inheritance and optional sheets. Saved workspace templates capture document structure and field keys. Instantiation assigns fresh block IDs and can reference the same embedded resources. Retyping preserves prose and can seed required sections. |
-| Database | A page with a default creation type, membership settings, explicit page IDs and named saved views. New databases use direct children plus explicit links for the children source. Legacy databases can include nested descendants. Other scopes include all visible workspace pages or descendants of another page. |
+| Database | A page with a default creation type, membership settings, explicit entries and named saved views. New databases use direct children plus explicit links for the children source. Legacy databases can include nested descendants. Other scopes include all visible workspace pages or descendants of another page. |
 | View | A saved selection of source, layout, columns, rules and sort. Rules are combined. Tables and galleries present the resulting pages. Removing a view or embed leaves sources intact. Selected view is a layout choice. |
 | Entity | A page with a sheet presentation. `sheetFor` in `src/entities.ts` checks registered sheets and falls back to template fields. Entity Browser searches across collections. Change a page’s database membership without changing its identity. |
 | Scene and board | A scene page references a separate board by ID. A board has a background, grid and token list. Board embeds point at this state. Sizes and offsets affect snapping, while token centers stay in world pixels. |
@@ -41,15 +41,53 @@ The basic types and tree operations live in `src/packages/registry.ts`. `src/cat
 
 ## Where information belongs
 
-**Implemented.** A page owns intrinsic facts such as an item’s name and weight. Shared field definitions come from the workspace schema. Rename one and every view using that ID sees the change. Text, numbers, dates, checkboxes, selects, tags and relations can describe pages. A view chooses which columns to show. Relation quantities are keyed by source, relation and target. Membership IDs refer to pages. Backlinks, search hits and visible rows are derived from visible records.
+**Implemented.** A page owns intrinsic facts such as an item’s name and weight. Shared field definitions come from the workspace schema. Rename one and every view using that ID sees the change. Text, numbers, dates, checkboxes, selects, tags and relations can describe pages. A view chooses which columns to show. Relation quantities are keyed by source, relation and target. Membership IDs distinguish individual links to pages. Backlinks, search hits and visible rows are derived from visible records.
 
 **Character example.** A character page can hold prose, Portrait and Token image blocks, Attributes and State tables, inventory and a Player Notes child database. A PC’s linked placements read health from that same character. A generic wolf placed twice gets separate encounter state through `bind` and `sheetData`. Damage one wolf and the other keeps its health. Promotion writes a named campaign page and relinks the placement. Undoing board placement can leave the new page intact. A definition card never resolves an arbitrary token’s HP.
 
-**Equipment example.** Two characters can link to one rope page. One carries two ropes and the other carries one. The item owns its description and unit weight. Each inventory owns its count and equipped flag. `src/sections.ts` projects inventory rows into relations and quantities for sheets. `adjustItem` updates the holding, and removing the final unit clears its equipped flag. A rename should follow the shared item. A uniquely enchanted rope needs its own identity if its intrinsic rules diverge.
+**Equipment example.** A rope’s unit weight belongs to its definition. Link it twice for two holdings with separate counts. Make an independent copy for an enchanted rope. A reusable wolf can still be placed twice with different wounds. Generic and Standard sheets use `src/sections.ts` and `adjustItem` for their original inventory blocks.
 
-**Design direction.** Distinguish membership facts from properties and view preferences. A shop price for one vendor or a clue’s priority in one investigation belongs to that relationship. A column useful only in one view should remain local to it. The present database model has shared definitions and selected columns, without general per-membership records or arbitrary view-local values. Derive carried weight from unit weight and count when a rule needs it. Avoid a second editable total.
+## Database entries and resolution
 
-A richer character could compose a class, ancestry, feats, spells and equipment by stable reference, with prepared state on the relationship and current resource usage on the actor. Existing 5e sheets still use text for several of these choices. Preserve provenance when importing and make any later upstream merge explicit. An independent copy must retain campaign edits. There is no general inheritance or synchronization engine for customized copies.
+`src/membership.ts` upgrades the old `members` list in order to version 2 entries and leaves an empty legacy array. IDs are scoped to their database. Each entry has a source and a map keyed by local field ID. `queryRows` in `src/catalog.ts` combines explicit memberships with automatic candidates. An automatic row gets a deterministic identity and only stores a record on edit. Moving out of scope hides that state. Removal excludes the source from automatic inclusion until linked again. Workspace and descendant queries restrict candidates to their scope. The default children query includes explicit links.
+
+Rules, sorting and search read a temporary projection. Page edits target the original page. Local edits target the database owner. The `calc.` namespace exposes read-only sheet values, including document fields and derived statistics. `src/entryUI.ts` handles local editors, linking, copies and drops. Embedded blocks point to a database page ID and saved view ID. A duplicated subtree remaps campaign sources, local relations and embedded references. Qualified package keys remain external.
+
+The resolver receives the visible page map and package lookup. A missing stable reference stays unavailable. Use **Replace source** to relink it with the existing local values. The package reads one hop of component definitions and the explicit grant list. It never recursively evaluates another character or follows arbitrary links. No linked definitions are stored on a Notecard.
+
+## Character composition
+
+A 5e PC is both a document and its own explicit-only database. This keeps the page, membership, authorization and revision together. A separate Player Notes database stays independent. `src/packages/components.ts` installs views and interprets the package’s reserved local IDs. `readBase` reads intrinsic document values. `readSheet` applies the type’s composition hook and attaches a transient calculation model through a weak map. A calculation records its value, contributions, source references and warnings. `fiveMath.ts` and `pc.ts` share proficiency, modifier, training and resource rules. Class grants use the individual class level and imported identifier. Repeated grants are deduplicated by definition ID.
+
+## Worked example — McGummer's deck
+
+This illustrative deck can include homebrew definitions. Start with a character page and a database of references. The Type column comes from the linked page. Level, Equipped and Prepared belong to each entry.
+
+| Page | Type | Level | Equipped | Prepared |
+| --- | --- | --- | --- | --- |
+| Ranger | Class | 5 | | |
+| Baker | Background | | | |
+| Lucky | Feat | | | |
+| Shield | Armor | | Yes | |
+| Cure Wounds | Spell | | | Yes |
+
+Notebook can show the whole deck or embed separate views for identity, inventory and spells. Tabletop can present the same entries as a sheet, equipment slots and spell cards. A builder guides the player through creating these relationships. The character must still work after the builder closes.
+
+### What happens when McGummer equips a shield?
+
+1. Checking **Equipped** in Notebook and using the equipment slot in Tabletop change the same entry. Another character who references Shield is unaffected.
+2. The package reads the character's designated rule sources. A shield mentioned in a journal entry contributes nothing. Filtering the shield out of a view has no mechanical effect.
+3. The package decides which bonuses apply and how they stack. Calculation details show each contribution and link back to its source. With base AC 12 and a shield bonus of 2, the sheet shows 14.
+4. The sheet, action preview and hosted resolution use the same rules. The server checks permissions and resolves shared actions against authoritative state.
+5. Unequipping the shield removes its contribution. Recomputing from the inputs returns AC to 12, even after saving and reopening the campaign. A manual override remains identifiable and removable.
+
+The same pattern covers **grants** (what a page gives you), **modifiers** (what it changes) and **activities** (what it lets you do). Follow explicit mechanical relationships. Packages should handle repeated sources and circular grants deliberately.
+
+McGummer’s Inventory and Equipped views both point to his page. Checking the shield changes only `local.equipped` and commits that revision. The calculation uses the first equipped suit and first shield, warns on conflicts and respects a manual base. Changing the shield definition also affects the next read. Mounted database views refresh on property updates. Card updates check changed IDs against the referenced page and its entries. Hosted snapshots refresh or remount affected presentations. Incoming actions rediscover the available sources. A weapon action includes the entry and source IDs, so removing or replacing the weapon invalidates a stale request. AC feeds attack verdicts.
+
+**Compatibility and recovery.** Back up the server directory or export locally before upgrading. Workspace open, hosted room loading and import upgrade existing records. A designated database marks a converted PC. Conversion retains prose, health, choices and resources. It archives replaced inventory and identity rows in `five.migrationBackup` for GM recovery. A unique legacy package name can become a qualified key. Ambiguous and missing names remain marked for relinking. Legacy spells start prepared. Old AC is preserved as a base, so check for previously included shield bonuses. Unsupported effects, training eligibility and multiclass resource progressions need a ruling. Changing imported damage text requires manual resolution. Restoring a pre-upgrade backup is the full rollback path.
+
+**Authority.** A database editor can change entries. Its owner or GM manages schema and saved views. The source page has its own access check. `server/membership.mjs` validates local schemas, references and values during patches. Restricted definitions resolve against the player projection and unavailable rows conceal their values. The server rebuilds actions using the actor’s permitted documents and enabled packages. Local play has no multiplayer ACL.
 
 ## Documents, references and panels
 
@@ -75,7 +113,7 @@ For a new presentation, start in `src/packages/sheets.ts`. Keep stable field IDs
 
 `src/library.ts` indexes qualified entries. `src/fiveUI.ts` decompresses `src/packages/revised.txt`, registers searchable groups and materializes records on demand in a separate workspace. Campaign customization makes a new page with a source key. Placement in `src/placement.ts` searches for a matching semantic key and type before importing. Adding a library card never calls the campaign copy operation.
 
-Use **Build 5e character** in the command palette to start a 5e page. Browse Libraries as read-only databases in Notebook or searchable lists in Tabletop. Drag a monster onto the board to create a campaign copy. Drop spells and items on the floating 5e player character panel. Choose **Open character sheet** from Notebook or a Tabletop entity window. Advance updates single-class features from Foundry ItemGrant records. Enter final scores, then tick the skills and saves that use proficiency. Configure maximum slots under Spells. Damage uses temporary HP first. Check HP, AC, equipment, resources and spell slots manually. The builder uses the fixed hit-die average for starting levels above one. Subsequent advancement preserves edited HP. Spell learning records names without enforcing class restrictions. Readied attacks, optional feature selection, multiclassing and effect automation are outside this preview.
+Use **Build 5e character** in the command palette to start a 5e page. Browse Libraries as read-only databases in Notebook or searchable lists in Tabletop. Drag a monster onto the board to create a campaign copy. Drop spells and items on the floating 5e player character panel. Choose **Open character sheet** from Notebook or a Tabletop entity window. Advance edits class memberships and resolves available Foundry ItemGrant records. Enter final scores, then tick the skills and saves that use proficiency. Configure maximum slots under Spells. Damage uses temporary HP first. Check HP, AC, equipment, resources and spell slots manually. The builder uses the fixed hit-die average for starting levels above one. Subsequent advancement preserves edited HP. Linked spells use qualified or campaign IDs. Class restrictions are manual. Readied attacks, automatic choices, multiclass spell progression and effect automation are outside this preview.
 
 ## Play and automation
 
@@ -171,6 +209,5 @@ Descriptions come from source markup with formatting flattened, secrets removed 
 The following are design goals. Preserve compatibility while working toward them.
 
 - Separate permanent block identity from human-readable sheet labels. Today heading cards can follow a rename while named sheet lookups may become unbound.
-- Keep package-specific calculations and rendering in package contracts. Some standard field keys, 5e UI imports and text-based spell choices still cross those boundaries.
-- Distinguish membership metadata, page fields, local columns and derived values as richer collections become necessary. Prefer references with explicit copy and instance semantics.
+- Keep package-specific calculations and rendering in package contracts. Some standard field keys and 5e UI imports still cross those boundaries.
 - Keep local presentation preferences separate from shared content as the legacy layout structure evolves. Provide explicit migration paths and tests before changing data ownership.

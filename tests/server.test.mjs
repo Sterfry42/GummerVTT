@@ -1,3 +1,6 @@
+import { discover } from "../src/actions.ts";
+import { link } from "../src/membership.ts";
+import { definitions, prefix } from "../src/packages/components.ts";
 import WebSocket from "ws";
 import { patch } from "../server/workspace.mjs";
 import { newView } from "../src/catalog.ts";
@@ -352,6 +355,50 @@ test(
     });
     const shared = await a.next((x) => x.assets?.some(([id]) => id === image));
     assert.deepEqual(new Map(shared.state.documents).get(page.id), rich);
+    const actor = shared.state.pages.find((p) => p.id === pc.id);
+    const hammer = [...definitions.values()].find(
+      (r) => r.kind === "weapon" && r.name === "Warhammer",
+    );
+    const weapon = link(actor.database, prefix + hammer.id, {
+      "local.equipped": true,
+    });
+    const actorDoc = new Map(shared.state.documents).get(actor.id);
+    a.send({
+      op: "patch",
+      seq: 601,
+      pages: [
+        { key: actor.id, page: actor, doc: actorDoc, base: actor.revision },
+      ],
+    });
+    const equipped = await a.next((x) => x.ack === 601 || x.rejected === 601);
+    assert.equal(equipped.error, undefined);
+    const synced = await owner.next(
+      (x) => x.state?.revision === equipped.state.revision,
+    );
+    assert.deepEqual(
+      synced.state.pages.find((p) => p.id === pc.id).database.entries,
+      [weapon],
+    );
+    const actorData = readSheet(w, actor);
+    const attack = discover({
+      actor: actorData,
+      read: () => undefined,
+      enabled: () => true,
+    }).find((x) => x.name === "Warhammer");
+    a.send({
+      op: "action",
+      actor: actor.id,
+      board: board.id,
+      token: board.tokens[0].id,
+      action: attack.id,
+      targets: [board.tokens[0].id],
+      config: {},
+      seq: 602,
+    });
+    const executed = await a.next((x) => x.ack === 602 || x.rejected === 602);
+    assert.equal(executed.error, undefined);
+    assert.equal(executed.state.feed.at(-1).card.lines[0].role, "attack");
+
     a.send({
       op: "patch",
       pages: [
@@ -378,6 +425,10 @@ test(
     await start();
     assert((await client(bKey)).first.error);
     const rejoined = await client(aKey);
+    assert.deepEqual(
+      rejoined.first.state.pages.find((p) => p.id === pc.id).database.entries,
+      [weapon],
+    );
     assert.equal(rejoined.first.state.boards[0][1].tokens[0].x, 200);
     assert.deepEqual(
       new Map(rejoined.first.state.documents).get(page.id),

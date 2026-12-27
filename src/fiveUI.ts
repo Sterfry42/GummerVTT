@@ -1,3 +1,5 @@
+import { prefix, composition, roles } from "./packages/components";
+import { link } from "./membership";
 import { requestCard } from "./references";
 import { localArt, loadLocalArt } from "./localArt";
 import { beginPlacement, placeable } from "./placement";
@@ -73,26 +75,12 @@ function giveRecord(w: Workspace, pc: Page, r: Record5) {
       (!w.referee && !w.personalParent(pc.id)))
   )
     return false;
-  const sheet = readSheet(w, pc);
-  if (r.kind === "spell") {
-    const known = new Set(
-      String(sheet.properties[key("spells")] ?? "")
-        .split(", ")
-        .filter(Boolean),
-    );
-    known.add(r.name);
-    sheet.properties[key("spells")] = [...known].join(", ");
-  } else {
-    const inv = "standard.inventory",
-      ids = sheet.properties[inv] as string[];
-    if (!Array.isArray(ids)) return;
-    const item =
-      w.list.find((i) => i.semanticKey === r.id && ids.includes(i.id)) ??
-      materialize(w, r, pc.id);
-    if (ids.includes(item.id)) sheet.quantities![inv][item.id]++;
-    else ids.push(item.id);
-  }
-  writeSheet(w, pc, sheet);
+  if (!pc.database) return false;
+  link(
+    pc.database,
+    prefix + r.id,
+    r.kind === "spell" ? { "local.prepared": true } : {},
+  );
   w.commit(pc);
   return true;
 }
@@ -403,25 +391,40 @@ export async function builder(w: Workspace, show: (p: Page) => void, p?: Page) {
   }
   field("Name");
   field("level", undefined, "1");
-  const options = (k: string) =>
-    rows
-      .filter((r) => r.kind === k)
-      .map((r) => r.name)
-      .sort();
-  for (const k of ["class", "race", "background"])
-    field(k, options(k), options(k)[0]);
-  const sub = field("subclass", []) as HTMLSelectElement;
+  const parts = prior ? (composition(prior)?.parts ?? []) : [];
+  const current = (kind: string) =>
+    parts.find((c) => c.type === "five." + kind);
+  const first = current("class");
+  if (first)
+    fields.level.value = String(first.entry.values["local.level"] ?? 1);
+  const choice = (kind: string) => {
+    const select = field(kind, []) as HTMLSelectElement;
+    select.required = !p && kind === "class";
+    const old = current(kind);
+    select.add(new Option(old ? "Keep " + old.title : "Choose later", ""));
+    for (const r of rows
+      .filter((r) => r.kind === kind)
+      .sort((a, b) => a.name.localeCompare(b.name)))
+      select.add(new Option(r.name, prefix + r.id));
+    if (old)
+      select.value = old.entry.source.startsWith(prefix)
+        ? old.entry.source
+        : "";
+    if (!p && kind === "class") select.selectedIndex = 1;
+    return select;
+  };
+  for (const k of ["class", "race", "background"]) choice(k);
+  const sub = choice("subclass");
+  const selectedClass = () =>
+    rows.find((r) => prefix + r.id === fields.class.value) ?? first?.record;
   function adjust() {
-    const old = sub.value || String(prior?.properties[key("subclass")] ?? "");
-    sub.replaceChildren(new Option("Choose later", ""));
     sub.disabled = Number(fields.level.value) < 3;
-    if (!sub.disabled)
-      for (const r of rows)
-        if (
-          r.kind === "subclass" &&
-          r.fields.parent === fields.class.value.toLowerCase()
-        )
-          sub.add(new Option(r.name, r.name, false, r.name === old));
+    for (const o of sub.options)
+      if (o.value)
+        o.hidden =
+          rows.find((r) => prefix + r.id === o.value)?.fields.parent !==
+          selectedClass()?.fields.identifier;
+    if (sub.selectedOptions[0]?.hidden) sub.value = "";
   }
   fields.class.onchange = fields.level.oninput = adjust;
   adjust();
@@ -433,11 +436,70 @@ export async function builder(w: Workspace, show: (p: Page) => void, p?: Page) {
     "small",
     "Enter final scores. Starting HP uses hit die + CON. Adjust later HP, equipment and spell slots manually.",
   );
+  const additions: HTMLSelectElement[] = [];
+  for (const [base, label] of [
+    ["core.item", "Add equipment"],
+    ["five.spell", "Prepare spells"],
+    ["five.feat", "Choose feats"],
+  ]) {
+    const select = add(add(form, "label", label), "select");
+    select.multiple = true;
+    for (const r of rows
+      .filter((r) => isType(recordType(r), base))
+      .sort((a, b) => a.name.localeCompare(b.name)))
+      select.add(new Option(r.name, prefix + r.id));
+    additions.push(select);
+  }
+  const secondary = add(add(form, "label", "Add another class"), "select");
+  secondary.add(new Option("None", ""));
+  for (const r of rows.filter((r) => r.kind === "class"))
+    secondary.add(new Option(r.name, prefix + r.id));
+  const secondaryLevel = add(add(form, "label", "Additional level"), "input");
+  secondaryLevel.type = "number";
+  secondaryLevel.min = "1";
+  secondaryLevel.max = "20";
+  secondaryLevel.value = "1";
+  secondaryLevel.disabled = true;
+  fields.class.addEventListener("change", () =>
+    secondary.setCustomValidity(""),
+  );
+  secondary.onchange = () => {
+    secondaryLevel.disabled = !secondary.value;
+    secondaryLevel.required = !!secondary.value;
+  };
+  const more = parts
+    .filter((c) => c.type === "five.class" && c !== first)
+    .map((c) => {
+      const n = add(add(form, "label", c.title + " level"), "input");
+      n.type = "number";
+      n.min = "1";
+      n.max = "20";
+      n.required = true;
+      n.value = String(c.entry.values["local.level"] ?? 1);
+      return { c, n };
+    });
+  add(
+    form,
+    "small",
+    "Use Classes in Notebook for additional classes. Set multiclass HP, slots, choices and training manually. Existing gear and spells are preserved.",
+  );
   action(form, "Cancel", () => d.close());
   add(form, "button", p ? "Save changes" : "Create character").className =
     "accent";
   form.onsubmit = (e) => {
     e.preventDefault();
+    if (
+      secondary.value &&
+      (secondary.value === fields.class.value ||
+        parts.some((c) => c.entry.source === secondary.value))
+    ) {
+      secondary.setCustomValidity(
+        "Choose another class or edit its existing level.",
+      );
+      secondary.reportValidity();
+      secondary.oninput = () => secondary.setCustomValidity("");
+      return;
+    }
     const page =
       p ??
       w.create(
@@ -453,23 +515,48 @@ export async function builder(w: Workspace, show: (p: Page) => void, p?: Page) {
     const data = readSheet(w, page);
     data.title = fields.Name.value.trim() || page.title;
     for (const [k, f] of Object.entries(fields))
-      if (k !== "Name")
+      if (k !== "Name" && !roles.includes(k) && k !== "level")
         data.properties[key(k)] =
           f.type === "number" ? Number(f.value) : f.value;
     if (!p) {
       const hit = rows.find(
-        (r) => r.kind === "class" && r.name === fields.class.value,
+        (r) => r.kind === "class" && prefix + r.id === fields.class.value,
       )!;
       const die = Number(String(hit.fields.hitDie).slice(1)),
         con = modifier(Number(fields.con.value));
       data.properties[key("max")] = data.properties[key("hp")] =
         Math.max(1, die + con) +
         (Number(fields.level.value) - 1) * Math.max(1, die / 2 + 1 + con);
-      data.properties[key("saves")] = startingSaves[fields.class.value] ?? "";
-      data.properties[key("speed")] = fields.race.value === "Goliath" ? 35 : 30;
-      data.properties[key("ac")] = 10 + modifier(Number(fields.dex.value));
+      data.properties[key("saves")] = startingSaves[hit.name] ?? "";
+      data.properties[key("speed")] =
+        rows.find((r) => prefix + r.id === fields.race.value)?.name ===
+        "Goliath"
+          ? 35
+          : 30;
     }
     writeSheet(w, page, data);
+    const db = page.database!;
+    for (const kind of roles) {
+      const old = current(kind)?.entry;
+      const source = fields[kind].value;
+      const e = old ?? (source ? link(db, source) : undefined);
+      if (e && source) e.source = source;
+      if (e && kind === "class")
+        e.values["local.level"] = Number(fields.level.value);
+    }
+    if (secondary.value)
+      link(db, secondary.value, {
+        "local.level": Number(secondaryLevel.value),
+      });
+    for (const { c, n } of more)
+      c.entry.values["local.level"] = Number(n.value);
+    for (const select of additions)
+      for (const o of select.selectedOptions)
+        link(
+          db,
+          o.value,
+          select === additions[1] ? { "local.prepared": true } : {},
+        );
     w.commit(page);
     d.close();
     show(page);

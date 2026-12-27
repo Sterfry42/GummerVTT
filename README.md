@@ -2,7 +2,7 @@
 
 Gummer is a campaign notebook and virtual tabletop for tabletop roleplaying games. Write down a rumor between sessions, link it to the place it came from, and keep it beside the map when the party starts asking questions.
 
-See [Gummer design tenets](TENETS.md) for how pages, databases, packages and tokens work together across Notebook and Tabletop.
+See [Design](DESIGN.md) for how pages, databases, packages and tokens work together across Notebook and Tabletop.
 
 ## Everything begins with a page
 
@@ -15,6 +15,16 @@ A campaign, scene, location, character, item or spell shares a foundation with a
 ## Make the game your own
 
 Choose packages in campaign settings. Standard supplies notebook tools and basic sheets. Tabletop adds boards. The optional 5e Revised library supplies rules and reusable content. Browse an entry as a reference or choose **Customize in campaign** to edit an independent copy. Gummer aims to support different systems through packages. You can already make page types in the workspace. Adding executable rules requires development work.
+
+## Collections and characters
+
+In Notebook, type `/database` and choose **Database**. Use **New** to create a page or **Link** to search campaign pages and libraries. A link follows the original. **Independent copy** creates a campaign page you can change separately.
+
+Choose **Add column → New local property** for something specific to a single entry, like a merchant’s price or a party member’s role. Choose **Page property** for a shared fact. Use **Settings** to filter or hide columns. The row menu **⋯** duplicates or removes an entry while keeping its source. Use `/link` to embed another view.
+
+With 5e Revised enabled, run **Build 5e character** in the command palette. Alternatively, create a **5e · Player Character** page and link classes, equipment, spells and features in **All components**. Set levels in **Classes**, check **Equipped** in **Inventory** and check **Prepared** in **Spellbook**. The **Database** tab opens the full collection. Click AC or Level above the document to inspect the calculation.
+
+Open the character sheet from Notebook or a linked token. Use **Advance** to change selections, **Skills** for training, **Gear** for equipment and **Spells** for slots. Use **Actions** for rolls and targeting. Clear the State table’s AC cell to use automatic armor and Dexterity. A filled AC cell sets the base before a shield. The Level cell is a fallback when no class resolves.
 
 ## Getting started
 
@@ -73,7 +83,7 @@ Hosted games use SQLite and an asset directory. Back up the entire server data d
 
 ## Current limits
 
-Offline play has no multiplayer access controls. Notecards reference pages, sections and library definitions. Check an individual creature token for encounter health. The 5e tools support single-class advancement and selected actions. Check resources, saves, critical hits and situational effects at the table. A raw recovery JSON download has no in-app importer.
+Offline play has no multiplayer access controls. Notecards reference pages, sections and library definitions. Check an individual creature token for encounter health. The 5e tools total individual class levels. Set multiclass HP, choices and spell slots manually. Check resources, saves, critical hits and situational effects at the table. A raw recovery JSON download has no in-app importer.
 
 ## Project guide and credits
 

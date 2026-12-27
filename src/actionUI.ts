@@ -475,8 +475,9 @@ function picker(
   target?: Token,
   filter = "",
   group = "",
+  entryId?: string,
 ) {
-  const all = discover(c);
+  const all = discover(c).filter((a) => !entryId || a.entryId === entryId);
   if (!all.length) {
     notify("No actions available for this character.");
     return;
@@ -617,14 +618,22 @@ export function hasActions(w: Workspace, p: Page, t?: Token) {
   const c = context(w, p, t);
   return !!c && discover(c).length > 0;
 }
-export function sheetActions(w: Workspace, p: Page, t?: Token, filter = "") {
+export function sheetActions(
+  w: Workspace,
+  p: Page,
+  t?: Token,
+  filter = "",
+  entryId?: string,
+) {
   const c = context(w, p, t);
   if (!c) return;
-  const exact = filter
-    ? discover(c).filter((a) => a.name === filter || a.source === filter)
-    : [];
+  const exact = entryId
+    ? discover(c).filter((a) => a.entryId === entryId)
+    : filter
+      ? discover(c).filter((a) => a.name === filter || a.source === filter)
+      : [];
   if (exact.length === 1 && !exact[0].unavailable) start(w, c, exact[0]);
-  else picker(w, c, undefined, filter);
+  else picker(w, c, undefined, entryId ? "" : filter, "", entryId);
 }
 export function installActions(w: Workspace, scene: Scene) {
   scenes.set(w, scene);

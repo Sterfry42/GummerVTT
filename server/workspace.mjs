@@ -1,3 +1,4 @@
+import { validateDatabase } from "./membership.mjs";
 import { parseBoard } from "../src/model.ts";
 import { personalType, isType } from "../src/packages/policy.ts";
 import { access, check, ownsPC, hasSecret, restoreSecrets } from "./world.mjs";
@@ -71,10 +72,13 @@ export function patch(w, u, m) {
         typeof page.properties === "object" &&
         !Array.isArray(page.properties),
     );
+    if (page.typeId === "five.pc" && !old)
+      check(page.database, "Missing character components");
     if (page.database || page.typeId === "core.database") {
       const db = page.database;
       check(
-        page.typeId === "core.database" &&
+        (page.typeId === "core.database" ||
+          (page.typeId === "five.pc" && db?.explicitOnly === true)) &&
           Array.isArray(db?.members) &&
           db.members.every(id) &&
           Array.isArray(db.views) &&
@@ -96,6 +100,38 @@ export function patch(w, u, m) {
     if (!gm) {
       check(!hasSecret(doc));
       delete copy.boardOnly;
+      delete copy.properties["five.migrationBackup"];
+      if (old?.properties?.["five.migrationBackup"])
+        copy.properties["five.migrationBackup"] =
+          old.properties["five.migrationBackup"];
+      if (old?.database?.entries) {
+        for (const e of copy.database?.entries ?? []) {
+          const previous = old.database.entries.find((x) => x.id === e.id);
+          if (
+            previous &&
+            e.source === "restricted:" + e.id &&
+            (!rights.has(previous.source) ||
+              rights.get(previous.source) === "none")
+          )
+            Object.assign(e, structuredClone(previous));
+          else if (previous)
+            for (const f of old.database.localFields ?? []) {
+              if (
+                f.kind !== "relation" ||
+                !Array.isArray(previous.values[f.id]) ||
+                !copy.database.localFields?.some((x) => x.id === f.id)
+              )
+                continue;
+              const hidden = previous.values[f.id].filter(
+                (id) => !rights.has(id) || rights.get(id) === "none",
+              );
+              if (hidden.length)
+                e.values[f.id] = [
+                  ...new Set([...(e.values[f.id] ?? []), ...hidden]),
+                ];
+            }
+        }
+      }
       if (!old) {
         check(
           !copy.boardId &&
@@ -162,6 +198,21 @@ export function patch(w, u, m) {
     }
     data.versionCounter = (base ?? 0) + 1;
     boards.set(key, data);
+  }
+  for (const key of touched) {
+    const p = pages.get(key);
+    if (!p) continue;
+    const old = w.pages.find((x) => x.id === key);
+    if (old?.typeId === "five.pc" && old.database) check(p.database);
+    validateDatabase(
+      p,
+      old,
+      (id) =>
+        pages.has(id) &&
+        (gm || ["view", "control", "edit", "owner"].includes(rights.get(id))),
+      gm || rights.get(key) === "owner",
+      w.disabled ?? [],
+    );
   }
   const referenced = new Set();
   for (const p of pages.values()) {

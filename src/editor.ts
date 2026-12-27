@@ -506,11 +506,12 @@ export function editDocument(
       chain()
         .insertContent(block("databaseView", "", { objectId: p.id, viewId }))
         .run();
-    add("▦", "Inventory database", () =>
-      chain()
-        .insertContent(block("inventory", "", { rows: [] }))
-        .run(),
-    );
+    if (!page.database?.explicitOnly)
+      add("▦", "Inventory database", () =>
+        chain()
+          .insertContent(block("inventory", "", { rows: [] }))
+          .run(),
+      );
     if (ws.referee || ws.personalParent(page.id))
       add("▦", "Database", () => {
         const db = ws.create("core.database", "New database", page.id);

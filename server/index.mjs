@@ -1,3 +1,4 @@
+import { migrateWorld } from "./world.mjs";
 import { isType } from "../src/packages/policy.ts";
 import { patch } from "./workspace.mjs";
 import Fastify from "fastify";
@@ -39,8 +40,10 @@ export async function server({
     if (!rooms.has(id))
       rooms.set(id, {
         clients: new Map(),
-        w: JSON.parse(
-          db.prepare("SELECT body FROM worlds WHERE id=?").get(id).body,
+        w: migrateWorld(
+          JSON.parse(
+            db.prepare("SELECT body FROM worlds WHERE id=?").get(id).body,
+          ),
         ),
       });
     return rooms.get(id);

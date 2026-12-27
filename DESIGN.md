@@ -20,6 +20,20 @@ Use this journey as a design goal. A shopkeeper starts as a paragraph in session
 
 Combine small concepts with predictable behavior. A collection of spells, a shop inventory and a character’s pack can all use references and views. Quantity belongs to a particular holding. A new feature should earn a new object model by showing where the existing concepts fail.
 
+## Put each fact in one place
+
+Ask what should change together and what should vary independently. Give every relationship a clear owner. A second copy of the same shield can be in a different pack. Two views of one pack should agree about its contents.
+
+| Ask | Store it in | Example |
+| --- | --- | --- |
+| Does it describe the object wherever it appears? | Page content or properties | A shield's armor bonus |
+| Does it describe this object's place in a collection? | A local column on the database entry | McGummer has the shield equipped |
+| Does it describe a single placement? | Token or instance state | This goblin's position and wounds |
+| Can it be calculated from other facts? | A derived value with traceable inputs | McGummer's current armor class |
+| Is it just how someone wants to see the data? | View settings | Show equipped items first |
+
+A type gives a page meaning. A template helps someone begin. A sheet presents a page, a view presents a collection, and a token has a place on the board. Someone should be able to change the presentation without disturbing the things it represents.
+
 ## Complexity reveals itself in context
 
 Start with the task, the user’s role, the workspace, the selection, the current actor and any active event. Right-clicking a target should offer relevant actions while keeping the acting character clear. Put less frequent commands in a predictable menu and make them searchable.

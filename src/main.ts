@@ -40,7 +40,8 @@ import "./finish.css";
 import "./shell.css";
 import { landing, appearance, chooseTheme } from "./home";
 import { mountCards } from "./notecardUI";
-import { words } from "./sections";
+import { words, readSheet } from "./sections";
+import { entry } from "./library";
 
 import { companion } from "./companion";
 import { diceTray } from "./tray";
@@ -1374,6 +1375,36 @@ function render() {
     tags.className = "pageTags";
     refreshTags = () => {
       tags.replaceChildren();
+      if (p.database && kind.composition && ws.enabled(kind.packageId ?? "")) {
+        const stats = kind.composition.calculations(readSheet(ws, p));
+        for (const [name, stat] of Object.entries(stats ?? {})) {
+          if (!["AC", "Level", "Proficiency", "Known weight"].includes(name))
+            continue;
+          const detail = document.createElement("details"),
+            summary = document.createElement("summary");
+          summary.textContent = name + " " + stat.value;
+          detail.append(summary);
+          for (const c of stat.contributions) {
+            const line = document.createElement("div");
+            const source = ws.pages.get(c.source ?? ""),
+              ref = entry(ws, c.source ?? "");
+            const label = c.label + " " + c.value;
+            if (source || ref) {
+              const b = document.createElement("button");
+              b.textContent = label;
+              b.onclick = () => (source ? follow(source) : openReference(ref!));
+              line.append(b);
+            } else line.textContent = label;
+            detail.append(line);
+          }
+          for (const warning of stat.warnings ?? []) {
+            const line = document.createElement("p");
+            line.textContent = warning;
+            detail.append(line);
+          }
+          tags.append(detail);
+        }
+      }
       for (const f of ws.schema.fields)
         if (
           ["tags", "select"].includes(f.kind) &&
@@ -1417,8 +1448,10 @@ function render() {
       open(q, "board"),
     );
     window.addEventListener("property-update", refreshTags);
+    if (kind.composition) window.addEventListener("art-change", refreshTags);
     dispose = () => {
       window.removeEventListener("property-update", refreshTags);
+      window.removeEventListener("art-change", refreshTags);
       closeEditor();
     };
   } catch (e) {

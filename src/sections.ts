@@ -220,6 +220,13 @@ export function seedDocument(
 // Transient adapter for the sheet renderer and for new independent encounters.
 // Mechanical fields are never persisted on the source page.
 export function readSheet(w: Workspace, p: Page): Page {
+  const data = readBase(w, p);
+  const type = definition(p);
+  if (p.database?.explicitOnly && w.enabled?.(type.packageId ?? "") !== false)
+    type.composition?.project(w, data);
+  return data;
+}
+export function readBase(w: Workspace, p: Page): Page {
   const spec = definition(p).sheet;
   if (!spec?.document) return p;
   const doc = w.docs.get(p.id)!;
@@ -247,7 +254,7 @@ export function readSheet(w: Workspace, p: Page): Page {
         : raw;
   }
   const rows: Entry[] | undefined = inventory(doc)?.attrs?.rows;
-  if (rows) {
+  if (rows && !p.database?.explicitOnly) {
     data.properties[inv] = rows.map((r) => r.id);
     data.properties[equipped] = rows.filter((r) => r.equipped).map((r) => r.id);
     data.quantities[inv] = Object.fromEntries(
@@ -261,9 +268,17 @@ export function writeSheet(w: Workspace, p: Page, data: Page) {
   if (!spec?.document) return;
   const doc = w.docs.get(p.id)!,
     before = readSheet(w, p);
+  const derived = definition(p).composition?.calculations(data);
+
   p.title = data.title;
   for (const f of spec.fields) {
-    if (data.properties[f.id] === before.properties[f.id]) continue;
+    if (
+      data.properties[f.id] === before.properties[f.id] ||
+      (derived &&
+        derived[definition(p).composition!.derived[f.id]]?.value ===
+          data.properties[f.id])
+    )
+      continue;
     const node = f.section
       ? cell(doc, f.section, f.name)
       : f.id === "standard.description"
@@ -274,7 +289,7 @@ export function writeSheet(w: Workspace, p: Page, data: Page) {
     if (node) setText(node, data.properties[f.id]);
   }
   const db = inventory(doc);
-  if (db) db.attrs!.rows = rowsOf(data);
+  if (db && !p.database?.explicitOnly) db.attrs!.rows = rowsOf(data);
 }
 
 // Saving a new type is the explicit moment when visible table labels become

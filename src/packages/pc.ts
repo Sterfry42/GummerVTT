@@ -1,4 +1,4 @@
-import { key, modifier, proficiency } from "./revised.ts";
+import { key, modifier, proficiency } from "./fiveMath.ts";
 import type { Page } from "./registry.ts";
 
 export const skills: Record<string, string[]> = {

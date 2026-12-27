@@ -40,6 +40,7 @@ export type PlayAction = {
   description?: string;
   detail?: string;
   source?: string;
+  entryId?: string;
   target: "self" | "single" | "multiple" | "area" | "optional";
   radius?: number;
   range?: number;

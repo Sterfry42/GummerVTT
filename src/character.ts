@@ -1,3 +1,14 @@
+import { composition, prefix, roles } from "./packages/components";
+import { entry } from "./library";
+import {
+  editLocal,
+  pickEntry,
+  rowMenu,
+  allowDrop,
+  saveEntries,
+} from "./entryUI";
+import { readBase } from "./sections";
+import { link } from "./membership";
 import { requestCard } from "./references";
 import { beginPlacement, placeable } from "./placement";
 import { canAct, hasActions, sheetActions } from "./actionUI";
@@ -7,8 +18,8 @@ import type { Workspace } from "./storage";
 import type { Page } from "./packages/registry";
 import { abilities, key, features, proficiency } from "./packages/revised";
 import { bonus, healthChange, skills, slots, trained } from "./packages/pc";
-import { readSheet, writeSheet, rowsOf, section, words } from "./sections";
-import { adjustItem } from "./entities";
+import { readSheet, writeSheet, section, words } from "./sections";
+
 import { face } from "./identity";
 import { diceTray } from "./tray";
 import { browse, builder, library } from "./fiveUI";
@@ -35,14 +46,19 @@ function btn(host: HTMLElement, text: string, click: () => void, title = text) {
   return b;
 }
 const signed = (n: number) => (n >= 0 ? "+" + n : String(n));
-const inv = "standard.inventory";
+
 // Keep executable presentation hooks outside serializable campaign templates.
 types.get("five.pc")!.sheet!.open = characterSheet;
 types.get("five.pc")!.sheet!.adjustHealth = healthChange;
 export function characterSheet(w: Workspace, p: Page, refresh: () => void) {
   const d = node(document.body, "dialog", "", "folio");
   d.dataset.page = p.id;
+  const refreshLinked = () => {
+    if (d.open && w.pages.has(p.id)) draw();
+  };
+  window.addEventListener("property-update", refreshLinked);
   d.onclose = () => {
+    window.removeEventListener("property-update", refreshLinked);
     d.remove();
     refresh();
   };
@@ -144,6 +160,7 @@ export function characterSheet(w: Workspace, p: Page, refresh: () => void) {
           ["conditions", "temp"].includes(k) ? "standard." + k : key(k)
         ] = number ? Number(input.value) : input.value;
         save(pc);
+        if (abilities.includes(k)) draw();
         if (number) {
           const meter = body.querySelector("progress");
           if (meter) {
@@ -172,10 +189,11 @@ export function characterSheet(w: Workspace, p: Page, refresh: () => void) {
       title: string,
       text: string,
       damage = "",
+      actionable = true,
     ) {
       const entry = node(host, "details");
       node(entry, "summary", title);
-      if (canAct(w, p) && title !== damage)
+      if (actionable && canAct(w, p) && title !== damage)
         btn(entry, "Use " + title, () => sheetActions(w, p, undefined, title));
       if (editable)
         for (const dice of damage.match(/\d+d\d+(?: *[+-] *\d+)?/g) ?? [])
@@ -183,6 +201,84 @@ export function characterSheet(w: Workspace, p: Page, refresh: () => void) {
             diceTray(dice, p, 0, title);
           });
       node(entry, "p", text);
+    }
+    const model = composition(pc);
+    function source(host: HTMLElement, id: string, title: string) {
+      const ref = entry(w, id),
+        page = w.pages.get(id);
+      if (ref) btn(host, title, () => ref.open(w, draw));
+      else if (page && !page.boardOnly)
+        btn(host, title, () => {
+          const box = node(d, "dialog", "", "entryPicker");
+          node(box, "h3", page.title);
+          for (const block of w.docs.get(id)?.content ?? [])
+            if (words(block)) node(box, "p", words(block));
+          btn(box, "Close", () => box.close());
+          box.onclose = () => box.remove();
+          box.showModal();
+        });
+      else node(host, "span", "Unavailable");
+    }
+    function entries(host: HTMLElement, base: string, columns: string[]) {
+      if (!model) return;
+      if (editable)
+        btn(host, "Link or copy", () => pickEntry(w, p, draw, undefined, base));
+      for (const c of model.parts.filter((c) => isType(c.type, base))) {
+        const row = node(host, "div", "", "f-line");
+        source(row, c.entry.source, c.title);
+        for (const k of columns) {
+          const f = p.database!.localFields!.find((f) => f.id === "local." + k);
+          if (f)
+            editLocal(
+              node(row, "label", f.name),
+              w,
+              p,
+              c.entry,
+              f,
+              c.title,
+              draw,
+            );
+        }
+        if (c.type === "five.spell")
+          node(
+            row,
+            "small",
+            [
+              c.properties["five.level"] === 0
+                ? "Cantrip"
+                : "Level " + c.properties["five.level"],
+              c.properties["five.school"],
+              c.properties["five.casting"],
+              c.properties["five.range"],
+            ]
+              .filter(Boolean)
+              .join(" · "),
+          );
+        const weapon =
+          c.record?.kind === "weapon" ||
+          c.properties["five.category"] === "Weapon";
+        const available = weapon
+          ? c.entry.values["local.equipped"]
+          : c.type !== "five.spell" ||
+            c.properties["five.level"] === 0 ||
+            c.entry.values["local.prepared"];
+        if (available && canAct(w, p))
+          btn(row, "Use", () =>
+            sheetActions(w, p, undefined, c.title, c.entry.id),
+          );
+        rowMenu(row, w, p, c.entry, draw);
+        const text = String(
+          c.properties["standard.description"] ?? c.record?.text ?? "",
+        );
+        if (text)
+          reference(
+            host,
+            c.title + " details",
+            text,
+            String(c.properties["five.damage"] ?? ""),
+            false,
+          );
+      }
     }
     if (tab === "Overview") {
       const panel = node(body, "div", "", "f-overview");
@@ -196,7 +292,50 @@ export function characterSheet(w: Workspace, p: Page, refresh: () => void) {
         ["ac", "AC"],
         ["speed", "Speed"],
       ])
-        field(row, k, label);
+        if (k === "ac" && model) {
+          const box = node(row, "details");
+          node(box, "summary", "AC " + v("ac"));
+          const input = node(
+            node(box, "label", "Base AC · blank for auto"),
+            "input",
+          );
+          input.type = "number";
+          input.value = String(readBase(w, p).properties[key("ac")] ?? "");
+          input.onchange = () => {
+            const base = readBase(w, p);
+            base.properties[key("ac")] = input.value
+              ? Number(input.value)
+              : null;
+            rerender(base);
+          };
+        } else field(row, k, label);
+      if (model) {
+        const details = node(right, "details");
+        node(details, "summary", "Calculation details");
+        for (const [id, stat] of Object.entries(model.stats)) {
+          node(details, "strong", id + " " + stat.value);
+          for (const c of stat.contributions) {
+            const line = node(details, "div", "", "f-line");
+            if (c.source) source(line, c.source, c.label);
+            else node(line, "span", c.label);
+            node(line, "span", String(c.value));
+          }
+          for (const warning of stat.warnings ?? [])
+            node(details, "p", warning);
+        }
+        const identity = node(right, "div", "", "f-line");
+        for (const c of model.parts.filter((c) =>
+          roles.includes(c.type.slice(5)),
+        ))
+          source(
+            identity,
+            c.entry.source,
+            c.title +
+              (c.type === "five.class"
+                ? " " + (c.entry.values["local.level"] ?? 1)
+                : ""),
+          );
+      }
       const meter = node(right, "progress");
       meter.max = Math.max(1, num("max"));
       meter.value = num("hp");
@@ -348,27 +487,7 @@ export function characterSheet(w: Workspace, p: Page, refresh: () => void) {
           "Find a spell",
           () => void browse(w, draw, { base: "five.spell", character: p }),
         );
-      void library().then((rows) => {
-        for (const spell of String(v("spells") ?? "")
-          .split(/,\s*/)
-          .filter(Boolean)) {
-          const r = rows.find((r) => r.kind === "spell" && r.name === spell);
-          reference(
-            list,
-            spell,
-            r
-              ? [r.fields.casting, r.fields.range, r.fields.duration].join(
-                  " · ",
-                ) +
-                  "\n" +
-                  r.text
-              : "Custom spell",
-            String(r?.fields.damage ?? ""),
-          );
-        }
-        if (!list.querySelector("details"))
-          node(list, "p", "Learn spells from the 5e compendium.");
-      });
+      entries(list, "five.spell", ["prepared"]);
     }
     if (tab === "Gear") {
       const gear = group("Inventory · tick to equip");
@@ -378,64 +497,28 @@ export function characterSheet(w: Workspace, p: Page, refresh: () => void) {
           "Browse equipment",
           () => void browse(w, draw, { base: "core.item", character: p }),
         );
-      const choose = node(gear, "select");
-      choose.ariaLabel = "Add campaign item";
-      choose.add(new Option("Add campaign item…", ""));
-      for (const q of w.list)
-        if (isType(q.typeId, "core.item"))
-          choose.add(new Option(q.title, q.id));
-      choose.onchange = () => {
-        if (choose.value) {
-          adjustItem(pc, inv, choose.value, 1);
-          rerender(pc);
-        }
-      };
-      for (const item of rowsOf(pc)) {
-        const q = w.pages.get(item.id),
-          row = node(gear, "div", "", "f-line");
-        const box = node(row, "input");
-        box.type = "checkbox";
-        box.checked = item.equipped;
-        box.ariaLabel = "Equip " + q?.title;
-        box.onchange = () => {
-          const worn = new Set(pc.properties["standard.equipped"] as string[]);
-          if (box.checked) worn.add(item.id);
-          else worn.delete(item.id);
-          pc.properties["standard.equipped"] = [...worn];
-          save(pc);
-        };
-        if (q && canAct(w, p))
-          btn(row, q.title, () => sheetActions(w, p, undefined, q.title));
-        else node(row, "span", q?.title ?? "Missing item");
-        const damage = q
-          ? String(readSheet(w, q).properties[key("damage")] ?? "")
-          : "";
-        if (damage) reference(gear, damage, "Base dice only", damage);
-        btn(
-          row,
-          "−",
-          () => {
-            adjustItem(pc, inv, item.id, -1);
-            rerender(pc);
-          },
-          "Remove one " + q?.title,
-        );
-        node(row, "strong", String(item.quantity));
-        btn(
-          row,
-          "+",
-          () => {
-            adjustItem(pc, inv, item.id, 1);
-            rerender(pc);
-          },
-          "Add one " + q?.title,
-        );
-      }
+      if (editable && (w.referee || w.personalParent(p.id)))
+        btn(gear, "Custom item", () => {
+          const title = prompt("Item name")?.trim();
+          if (!title) return;
+          const item = w.create("five.item", title, p.id);
+          link(p.database!, item.id);
+          saveEntries(w, p);
+          draw();
+        });
+      entries(gear, "core.item", ["quantity", "equipped", "attuned"]);
     }
     if (tab === "Features") {
+      entries(group("Feats"), "five.feat", ["notes"]);
       const list = group("Granted features");
       void library().then((rows) => {
-        for (const r of features(rows, pc)) reference(list, r.name, r.text);
+        for (const r of features(rows, pc)) {
+          source(list, prefix + r.id, r.name);
+          for (const part of model?.parts ?? [])
+            if (part.record?.grants.some(([, id]) => id === r.id))
+              node(list, "small", "From " + part.title);
+          reference(list, r.name, r.text);
+        }
         if (!list.querySelector("details"))
           node(list, "p", "Choose a class and level in Advance.");
       });
@@ -459,5 +542,6 @@ export function characterSheet(w: Workspace, p: Page, refresh: () => void) {
     body.scrollTop = old;
   }
   draw();
+  if (editable) allowDrop(d, w, p, draw);
   d.showModal();
 }
