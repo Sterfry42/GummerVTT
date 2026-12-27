@@ -1,4 +1,9 @@
-import { pageSource, pageDrag, parseReference } from "./references";
+import {
+  pageSource,
+  pageDrag,
+  parseReference,
+  referenceDrag,
+} from "./references";
 import { contextMenu, copyText, reference, resolve } from "./commands";
 import { url } from "./view";
 import { campaign } from "./entities";
@@ -411,7 +416,8 @@ export function editDocument(
             ? "↗ " + ref.title
             : "Missing page";
         if (ref) dom.title = ref.group + " · Package reference";
-        if (p) pageSource(dom, ws, p);
+        if (p) pageSource(dom, ws, p, node.attrs.blockId);
+        else if (ref) referenceDrag(dom, ref.id);
         dom.onclick = () => {
           if (p && node.attrs.blockId)
             window.dispatchEvent(

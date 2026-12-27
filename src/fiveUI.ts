@@ -1,3 +1,4 @@
+import { requestCard } from "./references";
 import { localArt, loadLocalArt } from "./localArt";
 import { beginPlacement, placeable } from "./placement";
 import { registerEntries, collections, type Entry } from "./library";
@@ -99,6 +100,14 @@ const source = new Workspace();
 let root: Page;
 const dbs = new Map<string, Page>(),
   pages = new Map<string, Page>();
+function libraryPage(r: Record5) {
+  let p = pages.get(r.id);
+  if (!p) {
+    p = materialize(source, r, dbs.get(r.group)!.id);
+    pages.set(r.id, p);
+  }
+  return p;
+}
 export async function indexLibrary() {
   if (root) return;
   await loadLocalArt();
@@ -119,11 +128,7 @@ export async function indexLibrary() {
         db.database!.views[0].columns = ["type"];
         for (const r of rows)
           if (r.group === db.title) {
-            let page = pages.get(r.id);
-            if (!page) {
-              page = materialize(source, r, db.id);
-              pages.set(r.id, page);
-            }
+            const page = libraryPage(r);
             entries.set(page.id, refs.get(r.id)!);
           }
         return { source, db, entries };
@@ -137,6 +142,25 @@ export async function indexLibrary() {
       r.id,
       {
         source: r.id,
+        preview: () => {
+          const page = libraryPage(r);
+          const actions = r.activities
+            ?.map((a) => a.name)
+            .filter(Boolean)
+            .join(", ");
+          const available = new Set(Object.keys(r.fields).map(key));
+          available.add(key("description"));
+          if (recordType(r) === "five.item" && r.kind !== "item")
+            available.add(key("category"));
+          return {
+            workspace: source,
+            page,
+            available,
+            extra: actions
+              ? [{ id: "five.actions", label: "Actions", value: actions }]
+              : [],
+          };
+        },
         copy: (w) => materialize(w, r),
         give:
           r.kind === "spell" || isType(recordType(r), "core.item")
@@ -206,11 +230,7 @@ export async function browse(
         "aria-current",
         String((b as HTMLElement).dataset.record === r.id),
       );
-    let p = pages.get(r.id);
-    if (!p) {
-      p = materialize(source, r, dbs.get(r.group)!.id);
-      pages.set(r.id, p);
-    }
+    const p = libraryPage(r);
     const data = readSheet(source, p);
     detail.replaceChildren();
     add(detail, "small", types.get(p.typeId)!.label);
@@ -222,6 +242,10 @@ export async function browse(
       img.alt = p.title;
     }
     add(detail, "h2", p.title);
+    action(detail, "Add to Notecards", () => {
+      d.close();
+      requestCard("pkg:" + pkg + ":" + r.id);
+    });
     if (placeable(w, p.typeId))
       action(detail, "Place on Board", () =>
         beginPlacement("pkg:" + pkg + ":" + r.id),

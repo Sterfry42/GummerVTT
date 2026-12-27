@@ -78,6 +78,7 @@ export type Layout = Navigation & {
   disabled?: Record<string, string[]>;
   libraries?: string[];
   panels?: Record<string, import("./panels").Placement>;
+  notecards?: Record<string, import("./notecards.ts").Card[]>;
   pins?: {
     page: string;
     heading?: string;
@@ -124,6 +125,8 @@ export class Workspace {
   }
   events: import("./events.ts").Combat[] = [];
   activePC?: string;
+  referencePages?: Set<string>;
+  refreshCards?: (ids?: Set<string>) => void;
   preview = false;
   personalParent(id?: string | null) {
     if (this.referee) return id;
@@ -711,7 +714,8 @@ export class Workspace {
     return copies.find((c) => c.original === root)!.page;
   }
   remove(page: Page) {
-    for (const p of descendants(this.list, page.id)) {
+    const removed = descendants(this.list, page.id);
+    for (const p of removed) {
       this.pages.delete(p.id);
       this.docs.delete(p.id);
       this.dirty.delete(p.id);
@@ -726,6 +730,7 @@ export class Workspace {
         this.pending.push(["boards", p.boardId]);
       }
     }
+    this.refreshCards?.(new Set(removed.map((p) => p.id)));
   }
   commit(page?: Page) {
     if (page) this.dirty.add(page.id);
@@ -762,6 +767,7 @@ export class Workspace {
         ],
       );
     }
+    if (this.dirty.size) this.refreshCards?.(this.dirty);
     this.dirty.clear();
     if (this.scope !== undefined) {
       const { active, tabs, closed, collapsed, tabletop, other } = this.layout;

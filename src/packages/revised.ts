@@ -1,3 +1,4 @@
+import { bonus, slots } from "./pc.ts";
 import { legacyItems } from "./policy.ts";
 import { register, types, type Page, type PageType } from "./registry.ts";
 import type { Sheet } from "./sheets.ts";
@@ -70,6 +71,50 @@ function extend(kind: string, base: string, columns: string) {
             : "",
     });
   }
+  sheet.notecard = (data) => {
+    const order = [
+      "class",
+      "level",
+      "hp",
+      "max",
+      "ac",
+      "speed",
+      "cr",
+      "creature",
+      "school",
+      "casting",
+      "range",
+      "damage",
+      "duration",
+      "category",
+      "price",
+      "weight",
+      "resources",
+      "slots",
+      "description",
+    ].map(key);
+    const values: Record<string, string> = {};
+    const extra: import("../notecards.ts").Detail[] = [];
+    if (kind === "pc") {
+      if (
+        [data.properties[key("wis")], data.properties[key("level")]].every(
+          Number.isFinite,
+        )
+      )
+        extra.push({
+          id: "five.passive",
+          label: "Passive Perception",
+          value: String(10 + bonus(data, "wis", "Perception")),
+        });
+      if (String(data.properties[key("slots")]).includes("[5e slots] "))
+        values[key("slots")] = slots(data)
+          .counts.flatMap(([n, max]: number[], i: number) =>
+            max ? [i + 1 + " - " + n + "/" + max] : [],
+          )
+          .join(", ");
+    }
+    return { order, values, extra };
+  };
   templates["five." + kind] = {
     ...parent,
     parentTypeId: "core." + base,

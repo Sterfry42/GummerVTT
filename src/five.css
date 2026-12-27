@@ -109,12 +109,6 @@ dialog.creator {
   margin-top: 6px;
   justify-content: center;
 }
-#pins .pinBody {
-  resize: vertical;
-  min-height: 48px;
-  max-height: 40vh;
-  overflow: auto;
-}
 @media (max-width: 600px) {
   dialog.five {
     padding: 8px;

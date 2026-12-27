@@ -117,40 +117,6 @@ body[data-role="player"] .branch button:nth-child(3) {
   color: var(--paper);
   font-weight: 800;
 }
-.pageDock .pinTools {
-  display: flex;
-  align-items: center;
-  gap: 1px;
-}
-.pageDock {
-  overflow: auto;
-  background: var(--side);
-  padding: 8px 12px;
-  flex: none;
-  border: 1px solid var(--line);
-}
-.pageDock button {
-  padding: 4px;
-  min-width: 22px;
-  background: transparent;
-  color: var(--ink);
-}
-.pageDock button:first-child {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-}
-.pageDock button span {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.pageDock .pinBody {
-  resize: vertical;
-  min-height: 56px;
-  max-height: 48vh;
-  overflow: auto;
-}
 body[data-theme] dialog.folio {
   --edge: var(--line);
   --sky: var(--mint);

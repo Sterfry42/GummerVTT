@@ -3,6 +3,11 @@ import type { Page } from "./registry.ts";
 
 export type Sheet = {
   group: string;
+  notecard?: (data: Page) => {
+    order?: string[];
+    values?: Record<string, string>;
+    extra?: import("../notecards.ts").Detail[];
+  };
   document?: boolean;
   fields: (Field & { initial?: unknown; section?: string })[];
   placeable?: boolean;

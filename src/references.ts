@@ -1,8 +1,21 @@
 import { definition, type Page } from "./packages/registry";
 import type { Workspace } from "./storage";
 import { words } from "./sections";
-import {face} from "./identity"
+import { face } from "./identity";
 import { reference } from "./commands";
+import { workspacePanels } from "./panels";
+export function requestCard(page: string, heading?: string, blockId?: string) {
+  workspacePanels
+    ?.content("notecards")
+    ?.dispatchEvent(
+      new CustomEvent("add-notecard", { detail: { page, heading, blockId } }),
+    );
+}
+export const headingDrag = "application/x-gummer-heading";
+export function referenceDrag(el: HTMLElement, id: string) {
+  el.draggable = true;
+  el.ondragstart = (e) => e.dataTransfer?.setData(pageDrag, id);
+}
 export const pageDrag = "application/x-gummer-page";
 export function pageSummary(w: Workspace, p: Page) {
   return (
@@ -21,12 +34,25 @@ export function hidePreview() {
   preview?.remove();
   preview = undefined;
 }
-export function pageSource(el: HTMLElement, w: Workspace, p: Page) {
+export function pageSource(
+  el: HTMLElement,
+  w: Workspace,
+  p: Page,
+  blockId?: string,
+) {
   el.draggable = true;
   el.ondragstart = (e) => {
     hidePreview();
     if (!e.dataTransfer) return;
+    if (w.referencePages && !w.referencePages.has(p.id)) return;
     e.dataTransfer.setData(pageDrag, p.id);
+    if (
+      blockId &&
+      w.docs
+        .get(p.id)
+        ?.content?.some((n) => n.type === "heading" && n.attrs?.id === blockId)
+    )
+      e.dataTransfer.setData(headingDrag, blockId);
     e.dataTransfer.setData("text/plain", reference(p));
     e.dataTransfer.effectAllowed = "copy";
   };
@@ -35,6 +61,7 @@ export function pageSource(el: HTMLElement, w: Workspace, p: Page) {
     timer = window.setTimeout(() => {
       if (
         !el.isConnected ||
+        (w.referencePages && !w.referencePages.has(p.id)) ||
         !w.list.includes(p) ||
         document.querySelector(":popover-open,dialog[open]")
       )
@@ -47,7 +74,7 @@ export function pageSource(el: HTMLElement, w: Workspace, p: Page) {
         title = document.createElement("strong");
       kind.textContent = definition(p).label;
       title.textContent = p.title;
-      card.append(face(w,{page:p}),kind, title, pageSummary(w, p));
+      card.append(face(w, { page: p }), kind, title, pageSummary(w, p));
       document.body.append(card);
       const r = el.getBoundingClientRect();
       card.style.left =

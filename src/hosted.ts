@@ -744,8 +744,10 @@ export function joinHosted(
         closeDialogs();
       }
     let pagesChanged = false;
+    const changedReferences = new Set<string>();
     for (const p of next.pages) {
       const old = previous.get(p.id);
+      if (old?.revision !== p.revision) changedReferences.add(p.id);
       if (old && (old.right !== p.right || old.boardOnly !== p.boardOnly)) {
         full = true;
         closeDialogs();
@@ -798,6 +800,18 @@ export function joinHosted(
     const follow = scene && state?.present !== next.present && me.role !== "gm";
     const changedChoices =
       JSON.stringify(state?.available) !== JSON.stringify(next.available);
+    const allowed = new Set(
+      next.pages.filter((p) => !p.boardOnly).map((p) => p.id),
+    );
+    // Local drafts can outlive a grant while a save is in flight.
+    if (
+      w.referencePages &&
+      [...w.referencePages].some((id) => !allowed.has(id))
+    ) {
+      full = true;
+      closeDialogs();
+    }
+    w.referencePages = allowed;
     state = next;
     syncChat({
       feed: next.feed ?? [],
@@ -815,6 +829,7 @@ export function joinHosted(
     if (next.active && changedPC)
       root.querySelector<HTMLDialogElement>("#choosePC[open]")?.close();
     if (!preview && me.role === "player" && !next.active) {
+      w.refreshCards?.();
       document.getElementById("workspace")!.hidden = true;
       header.hidden = true;
       if (!root.querySelector("#choosePC[open]")) choose();
@@ -830,6 +845,7 @@ export function joinHosted(
       }
     }
     if (!w.pages.size) {
+      w.refreshCards?.();
       document.getElementById("workspace")!.hidden = true;
       header.hidden = false;
       title.textContent = "Waiting for a shared page";
@@ -876,6 +892,7 @@ export function joinHosted(
     document.getElementById("workspace")!.hidden = false;
     if (pagesChanged && w.active.database) full = true;
     if (full || own || pagesChanged) refresh(full);
+    if (!full && changedReferences.size) w.refreshCards?.(changedReferences);
     if (changedPC && !preview && types.get(w.active.typeId)?.sheet?.open)
       document
         .querySelector<HTMLButtonElement>(
@@ -939,6 +956,8 @@ export function joinHosted(
       login.hidden = false;
       header.hidden = false;
       title.textContent = "Disconnected";
+      w.referencePages = new Set();
+      w.refreshCards?.();
       closeDialogs();
       document.getElementById("workspace")!.hidden = true;
       if (e.code === 4003) {

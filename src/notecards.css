@@ -1,0 +1,262 @@
+﻿.notecards {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  scrollbar-width: thin;
+  container-type: inline-size;
+  padding: 3px;
+  overscroll-behavior: contain;
+}
+.cardRow {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+.cardRow > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+.notecards > .cardRow {
+  margin-bottom: 8px;
+}
+.notecards small,
+.cardEmpty,
+.cardPreview b {
+  color: var(--dim);
+  font-weight: 500;
+}
+.cardEmpty {
+  font-size: 13px;
+  line-height: 1.6;
+  padding: 16px 10px;
+  border: 1px dashed var(--line);
+  border-radius: 8px;
+}
+.cardGrid {
+  display: grid;
+  --cols: 1;
+  grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
+  gap: 8px;
+  align-items: start;
+}
+@container (min-width:440px) {
+  .cardGrid {
+    --cols: 2;
+  }
+}
+@container (min-width:660px) {
+  .cardGrid {
+    --cols: 3;
+  }
+}
+@container (min-width:900px) {
+  .cardGrid {
+    --cols: 4;
+  }
+}
+@container (min-width:1140px) {
+  .cardGrid {
+    --cols: 5;
+  }
+}
+.noteCard {
+  grid-column: span min(var(--cols), var(--span));
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  position: relative;
+  padding: 6px;
+  min-width: 0;
+  cursor: grab;
+}
+#desk .notecards button,
+.cardDialog button {
+  font: inherit;
+  color: var(--ink);
+  padding: 4px 6px;
+  border-radius: 5px;
+  height: auto;
+  min-height: 26px;
+  min-width: 24px;
+  background: transparent;
+  border: 0;
+}
+#desk .notecards button:hover,
+.cardDialog button:hover,
+#desk .notecards > .cardRow button {
+  background: var(--tint);
+  color: var(--mint);
+}
+.noteCard:is(:hover, :focus-within) {
+  border-color: var(--mint);
+}
+#desk .notecards button:focus-visible,
+.cardDialog :focus-visible {
+  outline: 2px solid var(--mint);
+  outline-offset: 1px;
+}
+#desk .notecards .cardTitle {
+  display: flex;
+  align-items: center;
+  text-align: left;
+  min-width: 0;
+  gap: 7px;
+}
+.cardTitle span:last-child {
+  min-width: 0;
+}
+.cardTitle strong,
+.cardTitle small {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.cardTitle .identityFace {
+  width: 30px;
+  height: 30px;
+  flex: none;
+}
+.cardPreview {
+  display: flex;
+  align-content: flex-start;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  overflow: auto;
+  height: calc(var(--rows) * 42px);
+  scrollbar-width: thin;
+  margin: 5px 6px;
+  line-height: 1.48;
+  font-size: 12px;
+  cursor: pointer;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.cardPreview span {
+  min-width: 0;
+  max-width: 100%;
+}
+.cardGrip {
+  position: absolute;
+  bottom: 0;
+  right: 0;
+  width: 15px;
+  height: 15px;
+  touch-action: none;
+  cursor: nwse-resize;
+  background: linear-gradient(
+    135deg,
+    transparent 50%,
+    var(--dim) 52%,
+    transparent 60%
+  );
+}
+.shut .cardGrip {
+  display: none;
+}
+.shut .cardPreview {
+  height: 0;
+  margin-block: 0;
+  overflow: hidden;
+}
+.notecards.receiving {
+  outline: 2px dashed var(--mint);
+  outline-offset: -2px;
+  background: var(--tint);
+}
+.noteCard.insertBefore {
+  box-shadow: 0 -3px var(--mint);
+}
+.noteCard.insertAfter {
+  box-shadow: 0 3px var(--mint);
+}
+.noteCard.located {
+  outline: 2px solid var(--mint);
+}
+@keyframes locateCard {
+  from {
+    outline: 2px solid var(--mint);
+    background: var(--tint);
+  }
+  to {
+    outline: 2px solid transparent;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .noteCard:not(:has(.cardGrip:active)) .cardPreview {
+    transition: height 0.14s ease-out;
+  }
+  .noteCard.located {
+    animation:
+      locateCard 900ms ease-out forwards,
+      settleCard 0.15s ease-out;
+  }
+  @keyframes settleCard {
+    from {
+      transform: translateY(-3px);
+    }
+  }
+}
+@container (max-width:185px) {
+  .cardTitle .identityFace {
+    display: none;
+  }
+  .noteCard > .cardRow {
+    flex-wrap: wrap;
+  }
+  .noteCard .cardTitle {
+    flex-basis: 100%;
+  }
+}
+#desk .panel[data-panel="notecards"] .panelHead {
+  flex-wrap: wrap;
+}
+#desk .sheet .cardHandle {
+  cursor: grab;
+  align-self: flex-start;
+  color: var(--mint);
+  font-size: 12px;
+}
+dialog.cardDialog {
+  width: min(440px, 94vw);
+  max-height: 80dvh;
+  overflow: auto;
+  padding: 16px;
+  color: var(--ink);
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  font-size: 13px;
+}
+.cardDialog > .cardRow {
+  margin-bottom: 12px;
+}
+.cardDialog select,
+.cardDialog input[type="search"] {
+  width: 100%;
+  margin-bottom: 8px;
+}
+.cardDialog .cardResults button {
+  display: block;
+  text-align: left;
+  width: 100%;
+  padding: 8px;
+}
+.cardDialog .cardChoices label {
+  overflow-wrap: anywhere;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.cardDialog .cardChoices,
+.cardText,
+.cardResults {
+  max-height: 52dvh;
+  overflow: auto;
+  margin-bottom: 10px;
+}
+.cardText {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+}

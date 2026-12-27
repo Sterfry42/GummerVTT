@@ -78,7 +78,7 @@ export function companion(call: HTMLElement) {
     else {
       const panels = Array.from(
         document.querySelectorAll<HTMLElement>(
-          ".sheet,.entityDrawer:not([hidden]),#sidebar,.pageDock:not([hidden])",
+          ".sheet,.entityDrawer:not([hidden]),#sidebar",
         ),
       ).filter((p) => p.offsetWidth);
       if (panels.length && chance < 0.89)
@@ -254,7 +254,7 @@ export function companion(call: HTMLElement) {
           "Notebook",
           document.querySelector(".collection")
             ? "Search rows to filter this database. Open a title to read its page."
-            : "Type / in an editable paragraph for blocks, or @ to link a page. Use the pin to keep a section beside your scene.",
+            : "Type / in an editable paragraph for blocks, or @ to link a page. Use Add to Notecards to keep a section beside your scene.",
         );
     });
     option("Show me a tip", () =>

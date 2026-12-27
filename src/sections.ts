@@ -310,7 +310,7 @@ export function captureSheet(doc: Doc, base: Sheet, group: string): Sheet {
       });
     }
   }
-  const { render, open, ...serializable } = base;
+  const { render, open, notecard, adjustHealth, ...serializable } = base;
   return { ...serializable, group, fields };
 }
 

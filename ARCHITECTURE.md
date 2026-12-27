@@ -1,0 +1,176 @@
+﻿# Gummer architecture
+
+This document describes the running application. Compatibility notes and longer-term design choices are marked separately. Update this guide alongside meaningful changes to ownership, rendering, package contracts, synchronization or storage.
+
+## Runtime and entry points
+
+```text
+index.html → src/main.ts → Workspace → Notebook editor and database views
+                               │     → Tabletop scene, sheets and combat
+                               │     → shared panels, chat and Notecards
+                               │
+                    local IndexedDB or hosted writer
+                                          ↕ /live
+                             Fastify → campaign projection → SQLite + assets
+```
+
+- The browser loads TypeScript modules through Vite. Package imports register types and actions. `start` in `src/main.ts` routes HTTP visitors without a campaign to the account lobby. A campaign URL starts the hosted client. File URLs and `?offline=1` use the local collection in `src/home.ts`. Campaign startup indexes the bundled library and initializes the shell, chat, actions, shortcuts and preferences.
+- `Workspace` in `src/storage.ts` owns the working page, document and board maps, schema, navigation and pending writes. The hosted adapter in `src/hosted.ts` supplies a writer and applies server snapshots. It can operate with only the visible subset of the tree.
+- `render` in `src/main.ts` tears down the previous panel manager and view, preserves document scroll, then mounts a board, database or editor. `chromeUI` updates navigation and controls without remounting the editor. `follow` opens a document and locates a block by ID. `revealEntity` routes to the active board’s sheet handler when available.
+- `src/editor.ts` converts between stored JSON and Tiptap nodes, registers extensions and mounts block views. Editor updates encode the document and commit its page. Embedded boards use the inline path through `mountBoard`. Dispose editor and embedded views when replacing a pane. Avoid resetting selection on unrelated remote updates.
+- `src/tabletop.ts` manages controls, scoped shortcuts, board synchronization, undo and disposal. `src/view.ts` draws a Phaser scene and keeps camera, gestures, selection and decoded images local. `src/model.ts` validates portable board data and handles positions and movement without a DOM.
+- `server/index.mjs` starts Fastify, serves the production client, handles campaign creation and live rooms, and persists authorized changes even without a GM browser. `server/dev.mjs` starts a backend on an available loopback port and proxies API and WebSocket traffic through Vite.
+
+## Information model
+
+| Concept | Current representation and lifetime |
+| --- | --- |
+| Campaign | A rooted tree headed by a `core.campaign` page. A local workspace can hold multiple roots and ungrouped pages. A hosted world has its own ID, membership, permissions and campaign snapshot. |
+| Page | Stable ID, parent ID, title, type, properties, audit metadata and revision. Optional database, cover, token style, board ID and provenance live on this record. Documents are keyed by page ID. Moving a page changes its parent. Deleting a subtree deletes its contained pages. |
+| Block | A JSON node in a document. Addressable blocks have IDs in attributes. A heading’s range ends at the next heading of equal or higher rank. References can carry both object and block IDs. |
+| Type and template | Registered types identify default views, suggested or expected sections, inheritance and optional sheets. Saved workspace templates capture document structure and field keys. Instantiation assigns fresh block IDs and can reference the same embedded resources. Retyping preserves prose and can seed required sections. |
+| Database | A page with a default creation type, membership settings, explicit page IDs and named saved views. New databases use direct children plus explicit links for the children source. Legacy databases can include nested descendants. Other scopes include all visible workspace pages or descendants of another page. |
+| View | A saved selection of source, layout, columns, rules and sort. Rules are combined. Tables and galleries present the resulting pages. Removing a view or embed leaves sources intact. Selected view is a layout choice. |
+| Entity | A page with a sheet presentation. `sheetFor` in `src/entities.ts` checks registered sheets and falls back to template fields. Entity Browser searches across collections. Change a page’s database membership without changing its identity. |
+| Scene and board | A scene page references a separate board by ID. A board has a background, grid and token list. Board embeds point at this state. Sizes and offsets affect snapping, while token centers stay in world pixels. |
+| Token | A board-owned placement with an ID, location, appearance and optional target reference. A standalone marker can acquire a link. Reusable definitions can produce separate instance IDs, properties and quantities. |
+| Package | A code registration with a stable ID and version, types and optional presentations, actions, commands and dice. Campaign settings record disabled packages. Library entry IDs are separate from campaign page IDs. |
+| Workspace | Local navigation history, tabs, active views, panel placements and card preferences. `enterCampaign` restores navigation for a campaign and `changePerspective` swaps navigation between Notebook and Tabletop. The two modes use the same page and board maps. |
+
+The basic types and tree operations live in `src/packages/registry.ts`. `src/catalog.ts` resolves membership, property display, search, references, backlinks and type choices. `src/collections.ts` mounts editors, filters and saved views. A Standard campaign outline adds Summary and nested Player Characters, Campaign Pages and Sessions databases. An embedded database view can be removed independently of the child page.
+
+## Where information belongs
+
+**Implemented.** A page owns intrinsic facts such as an item’s name and weight. Shared field definitions come from the workspace schema. Rename one and every view using that ID sees the change. Text, numbers, dates, checkboxes, selects, tags and relations can describe pages. A view chooses which columns to show. Relation quantities are keyed by source, relation and target. Membership IDs refer to pages. Backlinks, search hits and visible rows are derived from visible records.
+
+**Character example.** A character page can hold prose, Portrait and Token image blocks, Attributes and State tables, inventory and a Player Notes child database. A PC’s linked placements read health from that same character. A generic wolf placed twice gets separate encounter state through `bind` and `sheetData`. Damage one wolf and the other keeps its health. Promotion writes a named campaign page and relinks the placement. Undoing board placement can leave the new page intact. A definition card never resolves an arbitrary token’s HP.
+
+**Equipment example.** Two characters can link to one rope page. One carries two ropes and the other carries one. The item owns its description and unit weight. Each inventory owns its count and equipped flag. `src/sections.ts` projects inventory rows into relations and quantities for sheets. `adjustItem` updates the holding, and removing the final unit clears its equipped flag. A rename should follow the shared item. A uniquely enchanted rope needs its own identity if its intrinsic rules diverge.
+
+**Design direction.** Distinguish membership facts from properties and view preferences. A shop price for one vendor or a clue’s priority in one investigation belongs to that relationship. A column useful only in one view should remain local to it. The present database model has shared definitions and selected columns, without general per-membership records or arbitrary view-local values. Derive carried weight from unit weight and count when a rule needs it. Avoid a second editable total.
+
+A richer character could compose a class, ancestry, feats, spells and equipment by stable reference, with prepared state on the relationship and current resource usage on the actor. Existing 5e sheets still use text for several of these choices. Preserve provenance when importing and make any later upstream merge explicit. An independent copy must retain campaign edits. There is no general inheritance or synchronization engine for customized copies.
+
+## Documents, references and panels
+
+The document-backed contract is in `src/sections.ts`. `readSheet` reads named sections and rows by trimmed, case-insensitive visible text. A designated table stays canonical. An unbound heading uses its first direct table. Removing a designated table leaves the value missing. For example, `query(doc, "character.attributes.dex", definition(page).sheet)` reads Dexterity. `writeSheet` updates bound values and inventory. Renaming State to Vitals can break a sheet binding even when a stable heading card continues to work. Structural warnings can be dismissed for a page and restored from page settings.
+
+`src/references.ts` provides the page drag format and hover previews. Use `/` for blocks, `/board` for a scene board, `/embed` for a board reference, `/database` for a new collection, `/link` for a saved view and `/table` for plain cells. Mentions, board and database embeds, token targets and relations contribute to backlinks. Copy a reference into Quick Open to navigate or into editable prose to link. A duplicate subtree receives new page identities and remapped internal references.
+
+`src/panels.ts` owns tab grouping, active order, collapse, float geometry, locking and placement. Campaign panels follow the campaign. Context and view panels can keep per-page placements and be pinned across scenes. The scene navigator’s sidebar control is separate. `src/entityUI.ts` maintains sheet windows keyed by instance or page, reuses an existing window and restores eligible sheets. `src/character.ts` supplies the detailed 5e folio. `src/commands.ts` and `src/palette.ts` combine applicable package and workspace actions for menus and keyboard navigation.
+
+### Notecards
+
+- `src/notecards.ts` owns card identity, order, migration, section resolution and preview fields. The array under `layout.notecards` is keyed by user and campaign scope. Hosted layout storage is already isolated by membership. Records contain a card UUID, page or qualified library ID, optional block ID or legacy heading, width and height units, folding and optional ordered field IDs. No resolved title, artwork, health or document is copied into a card.
+- `src/notecardUI.ts` mounts a single campaign panel in either workspace. Its picker uses catalog search and library lookup. Drops reuse the page payload. A separate card drag moves an existing card. The grid in `src/notecards.css` clamps spans to the available column count. Keyboard commands in the overflow menu change the same preferences. Duplicate detection compares sources, while explicit duplication copies presentation settings into a new card.
+- The renderer rechecks the current campaign and authorized page, rejects board-only shells, and obtains library entries through enabled-package lookup. A missing reference remains removable. Document sections use the exact block ID when present. Text-only references resolve the first matching heading. The read-only Tabletop dialog shows section or page text, tables and tasks. Entity cards use the sheet handler and library cards use the package browser.
+- Page commits and deletions notify the mounted collection. Hosted updates use the authorized page set and revision changes or remount the workspace after structural changes. Disposal clears the callback and dialog. Camera movement and selection do not drive card refreshes. Closing the panel preserves the records. The full folio uses an Add command because its modal blocks drops outside it.
+- **Compatibility.** On mount, legacy `layout.pins` migrate in array order. Offline pins belonging to another known root wait for that campaign. Existing folded panel state takes precedence over the pin flag. Resolvable heading names upgrade to IDs. Consumed pins and matching individual placements are removed. Old per-panel geometry has no equivalent in the shared grid. A lost stable ID stays missing even if a heading is reused.
+
+## Packages and rules
+
+The registry rejects duplicate IDs. Standard and Tabletop are registered in `src/packages/registry.ts`. `src/packages/revised.ts` registers 5e Revised and extends core types. Parent relationships and replacement policy affect matching and creation menus. Disabling a package hides its library and creation choices while retaining existing pages. This is compiled registration. Adding a package requires loading trusted code in the appropriate entry points.
+
+For a new presentation, start in `src/packages/sheets.ts`. Keep stable field IDs and specify the group, fields, initial values, optional health pair, placement, inventory and notes behavior. A package can override an existing type through `presentations`. A custom `render(host, page, save)` replaces the body and must call save after edits. `open` can supply a dedicated presentation. A sheet’s optional `notecard(data)` supplies ordered field IDs, formatted values or derived details. Keep executable hooks out of serialized templates. Library entries can provide a read-only preview source and restrict available fields to supplied data.
+
+`src/library.ts` indexes qualified entries. `src/fiveUI.ts` decompresses `src/packages/revised.txt`, registers searchable groups and materializes records on demand in a separate workspace. Campaign customization makes a new page with a source key. Placement in `src/placement.ts` searches for a matching semantic key and type before importing. Adding a library card never calls the campaign copy operation.
+
+Use **Build 5e character** in the command palette to start a 5e page. Browse Libraries as read-only databases in Notebook or searchable lists in Tabletop. Drag a monster onto the board to create a campaign copy. Drop spells and items on the floating 5e player character panel. Choose **Open character sheet** from Notebook or a Tabletop entity window. Advance updates single-class features from Foundry ItemGrant records. Enter final scores, then tick the skills and saves that use proficiency. Configure maximum slots under Spells. Damage uses temporary HP first. Check HP, AC, equipment, resources and spell slots manually. The builder uses the fixed hit-die average for starting levels above one. Subsequent advancement preserves edited HP. Spell learning records names without enforcing class restrictions. Readied attacks, optional feature selection, multiclassing and effect automation are outside this preview.
+
+## Play and automation
+
+`src/actionUI.ts` resolves the actor and action picker. `src/actions.ts` discovers enabled providers, qualifies their local IDs and validates requests. A provider receives an actor, optional token, board, event and page reader. Return targeting, availability and a plan of roll steps and optional resource changes. Both runtimes need the same rules. See `src/standardActions.ts`, `src/packages/fiveActions.ts` and `src/packages/pc.ts` for activities, proficiency, skill bonuses, temporary HP and slot tracking.
+
+Players act as their active character. As GM, select one token or use the current GM combatant. Right-clicking a target keeps your actor. Use **Act as** to start from a different token or select several tokens for group commands. Instances can share a source page while keeping separate HP.
+
+- Right-click a target and choose **Attack**, **Cast spell** or **Use item**. You can also start on the actor, on a sheet or in the command palette. Pick a token on the map or from the target list. For multiple targets, select each and choose **Continue**. For circular areas, choose a center. Escape cancels.
+- Search by name or category. Use arrows and Enter to choose, the star for favorites and the circle for a default melee attack. Recent choices and favorites stay in this browser per player and character. Hold Shift or check **Configure before use** to review modifiers. Select an available spell slot to upcast.
+- In running combat, drag a participant over an opposing participant to preview a melee attack. Release to review before executing. The attacker stays put. Shift-drag forces movement. PCs default to party and creature instances to hostile. The GM can override this with **Set allegiance**.
+- Choose the audience in Chat before acting. The hosted server checks control and visibility, reconstructs the action from enabled packages and rolls the dice. The GM can approve full or half damage or healing once per recipient. Resolve saves and situational effects before applying. **Roll again** is a new action and can spend another slot.
+
+`src/events.ts` models combat participants, initiative, rounds, transitions and reconciliation when tokens disappear. `src/tracker.ts` supplies the controls. Players can roll eligible initiative and end their turn. The GM can set scores and manage participants. Token selection, local targets and the active combatant are distinct. Signed HP input adjusts a value and unsigned input sets it. Movement previews are transient.
+
+`src/dice.ts` parses expressions and resolves rolls. `src/tray.ts` and `src/throw.ts` present them. Hosted rolls use recorded faces. Packages can register numeric dice with `dice: [{ sides: 30, label: "Fate d30", shape: 20 }]`. Enabled packages add tray shortcuts. The existing parser supports 2 through 1000 sides. The optional visual shape uses a d4, d6, d8, d10, d12 or d20 mesh and does not change roll probabilities.
+
+`src/chat.ts` presents messages, references, dice, actions and event history. Both local and hosted feeds retain up to 500 entries. The server filters the feed by audience. Offline chat uses local storage. Chat accepts `/roll` and `/r`. Appearance, sound and roll animations are presentation choices. McGummer’s activity is local and his optional short anvil sound lasts one session.
+
+### Board controls
+
+| Action | Control |
+| --- | --- |
+| Select | Click a token or drag a rectangle from empty space. Shift-click toggles and Shift-drag adds. Click empty space to clear. |
+| Move | Drag a token or a selected group. Escape cancels. All members must be movable. Undo reverses the group move together. |
+| Keyboard selection | Use [ and ] to cycle, Shift with brackets to add, Ctrl+A to select all, Shift+F10 for the menu |
+| Focus | G frames the selection. Shift+G centers at the current zoom. |
+| Pan | Right-drag, middle-drag, Space + left-drag or hand mode |
+| Zoom | Wheel, pinch or +/− |
+| Select, pan, measure | V, H, M |
+| Edit | Double-click a token or click its row |
+| Snap | S toggles, Alt-drag bypasses once |
+| Entity Browser, duplicate, delete | T, Ctrl/Cmd+D, Delete |
+| Undo, redo | Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z |
+| Flip selected token | F |
+| Recenter | Shift+F |
+
+For repeated placement, hold Shift or select Repeat. Escape cancels. Dragging a portrait file onto the board makes a marker. Create or assign a character afterwards. Map uploads support PNG, JPEG and WebP.
+
+## Multiplayer and authority
+
+1. `server/accounts.mjs` manages accounts, cookie sessions, memberships and one-time invites. A server administrator manages accounts and worlds. Campaign roles are GM, player and spectator. Membership IDs carry ownership across account migration. See [HOSTING.md](HOSTING.md) for recovery, proxy and invitation procedures.
+2. The client joins a world over `/live`. `server/world.mjs` resolves inherited grants, explicit denials, ownership, control and board visibility. `project` filters pages, strips GM sections from player documents, limits schema and feed visibility and omits hidden tokens. A presented board can be represented by a board-only scene shell. Scene notes require page access. Preview sessions are read-only.
+3. `server/party.mjs` manages claiming or activating a PC and placing the party when a scene is presented. `server/workspace.mjs` validates batches and revision bases. The host checks permissions on actions, moves and edits. Client UI checks are conveniences. A personal card conveys no authority. Already delivered information cannot be recalled from a recipient.
+4. The hosted writer batches page, board and schema edits, tracks in-flight writes and processes acknowledgments. The server persists accepted state and sends tailored snapshots, asset updates and movement messages. A rejected save can require downloading unsaved work. There is no automatic collaborative text merge. Layout writes stay local. Account profile and dice preferences can follow the account on the same server.
+
+## Persistence and compatibility
+
+- **Offline.** IndexedDB database `gummer` version 2 separates pages, documents, boards, assets, references, relations, settings and definitions. `Workspace.commit` derives references and queues writes. `flush` checks the optimistic revision and commits a transaction. A stale writer stops. Use one editing window. The raw recovery JSON includes local state and has no built-in restore command.
+- **Legacy.** Opening a v1 board store preserves the old `current` record and seeds the new structure. Missing records fail validation. Fresh workspaces receive sample content. Older document-backed sheets without a document version seed sections from previous values. Back up valuable data before changing migrations.
+- **Hosted.** The server keeps worlds and account records in `gummer.sqlite` and uploaded assets under the data directory. Back up the directory with the server stopped, including SQLite sidecars. Run one server per directory. Membership layouts are browser-local under `gummer.layout.` plus membership ID. Preview uses a separate namespace and suppresses saves.
+- **Transfers.** Portable v1 `.gum` JSON contains a board with uploaded images inline and built-in art by key. It omits campaign documents. Board history is bounded to 50 changes in memory. `campaignSnapshot` exports a campaign subtree, documents, boards, schema, package settings and referenced assets for server import. Personal layouts and memberships do not travel with that copy.
+
+## Development and maintenance
+
+Use Node 24 with npm. Install with `npm ci`. Set an initial admin password interactively or via `GUMMER_ADMIN` for unattended first launch. Never put a live data directory inside the static build.
+
+| Command | Purpose |
+| --- | --- |
+| `npm run dev` | Local Vite UI with a proxied Fastify backend |
+| `npm test` | Node test runner with TypeScript stripping, including IndexedDB and live server tests |
+| `npm run build` | Type-check and bundle into dist |
+| `npm start` | Serve the built app and API |
+| `npm run preview` | Preview static Vite output. Use the offline query for local storage |
+| `npm run offline` | Build and inline the client, font and sample art into dist/Gummer.html |
+
+### Local artwork for development
+
+Close Foundry and point the importer at your own installed dnd5e folder containing `system.json`.
+
+```sh
+npm run art:local -- "/path/to/Data/systems/dnd5e"
+npm run dev
+```
+
+The importer reads a temporary copy of installed packs, matches source IDs and falls back to unambiguous names by kind. It reports counts and writes `.local-art/report.json` and a manifest alongside copied art. Portrait and token images fall back to each other. Missing art uses the regular UI defaults. Keep this development server local. The directory is ignored by Git and Docker and the production client skips the manifest. Remove `.local-art` to reset.
+
+### Updating the bundled data
+
+Use Python 3 with PyYAML (LibYAML enabled) and the source archive of [foundryvtt/dnd5e release-6.1.2](https://github.com/foundryvtt/dnd5e/tree/release-6.1.2). From this repository run
+
+```sh
+python scripts/foundry.py /path/to/dnd5e-release-6.1.2/packs/_source
+npm test
+npm run offline
+```
+
+The build-time importer reads unpacked YAML, resolves journal and item references, and emits a compressed JSON snapshot. It cannot open installed LevelDB packs, live worlds, purchased modules or arbitrary systems. Record IDs retain the source pack and ID. Item and actor imports require explicit CC-BY-4.0 metadata. Only the system's public reference journals are used. No art or executable macros are bundled. See THIRD-PARTY.txt for credits.
+
+Descriptions come from source markup with formatting flattened, secrets removed and selected references expanded. Review unresolved references, inline commands and actor actions against the source before play. Structured activities provide weapon, spell and monster rolls. Check proficiency, critical dice, cantrip scaling, saves and special effects at the table. Use manual resolution to post the description without spending a slot. Conversion diagnostics go to `data/foundry-diagnostics.json`. The snapshot contains a converted subset of the system. Regeneration replaces the bundled data only. Customized copies do not receive automatic updates.
+
+## Architectural direction
+
+The following are design goals. Preserve compatibility while working toward them.
+
+- Separate permanent block identity from human-readable sheet labels. Today heading cards can follow a rename while named sheet lookups may become unbound.
+- Keep package-specific calculations and rendering in package contracts. Some standard field keys, 5e UI imports and text-based spell choices still cross those boundaries.
+- Distinguish membership metadata, page fields, local columns and derived values as richer collections become necessary. Prefer references with explicit copy and instance semantics.
+- Keep local presentation preferences separate from shared content as the legacy layout structure evolves. Provide explicit migration paths and tests before changing data ownership.

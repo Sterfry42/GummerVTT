@@ -101,8 +101,7 @@ body.light #help:hover {
 .appearance,
 .campaignRow,
 .themes,
-.sceneLine,
-#pins > div:not(.pinBody) {
+.sceneLine {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -265,14 +264,6 @@ dialog small {
 .sceneList button[aria-current] {
   color: var(--mint);
   background: var(--tint);
-}
-.pinBody {
-  white-space: pre-wrap;
-  font-size: 13px;
-  line-height: 1.65;
-  color: var(--dim);
-  padding: 4px 8px 14px;
-  overflow-wrap: anywhere;
 }
 .playing #bar :is(#prev, #next) {
   display: none;

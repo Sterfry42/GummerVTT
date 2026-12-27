@@ -439,6 +439,7 @@ export function boardPanels(
       run: () => controls.get(def.id)?.(true),
     }));
   function dispose() {
+    api.onDispose?.();
     observer.disconnect();
     shell.removeEventListener("open-panel", open);
     for (const id of entries.keys()) remove(id);
@@ -450,6 +451,7 @@ export function boardPanels(
     workspacePanels = undefined;
   }
   const api = {
+    onDispose:undefined as (()=>void)|undefined,
     first(id: string) {
       const entry = entries.get(id);
       if (!entry) return;

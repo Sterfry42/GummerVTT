@@ -1,7 +1,7 @@
 import { beginPlacement, placeable } from "./placement";
 import { hasActions, sheetActions } from "./actionUI";
 import { face } from "./identity";
-import { pageSource, pageDrag } from "./references";
+import { requestCard, referenceDrag, pageSource, pageDrag } from "./references";
 import {
   contextMenu,
   copyText,
@@ -314,13 +314,12 @@ export function entities(
             contextMenu(e, [
               { label: "Place on Board", run: () => beginPlacement(ref.id) },
             ]);
-        if (placeable || ref.give) {
-          b.draggable = true;
-          b.title = placeable
-            ? "Drag to place a campaign copy"
-            : "Drag onto a compatible character sheet";
-          b.ondragstart = (e) => e.dataTransfer!.setData(entityDrag, ref.id);
-        }
+        referenceDrag(b, ref.id);
+        b.title = placeable
+          ? "Drag to place a campaign copy"
+          : ref.give
+            ? "Drag onto a compatible character sheet or Notecards"
+            : "Drag to Notecards";
       }
       if (found.length) el(records, "small", "Campaign");
     }
@@ -535,6 +534,15 @@ export function entities(
       onClose: () => close(key),
     });
     if (!restoring) reveal(true);
+    if (!p.boardOnly) {
+      const handle = btn(
+        win,
+        t ? "Add definition to Notecards" : "Add to Notecards",
+        () => requestCard(p.id),
+        "cardHandle",
+      );
+      referenceDrag(handle, p.id);
+    }
     const body = el(win, "div", "", "sheetBody");
     function draw() {
       const spec = sheetFor(w, p.typeId)!;

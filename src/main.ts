@@ -1,5 +1,6 @@
 import {
   pageSource,
+  requestCard,
   hidePreview,
   parseReference,
   pageSummary,
@@ -38,7 +39,8 @@ import "./studio.css";
 import "./finish.css";
 import "./shell.css";
 import { landing, appearance, chooseTheme } from "./home";
-import { section, words } from "./sections";
+import { mountCards } from "./notecardUI";
+import { words } from "./sections";
 
 import { companion } from "./companion";
 import { diceTray } from "./tray";
@@ -83,7 +85,7 @@ import { editDocument } from "./editor";
 import { $, click, dialog, input, modal, mountBoard, notify } from "./tabletop";
 const icons = () => {
   for (const root of document.querySelectorAll(
-    "#sidebar,#bar,#sub,.kind,#results,#scenePicker,.pageDock",
+    "#sidebar,#bar,#sub,.kind,#results,#scenePicker",
   ))
     createIcons({
       root,
@@ -225,21 +227,15 @@ function scenePicker() {
   menu.showPopover();
   search.focus();
 }
-function pinPage() {
-  const p = ws.active;
+function chooseCard(p: Page = ws.active) {
   modal(
-    "Pin panel",
-    '<select id="sectionChoice" aria-label="Page or section"></select><button class="accent">Pin</button>',
+    "Add to Notecards",
+    '<select id="sectionChoice" aria-label="Page or section"></select><button class="accent">Add</button>',
     () => {
       const heading = select.value || undefined;
       const blockId = select.selectedOptions[0]?.dataset.block;
-      const pins = (ws.layout.pins ??= []);
-      if (!pins.some((x) => x.page === p.id && x.heading === heading))
-        pins.unshift({ page: p.id, heading, blockId });
-      ws.commit();
       dialog.close();
-      drawPins();
-      workspacePanels?.controls.get(pinId(p.id, heading))?.(true);
+      requestCard(p.id, heading, blockId);
     },
   );
   const select = $("sectionChoice") as HTMLSelectElement;
@@ -250,91 +246,6 @@ function pinPage() {
       if (n.attrs?.id) choice.dataset.block = n.attrs.id;
       select.add(choice);
     }
-}
-const pinId = (page: string, heading?: string) =>
-  "pin:" + JSON.stringify([page, heading]);
-function drawPins() {
-  const panels = workspacePanels;
-  if (!panels) return;
-  const pages = new Set(ws.list.map((p) => p.id));
-  for (const pin of ws.layout.pins ?? []) {
-    if (!pages.has(pin.page)) continue;
-    const id = pinId(pin.page, pin.heading);
-    let host = panels.content(id);
-    if (!host) {
-      host = document.createElement("div");
-      host.className = "pageDock";
-      panels.add({
-        id,
-        title: pin.heading || ws.pages.get(pin.page)!.title,
-        scope: "campaign",
-        content: host,
-        defaults: {
-          dock: pin.dock ?? "left",
-          open: true,
-          collapsed: pin.folded,
-        },
-        onClose: () => {
-          ws.layout.pins = ws.layout.pins!.filter((x) => x !== pin);
-          panels.remove(id);
-          ws.commit();
-        },
-      });
-    }
-    host.replaceChildren();
-    const p = ws.pages.get(pin.page)!;
-    const doc = ws.docs.get(p.id)!;
-    const index = pin.blockId
-      ? (doc.content?.findIndex(
-          (n) => n.type === "heading" && n.attrs?.id === pin.blockId,
-        ) ?? -1)
-      : -1;
-    const heading = index >= 0 ? words(doc.content![index]) : pin.heading;
-    const part = heading
-      ? section(
-          index >= 0 ? { content: doc.content!.slice(index) } : doc,
-          heading,
-        )
-      : undefined;
-    const nodes = pin.heading ? part?.body : doc.content;
-    const row = document.createElement("div");
-    const title = heading || p.title;
-    panels.rename(id, title);
-    button(
-      row,
-      "Open " + title + " in Notebook",
-      "book-open",
-      () => follow(p, part?.heading.attrs?.id),
-      title,
-    );
-    if (ws.layout.tabletop && sheetFor(ws, p.typeId))
-      button(row, "Open sheet", "user", () => revealEntity(p));
-    row.className = "pinTools";
-    button(row, "Move to first tab", "arrow-up", () => {
-      ws.layout.pins = [
-        pin,
-        ...ws.layout.pins!.filter((other) => other !== pin),
-      ];
-      ws.commit();
-      panels.first(id);
-    });
-    host.oncontextmenu = (e) => contextMenu(e, pageActions(p));
-    const body = document.createElement("div");
-    body.className = "pinBody";
-    body.textContent =
-      nodes
-        ?.map((n) =>
-          n.type === "table"
-            ? n.content
-                ?.map((r) => r.content?.map(words).join(" · "))
-                .join("\n")
-            : words(n),
-        )
-        .filter(Boolean)
-        .join("\n") ||
-      (pin.heading && !part ? "Section missing" : "Open in Notebook");
-    host.append(row, body);
-  }
 }
 function home() {
   if (ws.remote) {
@@ -716,8 +627,9 @@ function workspaceCommands() {
     if (ws.layout.tabletop && ws.active.boardId) {
       extra.push({ label: "Switch scene", run: scenePicker });
     }
-    if (!ws.layout.tabletop) extra.push({ label: "Pin panel", run: pinPage });
   }
+  if (!ws.active.boardOnly)
+    extra.push({ label: "Add to Notecards", run: () => chooseCard() });
   extra.push(...(workspacePanels?.commands() ?? []));
 
   return resolve(ws, { kind: "workspace", page: ws.active }, extra);
@@ -1026,16 +938,9 @@ function pageActions(p: Page) {
     },
     { label: "Copy reference", run: () => copyText(reference(p)) },
     {
-      label: "Pin page",
+      label: "Add to Notecards",
       visible: () => !p.boardOnly,
-      run: () => {
-        const pins = (ws.layout.pins ??= []);
-        if (!pins.some((x) => x.page === p.id && !x.heading))
-          pins.unshift({ page: p.id });
-        ws.commit();
-        chromeUI();
-        workspacePanels?.controls.get(pinId(p.id))?.(true);
-      },
+      run: () => chooseCard(p),
     },
     {
       label: "Add inside",
@@ -1075,8 +980,7 @@ function chromeUI() {
   for (const b of $("perspective").querySelectorAll("button"))
     b.setAttribute("aria-pressed", String((b.id === "playMode") === table));
   $("perspective").hidden = !ws.tabletopEnabled;
-  $("pinPage").hidden = !ws.tabletopEnabled;
-  drawPins();
+  $("pinPage").hidden = !!active.boardOnly;
   updateChat();
   $("pageHeading").textContent = active.title + " · " + mode(active);
   $("desk").inert = innerWidth < 760 && !l.collapsed;
@@ -1292,6 +1196,13 @@ function libraryDatabase(
     heading.textContent = p.title;
     detail.append(heading);
     const entry = entries.get(p.id)!;
+    button(
+      detail,
+      "Add to Notecards",
+      "pin",
+      () => requestCard(entry.id),
+      "Add to Notecards",
+    );
     if (placeable(ws, p.typeId))
       button(
         detail,
@@ -1324,7 +1235,15 @@ function libraryDatabase(
     pane.scrollTop = 0;
     icons();
   }
-  const closeDb = collection(host, source, db, readPage);
+  const closeDb = collection(
+    host,
+    source,
+    db,
+    readPage,
+    false,
+    undefined,
+    (p) => entries.get(p.id)?.id,
+  );
   if (initial) {
     const id = [...entries].find(([, entry]) => entry.id === initial.id)?.[0];
     if (id) readPage(source.pages.get(id)!);
@@ -1378,7 +1297,7 @@ function render() {
         content: inspector,
       },
     ]);
-    drawPins();
+    mountCards(ws, follow, revealEntity, openReference);
     icons();
   }
   if (ws.layout.tabletop && !p.boardId) {
@@ -1408,7 +1327,7 @@ function render() {
   }
   if (mode(p) === "board") {
     dispose = mountBoard(pane, ws, p, open, false);
-    drawPins();
+    mountCards(ws, follow, revealEntity, openReference);
     icons();
     return;
   }
@@ -1554,7 +1473,7 @@ async function start() {
     return;
   }
   if (innerWidth < 760) ws.layout.collapsed = true;
-  $("pinPage").title = "Pin page or section";
+  $("pinPage").title = "Add to Notecards";
   const chat = button($("sidebar"), "Chat", "", () => {}, "Chat");
   setupActions(ws);
   window.addEventListener("action-board", () => switchMode(true));
@@ -1622,7 +1541,8 @@ async function start() {
 
   click("theme", () => chooseTheme(ws));
   click("campaigns", home);
-  click("pinPage", pinPage);
+  click("pinPage", () => chooseCard());
+
   window.addEventListener("scene-picker", scenePicker);
   window.addEventListener(
     "keydown",

@@ -286,18 +286,6 @@
   color: var(--mint);
 }
 
-#desk .pageDock {
-  flex: 1;
-  min-height: 0;
-  border: 0;
-  padding: 0;
-}
-#desk .pageDock .pinBody {
-  resize: none;
-  max-height: none;
-  white-space: pre-wrap;
-}
-
 #desk .boardRow .playfield {
   overflow: hidden;
 }

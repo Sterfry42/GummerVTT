@@ -1,3 +1,4 @@
+import { requestCard } from "./references";
 import { beginPlacement, placeable } from "./placement";
 import { canAct, hasActions, sheetActions } from "./actionUI";
 import { types } from "./packages/registry";
@@ -51,6 +52,10 @@ export function characterSheet(w: Workspace, p: Page, refresh: () => void) {
   const name = node(identity, "h2"),
     line = node(identity, "small");
   const editable = w.editable(p);
+  btn(header, "Add to Notecards", () => {
+    d.close();
+    requestCard(p.id);
+  });
   if (placeable(w, p.typeId))
     btn(header, "Place on Board", () => beginPlacement(p.id));
   if (hasActions(w, p)) btn(header, "Actions", () => sheetActions(w, p));

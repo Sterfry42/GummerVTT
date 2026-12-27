@@ -1,3 +1,4 @@
+import { referenceDrag } from "./references";
 import { allowCustomization, captureSheet } from "./sections";
 import {
   defaultType,
@@ -699,7 +700,11 @@ export function collection(
   open: Open,
   inline = false,
   pinned?: string,
+  sourceId: (p: Page) => string | undefined = (p) => p.id,
 ) {
+  function bindRow(link: HTMLElement, p: Page) {
+    if (!p.boardOnly) referenceDrag(link, sourceId(p) ?? p.id);
+  }
   const data = db.database!;
   let current = pinned ?? w.layout.selected?.[db.id],
     query = "";
@@ -926,7 +931,9 @@ export function collection(
             img.src = art;
             img.alt = p.title;
           }
-          btn(card, p.title, () => open(p)).className = "cardName";
+          const link = btn(card, p.title, () => open(p));
+          link.className = "cardName";
+          bindRow(link, p);
           for (const f of fields) propertyCell(w, card, p, f, open, draw);
         }
       } else {
@@ -949,6 +956,7 @@ export function collection(
         for (const p of matches) {
           const tr = el(body, "tr");
           const link = btn(el(tr, "td"), p.title, () => open(p));
+          bindRow(link, p);
           const image = cover(w, p);
           if (image) {
             const img = document.createElement("img");

@@ -13,6 +13,12 @@ export type Entry = {
   group: string;
   typeId: string;
   packageId: string;
+  preview?: () => {
+    workspace: Workspace;
+    page: Page;
+    available?: Set<string>;
+    extra?: import("./notecards.ts").Detail[];
+  };
   give?: (w: Workspace, pc: Page) => boolean;
   copy?: (w: Workspace) => Page;
   open: (workspace: Workspace, show: (page: Page) => void) => void;
