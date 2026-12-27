@@ -2,6 +2,8 @@
 
 Gummer is a campaign notebook and virtual tabletop for tabletop roleplaying games. Write down a rumor between sessions, link it to the place it came from, and keep it beside the map when the party starts asking questions.
 
+See [Gummer design tenets](TENETS.md) for how pages, databases, packages and tokens work together across Notebook and Tabletop.
+
 ## Everything begins with a page
 
 A campaign, scene, location, character, item or spell shares a foundation with an ordinary note. Start with prose. Add a checklist or table, give the page a type, save a useful structure as a template, or gather related pages into a database. A page can appear in several views while keeping one identity.
