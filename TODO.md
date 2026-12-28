@@ -49,6 +49,13 @@ Build a 5e character from a blank page to a playable sheet. Let players browse c
 - [ ] Keep All inventory, Equipped and Armor as tabs over one result set. Let a generic embed display an existing Collection, optionally on a chosen tab. Evaluate replacing the standalone View insertion command with Embed. Keep saved tab settings and avoid needless storage changes.
 - [ ] Compare a second example, party inventory across character inventories. Establish duplicate handling, provenance, permissions, recursion limits, refresh and empty states. A derived row should offer Open source. Hiding it must never delete the original.
 
+### Links, instances and Scene Objects
+
+- [ ] Support Link and Instance in Collections. Show a small distinguishing glyph with an accessible label. Offer Convert to instance, Duplicate and Promote to page where applicable.
+- [ ] Back scene placements with a Scene Objects Collection. Keep the table and canvas in sync. Prefer links for existing PCs and instances for generic creatures. Allow explicit choice.
+- [ ] Playtest two Bandits from one source. Customize one into a captain, copy and paste it, then edit the original definition. Check independent health, equipment and notes, including after reload and hosted play.
+- [ ] Promote a named Bandit without losing board placement or creating a second token. Transfer one of two wands and verify its charges travel with it while Equipped resets.
+
 ### Actions and homebrew
 
 - [ ] Have the 5e package interpret visible tables into Activities for both homebrew and imported content. Changing an imported sword from 1d8 to 2d8 should update the roll. Keep unsupported rules readable and manually resolvable.
@@ -122,6 +129,33 @@ The builder writes the same notes a player could author by hand. Use an ordinary
 
 Give a button a primary action, optional secondary menu and optional arrow. Left-clicking the die rolls. Right-clicking it opens preferences. The arrow and keyboard should reach the same menu. Route each path through shared commands so permissions, costs and recovery agree.
 
+### Two kinds of Page Link
+
+**A Link borrows a page. An Instance carries a copy. A Page has a home of its own.**
+
+| Kind | What opens | What happens when the original changes |
+| --- | --- | --- |
+| ↗ Link | The registered source page | Edits appear everywhere it is linked. |
+| ⓘ Instance | An editable snapshot embedded in this link | Nothing. Existing instances keep their own content. |
+
+An instance can remember its origin for provenance. It remains usable if the original disappears. Copy the owned document, including notes, state, blocks and Collection memberships. Ordinary references inside that copy still point to their shared definitions.
+
+**No links to instances.** An instance has an internal identity for editing, targeting and synchronization. It is findable within its owning Collection, but has no independent page address, explorer entry or global search result. Promote it before referencing it from elsewhere.
+
+#### Scene Objects
+
+| Name | Page type | Position (local) | Health source |
+| --- | --- | --- | --- |
+| ↗ Steven Rabbit | 5e Player Character | 5, 17 | Steven’s page |
+| ⓘ Bandit | 5e Generic Character | 4, 17 | Embedded document, 15 HP |
+| ⓘ Bandit Captain | 5e Generic Character | 8, 12 | Embedded document, 31 HP |
+
+Position and visibility belong to the placement. Give the captain 16 AC and a linked +1 weapon without changing the Bandit definition. Changing the definition later affects future snapshots only.
+
+- **Convert to instance** snapshots the linked page in place and retains local columns.
+- **Copy and paste** preserves the kind. A copied link points to the same page. A copied instance starts with the current customized content and gets independent state and fresh membership identities.
+- **Promote to page** gives the embedded document a registered home and replaces the instance with a live link in the same row. Preserve position, visibility and other local values.
+
 ### Queried Collections
 
 Use the Statistics source picker pattern. Sources determine what can contribute, conditions determine eligibility, and tabs present the results. Filtering a tab must never unequip an item or change a bonus.
@@ -134,7 +168,7 @@ Use an ordinary **Abilities** or **Attacks** table on the source page. Link a Ru
 
 #### Worked example — Steven and the Wand of Wanding
 
-Steven’s Inventory Collection links to the wand and records **2 charges remaining** on that entry. The wand page exposes **Strength +3** through Statistics. Its Abilities table contains this row.
+Steven’s Inventory Collection holds a wand instance with **2 charges remaining** in its own document. Equipped is local to the Inventory entry. The wand page exposes **Strength +3** through Statistics. Its Abilities table contains this row.
 
 | Name | Description | Rule | Range | Amount | Cost |
 |---|---|---|---|---|---|
@@ -145,27 +179,6 @@ Life Steal links to a Rule page explaining the Wisdom save. On failure, the targ
 ## 3. Parked items
 
 Keep unresolved questions and alternatives here until a real workflow gives us a reason to choose.
-
-### Optional instance fields when linking a page (parked)
-
-**Use existing local columns for now.** Revisit this if a mixed inventory becomes awkward to maintain. Keep existing token state independent of this discussion.
-
-Could a page suggest fields that appear only when someone links it? Think of a sparse table where each row can carry its own set of values. The source could suggest field names and initial defaults. Each link would keep its own current values.
-
-| Inventory link | Example values on this entry |
-|---|---|
-| Wand of Wanding | Charges remaining = 2 |
-| Banana | Color = red, Type = seedless |
-
-A second wand might start at three charges. Spending one charge on the first should leave the second untouched. A favorites list might link both items without requesting any of these fields.
-
-Questions to revisit before implementation
-
-- Where should authors declare optional fields — a page property, template, ordinary table or dedicated block? Can the receiving Collection opt in? Would an ordinary table with links need this too?
-- Should adding a link populate defaults immediately or offer them first? Could a row expand to show uncommon fields while users pin frequently used ones as columns?
-- What happens when a source changes defaults or a Collection already has a column with the same name? Preserve existing values, including zero.
-- Give the first wand to Timmy. Should charges travel with it while Equipped resets? How should incompatible destinations, stacks, copying and multiple views behave?
-- Try the same scenarios with local columns alone. What concrete user difficulty would justify a separate instance model?
 
 ### Separate storage for character Collections
 
