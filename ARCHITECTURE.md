@@ -21,6 +21,28 @@ index.html → src/main.ts → Workspace → Notebook editor and database views
 - `src/tabletop.ts` manages controls, scoped shortcuts, board synchronization, undo and disposal. `src/view.ts` draws a Phaser scene and keeps camera, gestures, selection and decoded images local. `src/model.ts` validates portable board data and handles positions and movement without a DOM.
 - `server/index.mjs` starts Fastify, serves the production client, handles campaign creation and live rooms, and persists authorized changes even without a GM browser. `server/dev.mjs` starts a backend on an available loopback port and proxies API and WebSocket traffic through Vite.
 
+## How Gummer objects fit together
+
+The tiers describe dependencies. They help decide where a fact belongs and which code should understand it. A single document can use several tiers. These labels have no effect on serialization.
+
+| Tier | Responsibility | Examples |
+| --- | --- | --- |
+| 0 · Values and content | Record information and give it structure. | Text, numbers, images, headings, paragraphs and ordinary tables. A block can have an address without needing its own page. |
+| 1 · Pages and page links | Give a thing an identity or refer to it. | A page has one structural home and can contain child pages recursively. Links can appear in many places and can point to a particular block. Embedding content leaves its source in place. |
+| 2 · Organization | Group pages or references. | A Database organizes pages through the hierarchy. A Collection groups links. Its entries can carry local values such as quantity or equipped state. A saved view controls how the group appears. |
+| 3 · Derivation | Compute information from source values, relationships and configuration. | Statistics totals, contribution breakdowns, a table of contents and a Subpages list. Preserve the inputs so the results can be rebuilt. |
+| 4 · Interpretation | Give the notes meaning in a game and let people act on them. | Packages interpret document fields and relationships. Sheets present that information, providers discover available actions, and execution can update state or record an outcome. |
+
+**A table describes something. A Database organizes pages. A Collection associates things.** A rule link in an attack table is still a cell in a row describing the attack. Use a Collection when the relationship itself matters, such as a character carrying two copies of the same item.
+
+### Following one change through the tiers
+
+McGummer checks **Equipped** on a shield in Inventory. The checkbox belongs to his Collection entry. The shield page supplies the armor bonus. The 5e package determines whether it applies, and the calculation produces AC with a breakdown. The sheet can display that total and an attack can use it. Hiding the row in a tab leaves the shield equipped. Unequipping it changes the input and the total can be recomputed.
+
+Keep these dependencies narrow. A table editor can edit a number without knowing what armor means. A package can apply game rules without requiring a second editable character record. A token still owns its board placement, and chat, events and workspace preferences retain their own lifetimes.
+
+See [the backlog](TODO.md) for proposed extensions, including optional fields suggested when linking a page. The implementation details below describe the current storage model.
+
 ## Information model
 
 | Concept | Current representation and lifetime |
