@@ -1,13 +1,13 @@
-import { convert, addMember } from "./membership";
+import { addMember } from "./membership";
 import { inform } from "./popup";
-import { prefix, composition, roles } from "./packages/components";
+import { prefix } from "./packages/components";
 import { requestCard } from "./references";
 import { localArt, loadLocalArt } from "./localArt";
 import { beginPlacement, placeable } from "./placement";
 import { registerEntries, collections, type Entry } from "./library";
 import { recordType, pkg } from "./packages/revised";
 import { isType } from "./packages/policy";
-import { startingSaves } from "./packages/pc";
+import { guided } from "./guided";
 import { setRecords } from "./packages/fiveActions";
 import { columns, ruleTables } from "./packages/ruleTables";
 import raw from "./packages/revised.txt?raw";
@@ -20,7 +20,7 @@ import {
 } from "./packages/revised";
 import { Workspace } from "./storage";
 import { type Page, types } from "./packages/registry";
-import { readSheet, writeSheet } from "./sections";
+import { readSheet } from "./sections";
 import { diceTray } from "./tray";
 import "./five.css";
 
@@ -384,224 +384,15 @@ export async function browse(
   draw();
 }
 
-export async function builder(w: Workspace, show: (p: Page) => void, p?: Page) {
+export async function builder(
+  w: Workspace,
+  show: (p: Page) => void,
+  p?: Page,
+  onboard?: { key: string; name: string },
+) {
   if (p ? !w.editable(p) : !w.referee) return;
-  const rows = await library(),
-    d = window5();
-  d.classList.add("creator");
-  add(d, "h2", p ? "Advance character" : "Create a character");
-  const prior = p ? readSheet(w, p) : undefined;
-  const fields: Record<string, HTMLInputElement | HTMLSelectElement> = {};
-  const form = add(d, "form");
-  function field(
-    k: string,
-    choices?: string[],
-    initial = "",
-    min = 1,
-    max = 20,
-  ) {
-    const l = add(form, "label", k === "race" ? "Species" : k);
-    const f = choices ? add(l, "select") : add(l, "input");
-    if (f instanceof HTMLSelectElement)
-      for (const c of choices ?? []) f.add(new Option(c, c));
-    else if (k !== "Name") {
-      f.type = "number";
-      f.min = String(min);
-      f.max = String(max);
-    }
-    f.value = String(
-      k === "Name" ? (p?.title ?? "") : (prior?.properties[key(k)] ?? initial),
-    );
-    f.required = true;
-    fields[k] = f;
-    return f;
-  }
-  field("Name");
-  field("level", undefined, "1");
-  const parts = prior ? (composition(prior)?.parts ?? []) : [];
-  const current = (kind: string) =>
-    parts.find((c) => c.type === "five." + kind);
-  const first = current("class");
-  if (first)
-    fields.level.value = String(first.entry.values["local.level"] ?? 1);
-  const choice = (kind: string) => {
-    const select = field(kind, []) as HTMLSelectElement;
-    select.required = !p && kind === "class";
-    const old = current(kind);
-    select.add(new Option(old ? "Keep " + old.title : "Choose later", ""));
-    for (const r of rows
-      .filter((r) => r.kind === kind)
-      .sort((a, b) => a.name.localeCompare(b.name)))
-      select.add(new Option(r.name, prefix + r.id));
-    if (old)
-      select.value = old.entry.source.startsWith(prefix)
-        ? old.entry.source
-        : "";
-    if (!p && kind === "class") select.selectedIndex = 1;
-    return select;
-  };
-  for (const k of ["class", "race", "background"]) choice(k);
-  const sub = choice("subclass");
-  const selectedClass = () =>
-    rows.find((r) => prefix + r.id === fields.class.value) ?? first?.record;
-  function adjust() {
-    const milestone = selectedClass()?.tables?.Milestones?.find(
-      (r) => r.Rule === "Subclass",
-    );
-    sub.disabled = Number(fields.level.value) < Number(milestone?.Level ?? 3);
-    for (const o of sub.options)
-      if (o.value)
-        o.hidden =
-          rows.find((r) => prefix + r.id === o.value)?.fields.parent !==
-          selectedClass()?.fields.identifier;
-    if (sub.selectedOptions[0]?.hidden) sub.value = "";
-  }
-  fields.class.onchange = fields.level.oninput = adjust;
-  adjust();
-  abilities.forEach((k, i) =>
-    field(k, undefined, String([15, 14, 13, 12, 10, 8][i]), 1, 30),
-  );
-  add(
-    form,
-    "small",
-    "Enter final scores. Starting HP uses hit die + CON. Adjust later HP, equipment and spell slots manually.",
-  );
-  const additions: HTMLSelectElement[] = [];
-  for (const [base, label] of [
-    ["core.item", "Add equipment"],
-    ["five.spell", "Prepare spells"],
-    ["five.feat", "Choose feats"],
-  ]) {
-    const select = add(add(form, "label", label), "select");
-    select.multiple = true;
-    for (const r of rows
-      .filter((r) => isType(recordType(r), base))
-      .sort((a, b) => a.name.localeCompare(b.name)))
-      select.add(new Option(r.name, prefix + r.id));
-    additions.push(select);
-  }
-  const secondary = add(add(form, "label", "Add another class"), "select");
-  secondary.add(new Option("None", ""));
-  for (const r of rows.filter((r) => r.kind === "class"))
-    secondary.add(new Option(r.name, prefix + r.id));
-  const secondaryLevel = add(add(form, "label", "Additional level"), "input");
-  secondaryLevel.type = "number";
-  secondaryLevel.min = "1";
-  secondaryLevel.max = "20";
-  secondaryLevel.value = "1";
-  secondaryLevel.disabled = true;
-  fields.class.addEventListener("change", () =>
-    secondary.setCustomValidity(""),
-  );
-  secondary.onchange = () => {
-    secondaryLevel.disabled = !secondary.value;
-    secondaryLevel.required = !!secondary.value;
-  };
-  const more = parts
-    .filter((c) => c.type === "five.class" && c !== first)
-    .map((c) => {
-      const n = add(add(form, "label", c.title + " level"), "input");
-      n.type = "number";
-      n.min = "1";
-      n.max = "20";
-      n.required = true;
-      n.value = String(c.entry.values["local.level"] ?? 1);
-      return { c, n };
-    });
-  add(
-    form,
-    "small",
-    "Use Classes in Notebook for additional classes. Set multiclass HP, slots, choices and training manually. Existing gear and spells are preserved.",
-  );
-  action(form, "Cancel", () => d.close());
-  add(form, "button", p ? "Save changes" : "Create character").className =
-    "accent";
-  form.onsubmit = (e) => {
-    e.preventDefault();
-    if (
-      secondary.value &&
-      (secondary.value === fields.class.value ||
-        parts.some((c) => c.entry.source === secondary.value))
-    ) {
-      secondary.setCustomValidity(
-        "Choose another class or edit its existing level.",
-      );
-      secondary.reportValidity();
-      secondary.oninput = () => secondary.setCustomValidity("");
-      return;
-    }
-    const page =
-      p ??
-      w.create(
-        "five.pc",
-        fields.Name.value.trim() || "Adventurer",
-        w.list.find(
-          (x) =>
-            w.editable(x) && isType(x.database?.defaultType ?? "", "core.pc"),
-        )?.id ??
-          w.scope ??
-          null,
-      );
-    const data = readSheet(w, page);
-    data.title = fields.Name.value.trim() || page.title;
-    for (const [k, f] of Object.entries(fields))
-      if (k !== "Name" && !roles.includes(k) && k !== "level")
-        data.properties[key(k)] =
-          f.type === "number" ? Number(f.value) : f.value;
-    if (!p) {
-      const hit = rows.find(
-        (r) => r.kind === "class" && prefix + r.id === fields.class.value,
-      )!;
-      const die = Number(String(hit.fields.hitDie).slice(1)),
-        con = modifier(Number(fields.con.value));
-      data.properties[key("max")] = data.properties[key("hp")] =
-        Math.max(1, die + con) +
-        (Number(fields.level.value) - 1) * Math.max(1, die / 2 + 1 + con);
-      // Manual training remains distinct from grants supplied by the class.
-      if (!hit.tables?.Training)
-        data.properties[key("saves")] = startingSaves[hit.name] ?? "";
-      data.properties[key("speed")] =
-        rows.find((r) => prefix + r.id === fields.race.value)?.name ===
-        "Goliath"
-          ? 35
-          : 30;
-    }
-    writeSheet(w, page, data);
-    const db = page.database!;
-    function addSelection(
-      source: string,
-      values: Record<string, unknown> = {},
-    ) {
-      return addMember(w, db, source, values);
-    }
-    for (const kind of roles) {
-      const old = current(kind)?.entry;
-      const source = fields[kind].value;
-      const e = old ?? (source ? addSelection(source) : undefined);
-      if (old && source && source !== old.source) {
-        delete old.instance;
-        old.source = source;
-        if (db.defaultKind === "instance") convert(w, old);
-      }
-      if (e && kind === "class")
-        e.values["local.level"] = Number(fields.level.value);
-    }
-    if (secondary.value)
-      addSelection(secondary.value, {
-        "local.level": Number(secondaryLevel.value),
-      });
-    for (const { c, n } of more)
-      c.entry.values["local.level"] = Number(n.value);
-    for (const select of additions)
-      for (const o of select.selectedOptions)
-        addSelection(
-          o.value,
-          select === additions[1] ? { "local.prepared": true } : {},
-        );
-    w.commit(page);
-    d.close();
-    show(page);
-  };
+  const rows = await library();
+  if (w.enabled(pkg)) guided(w, rows, show, p, onboard);
 }
 
 export function checks(w: Workspace, host: HTMLElement, data: Page) {

@@ -1,3 +1,4 @@
+import { affected, type Area } from "./areas.ts";
 import { packages, types, type Page } from "./packages/registry.ts";
 import { rollMode } from "./dice.ts";
 import type { Token, BoardData, Point } from "./model.ts";
@@ -26,6 +27,8 @@ export type RequestAction = {
   action: string;
   targets: string[];
   point?: Point;
+  castId?: string;
+  turn?: string;
   config: Config;
 };
 export type Step = {
@@ -44,6 +47,7 @@ export type PlayAction = {
   intent?: "attack" | "cast" | "use" | "ability";
   target: "none" | "self" | "single" | "multiple" | "area" | "optional";
   radius?: number;
+  area?: Area;
   range?: number;
   melee?: boolean;
   response?: { id: string; label: string };
@@ -93,6 +97,10 @@ export function distance(board: BoardData, a: Token, b: Token) {
       1,
   );
 }
+export function turnKey(ctx: Context) {
+  const e = ctx.event;
+  return e ? [e.id, e.phase, e.round, e.current].join(":") : "";
+}
 export function inArea(board: BoardData, point: Point, radius: number) {
   return board.tokens.filter(
     (t) => Math.hypot(t.x - point.x, t.y - point.y) <= radius * board.grid.step,
@@ -128,14 +136,26 @@ export function execute(
     throw Error("Invalid targets");
   let ids = a.target === "none" ? [] : req.targets;
   if (a.target === "self") ids = ctx.token ? [ctx.token.id] : [];
-  if (a.target === "area" && a.radius) {
+  if (a.target === "area") {
+    if (req.turn !== undefined && req.turn !== turnKey(ctx))
+      throw Error("Turn changed. Aim again.");
     if (
       !ctx.board ||
       !req.point ||
       ![req.point.x, req.point.y].every(Number.isFinite)
     )
       throw Error("Choose an area");
-    ids = inArea(ctx.board, req.point, a.radius).map((t) => t.id);
+    ids = (
+      a.area
+        ? affected(ctx.board, a.area, req.point, ctx.token)
+        : inArea(ctx.board, req.point, a.radius!)
+    ).map((t) => t.id);
+    if (
+      req.castId &&
+      (ids.length !== req.targets.length ||
+        ids.some((id) => !req.targets.includes(id)))
+    )
+      throw Error("Area changed. Aim again.");
   }
   if (
     (a.target === "optional" && ids.length > 1) ||
@@ -187,7 +207,9 @@ export function execute(
       },
       targets: ids,
       point:
-        req.point && a.radius ? { x: req.point.x, y: req.point.y } : undefined,
+        req.point && a.target === "area"
+          ? { x: req.point.x, y: req.point.y }
+          : undefined,
     },
     name: a.name,
     group: a.group,

@@ -34,7 +34,12 @@ export function bonus(p: Page, ability: string, skill?: string) {
     );
   return (
     modifier(Number(p.properties[key(ability)])) +
-    (prof ? proficiency(Number(p.properties[key("level")])) : 0)
+    (prof
+      ? proficiency(Number(p.properties[key("level")])) *
+        (grantedTraining.get(p)?.has("expertise:" + skill?.toLowerCase())
+          ? 2
+          : 1)
+      : 0)
   );
 }
 export function healthChange(p: Page, amount: number) {

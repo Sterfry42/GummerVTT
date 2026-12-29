@@ -1312,7 +1312,10 @@ export function mountBoard(
       table.stopAim();
       return;
     }
-    if (table.aim && e.target === shell && e.code !== "Space") return;
+    if (table.aim && e.target === shell && e.code !== "Space") {
+      table.aim.keyboard?.(e);
+      return;
+    }
     if (e.target !== shell && (e.target as Element).closest(".entityDrawer"))
       return;
     if (

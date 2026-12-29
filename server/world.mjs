@@ -815,6 +815,16 @@ export function apply(w, u, m, users) {
       if (token.hidden) entry.audience = "self";
     }
     if (m.op === "action") {
+      if (m.castId !== undefined) {
+        check(
+          typeof m.castId === "string" &&
+            m.castId.length > 0 &&
+            m.castId.length <= 64,
+        );
+        if (w.feed?.some((e) => e.sender === u.id && e.castId === m.castId))
+          return;
+        entry.castId = m.castId;
+      }
       const actor =
         gm && embedded(token?.instance)?.id === m.actor
           ? token.instance

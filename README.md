@@ -36,6 +36,10 @@ Use **/Table** for freeform writing or **/Statistics** for named numbers. In **S
 
 With 5e Revised enabled, run **Build 5e character** in the command palette. Alternatively, create a **5e · Player Character** page and link classes, equipment, spells and features in **All components**. Set levels in **Classes**, check **Equipped** in **Inventory** and check **Prepared** in **Spellbook**. The **Database** tab opens the full collection. Click AC or Level above the document to inspect the calculation.
 
+Players can also choose **Build 5e character** while joining. Expand steps in any order, inspect rules, and use **Review** to find outstanding decisions. The Spellbook filters by class and level. **Show all levels and classes** allows exceptions. **Save draft & close** keeps an unfinished build in this browser tab. Use **Discard** to abandon the draft. A saved character lives in Notebook.
+
+On **Advance**, use **Level up** for the primary class. Check the hit point preview, any new skill choices and the slot limits. Applying class limits preserves spent slots. Review previous levels, multiclass resources, special grants and existing spell preparations manually.
+
 Open the character sheet from Notebook or a linked token. Use **Advance** to change selections, **Skills** for training, **Gear** for equipment and **Spells** for slots. Use **Actions** for rolls and targeting. Clear the State table’s AC cell to use automatic armor and Dexterity. A filled AC cell sets the base before a shield. The Level cell is a fallback when no class resolves.
 
 ## Getting started
@@ -67,6 +71,8 @@ Read [Hosting and upgrades](HOSTING.md) before exposing the game to the internet
 ## Essential workspace interactions
 
 Players act as their active character. Click your portrait to open the sheet. As GM, right-click a token and choose **Act as**, then select a recipient. Use the command palette or right-click the recipient to choose an action. The small arrow marks your actor. A gold outline marks the current turn. During combat the GM automatically acts as the current GM-controlled combatant. **Stop acting as** releases a manual override.
+
+For a cone or line, aim from the caster token toward a point or another token. Move the pointer or use arrow keys (Shift for smaller steps). Check the highlighted tokens, then click the board or press Enter to review. **Move area** lets you aim again. The final cast spends the slot. Escape during aiming cancels without spending it.
 
 Use **Change target** while reviewing an action. Escape cancels a targeting step and restores the prior selection. Right-click a token, page, row or panel for commands. Use **More…** to search the remaining commands.
 

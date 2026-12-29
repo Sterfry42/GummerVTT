@@ -31,10 +31,15 @@ def damage(s):
 root=Path(sys.argv[1])
 assert (root/'content24/legal-information.yml').exists()
 docs={}
+spell_lists={}
 for pack in ['content24','classes24','origins24','feats24','equipment24','actors24','spells24']:
     for x in documents(root/pack):
         if pack=='content24':
             for p in x.get('pages',[]):
+                if p.get("type") == "spells" and p["system"].get("type") == "class" and p["name"].endswith(" Spell List"):
+                    for uuid in p["system"].get("spells", []):
+                        if uuid.startswith("Compendium.dnd5e.spells24.Item."):
+                            spell_lists.setdefault("spells24." + uuid.split(".")[-1], set()).add(p["name"].removesuffix(" Spell List"))
                 if p.get('text',{}).get('content'):
                     docs[pack+'.'+p['_id']]=dict(name=x['name']+' · '+p['name'],type='rule',system=dict(description=dict(value=p['text']['content'])))
         elif x.get('system',{}).get('source',{}).get('license')=='CC-BY-4.0' and x.get('type') not in ('character','vehicle'):
@@ -84,7 +89,7 @@ for key,x in docs.items():
         fields['saves']=', '.join(k for k,v in s['abilities'].items() if v.get('proficient'))
         fields['creature']=s['details'].get('type',{}).get('value')
     elif kind=='spell':
-        fields=dict(level=s['level'],school=s['school'],range=measure(s['range']),duration=measure(s['duration']),casting=measure(s['activation']),damage=damage(s),materials=s.get('materials',{}).get('value'),components=', '.join(s.get('properties',[])))
+        fields=dict(classes=', '.join(sorted(spell_lists.get(key,[]))),level=s['level'],school=s['school'],range=measure(s['range']),duration=measure(s['duration']),casting=measure(s['activation']),damage=damage(s),materials=s.get('materials',{}).get('value'),components=', '.join(s.get('properties',[])))
     elif category=='Equipment':
         fields=dict(weight=measure(s.get('weight',{})),price=measure(s.get('price',{}))+' '+s.get('price',{}).get('denomination',''),damage=damage(s))
         armor=s.get('armor') or {}

@@ -9,6 +9,7 @@
 - [J7 Improvise a ferryman during play](journeys/J7.md)
 - [J8 Divide the spoils before leaving camp](journeys/J8.md)
 - [J9 Return to the road after the party changes sides](journeys/J9.md)
+- [J10 Catch the raiders without freezing an ally](journeys/J10.md)
 
 [Review of placement controls](INTERACTION_AUDIT.md)
 

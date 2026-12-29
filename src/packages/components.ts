@@ -1,3 +1,4 @@
+import { readPicks, skillPlan } from "./advancement.ts";
 import {
   abilities,
   key,
@@ -6,7 +7,13 @@ import {
   spellAbility,
 } from "./fiveMath.ts";
 import { fromPage } from "./ruleTables.ts";
-import { bonus, skills, trained, grantedTraining } from "./pc.ts";
+import {
+  bonus,
+  skills,
+  trained,
+  grantedTraining,
+  manualTraining,
+} from "./pc.ts";
 import { block, definition, type Page, type Fields } from "./registry.ts";
 import type { Record5 } from "./revised.ts";
 import type { Workspace } from "../storage.ts";
@@ -278,6 +285,21 @@ export function project(w: Workspace, p: Page) {
   a["five.level"] = level;
   const rules = progression(parts, level);
   warnings.push(...rules.warnings);
+  const document = w.docs.get(p.id);
+  if (document) {
+    const plan = skillPlan(
+      rules,
+      readPicks(document),
+      manualTraining(p, "skills"),
+    );
+    for (const choice of plan)
+      for (const name of choice.valid) {
+        const k =
+          (choice.mode === "expertise" ? "expertise:" : "") +
+          name.toLowerCase();
+        rules.training.set(k, new Set([choice.source]));
+      }
+  }
   grantedTraining.set(p, rules.training);
   for (const [name, scale] of rules.scales) {
     if (Number.isFinite(scale.value))

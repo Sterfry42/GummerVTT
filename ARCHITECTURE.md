@@ -246,6 +246,14 @@ The 5e package converts the same record into a read-only compendium view and ord
 
 After an import, inspect the conversion diagnostics and run `node --experimental-strip-types --test tests/rule-tables.test.mjs`. Unavailable records must remain visible as missing references. Never bypass the source filter to satisfy a link.
 
+### Guided advancement and spell areas
+
+The 5e guide reads the package progression and class spell lists. It stages choices in the browser tab until confirmation. Inventory, features and spells remain memberships. Training selections are a visible source/skill table. Recompute eligibility against grants and manual training, including expertise after proficiency. Slot limits use the class track for single-class characters. Existing custom limits require opt-in. HP rolls happen only on request.
+
+The client and host share [area geometry](src/areas.ts). One grid step represents five feet even with snapping or grid display off. Test the token center once regardless of size, including exact edges and allies. A cone has a flat end as wide as its length unless an angle is supplied. Lines use their width or one square. Directional templates start at the caster center and exclude the caster. A self cube extends forward. Point cubes and squares are centered on the selected point. Radial shapes use a planar circle and can include the caster. Picking a token uses its current coordinates. Walls, elevation, cover, exclusions and unusual templates remain GM calls.
+
+Confirmations carry the reviewed recipients, point, turn and a per-cast identifier. The host rebuilds the action and area against visible tokens, rejects stale target sets and suppresses duplicate submissions while the original card is in the feed. The ordinary card flow handles saves and GM-approved damage.
+
 ### Updating the bundled data
 
 Use Python 3 with PyYAML (LibYAML enabled) and the source archive of [foundryvtt/dnd5e release-6.1.2](https://github.com/foundryvtt/dnd5e/tree/release-6.1.2). From this repository run

@@ -401,3 +401,56 @@ test("automatic turns honor player ownership and token control, independent of s
     ),
   );
 });
+
+test("hosted area review rejects movement and turn changes, and repeat confirmation spends once", () => {
+  const { world, request, send, a, b, c } = fixture();
+  const cast = {
+    ...request("Fireball", { ability: "wis", level: 3 }),
+    point: { x: a.x, y: a.y },
+    targets: [a.id, b.id, c.id],
+    turn: "",
+    castId: "review-one",
+  };
+  const board = world.boards[0][1],
+    last = board.tokens[2],
+    x = last.x;
+  last.x = 2000;
+  assert.throws(() => send(player, cast), /Area changed/);
+  last.x = x;
+  assert.throws(() => send(player, { ...cast, turn: "stale" }), /Turn changed/);
+  send(player, cast);
+  send(player, cast);
+  assert.equal(world.feed.filter((e) => e.castId === cast.castId).length, 1);
+  assert.throws(() => send(player, { ...cast, castId: "another" }), /No slots/);
+});
+test("an actual 5e cone uses current caster orientation, not a supplied recipient list", () => {
+  const { context, b, a } = fixture();
+  const monster = {
+    ...context,
+    token: b,
+    actor: {
+      ...context.actor,
+      typeId: "five.npc",
+      semanticKey: rows.find(
+        (r) => r.kind === "npc" && r.name === "Adult Red Dragon",
+      ).id,
+      properties: b.instance.properties,
+    },
+  };
+  const breath = discover(monster).find((x) => x.name === "Fire Breath");
+  assert.equal(breath.area.shape, "cone");
+  const cast = {
+    action: breath.id,
+    config: {},
+    point: { x: a.x, y: a.y },
+    targets: [b.id],
+  };
+  assert.deepEqual(
+    execute(monster, cast).card.targets.map((t) => t.id),
+    [a.id],
+  );
+  assert.throws(
+    () => execute({ ...monster, token: undefined }, cast),
+    /valid targets/,
+  );
+});

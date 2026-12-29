@@ -1,3 +1,4 @@
+import { affected, footprint } from "./areas";
 import { searchField } from "./controls";
 import { confirmAction } from "./popup";
 import { Acting, recipients, matchesIntent } from "./acting";
@@ -7,7 +8,7 @@ import {
   execute,
   applyEffect,
   distance,
-  inArea,
+  turnKey,
   type PlayAction,
   type Context,
   type RequestAction,
@@ -379,6 +380,10 @@ function configure(
     if (!d.open) return;
     const scene = scenes.get(w);
     const current = c.token && scene?.table.board.find(c.token.id);
+    if (a.area && turnKey(c) !== turnKey({ ...c, event: scene?.combat() })) {
+      info.textContent = "Turn changed. Reopen the spell to aim again.";
+      return;
+    }
     if (
       c.token &&
       (!current || c.token.instance?.id !== current.instance?.id)
@@ -404,7 +409,7 @@ function configure(
     if (board && c.board?.id === board.id && targets.length) {
       const fresh =
         a.target === "area" && point
-          ? inArea(board, point, a.radius!)
+          ? affected(board, a.area!, point, current)
           : targets.map((t) => scene!.table.board.find(t.id)!);
       if (!fresh.length) {
         info.textContent = "The area is empty. Move it before continuing.";
@@ -479,6 +484,7 @@ function request(
     targets: targets.map((t) => t.id),
     config,
     point,
+    ...(a.area ? { castId: crypto.randomUUID(), turn: turnKey(c) } : {}),
   };
 }
 function rangeWarning(c: Context, a: PlayAction, targets: Token[]) {
@@ -501,6 +507,7 @@ function start(
   explicit?: Token[],
 ) {
   if (a.unavailable) return notify(a.unavailable);
+  if (a.area && c.event) c = { ...c, event: { ...c.event } };
   const finish = (ts: Token[], point?: Point) => {
     onReady?.();
     if (
@@ -549,13 +556,23 @@ function aim(
     Object.assign(c, next);
   }
   const { table, shell } = scene;
+  const caster = () => (c.token ? table.board.find(c.token.id) : undefined);
+  if (a.area?.origin === "caster" && !caster())
+    return notify("Choose the caster’s token on this board first.");
   table.stopAim();
   table.cancel();
   const restore = suspendForBoard();
   const selection = new Set(table.selection);
   const chosen = new Set(seeds.map((t) => t.id));
   const multi = a.target === "multiple";
-  const area = a.target === "area";
+  const area = a.target === "area" && !!a.area;
+  const directional = a.area?.origin === "caster" && a.area.shape !== "circle";
+  const origin = caster() ?? table.center;
+  if (area)
+    table.pointer = {
+      x: origin.x + (directional ? table.board.data.grid.step : 0),
+      y: origin.y,
+    };
   const strip = el(shell.querySelector<HTMLElement>(".playfield")!, "div");
   strip.className = "aimStrip panel";
   strip.append(face(w, { token: c.token, page: c.actor }));
@@ -563,10 +580,19 @@ function aim(
   const status = el(strip, "span");
   status.setAttribute("aria-live", "polite");
   const list = el(strip, "select");
-  list.ariaLabel = area ? "Center on token" : "Choose target";
+  list.ariaLabel = directional
+    ? "Aim toward token"
+    : area
+      ? "Center on token"
+      : "Choose target";
   function draw() {
     const tokens = table.board.data.tokens;
-    list.replaceChildren(new Option(area ? "Center on…" : "Choose token…", ""));
+    list.replaceChildren(
+      new Option(
+        directional ? "Aim toward…" : area ? "Center on…" : "Choose token…",
+        "",
+      ),
+    );
     for (const t of tokens)
       list.add(
         new Option((multi && chosen.has(t.id) ? "✓ " : "") + t.name, t.id),
@@ -578,7 +604,7 @@ function aim(
             .map((t) => t.name)
             .join(", ")
         : area
-          ? "Choose center"
+          ? "Arrows to aim · Enter to review"
           : "Select " + (multi ? "recipients" : "recipient");
     status.title = status.textContent;
     table.invalidate();
@@ -598,14 +624,58 @@ function aim(
   button(strip, "Cancel", () => table.stopAim());
   table.aim = {
     chosen,
-    radius: a.radius,
-    hint: a.name + (a.range ? " · " + a.range + " squares" : ""),
-    valid: (t) =>
-      area
-        ? !!table.pointer &&
-          Math.hypot(t.x - table.pointer.x, t.y - table.pointer.y) <=
-            a.radius! * table.board.data.grid.step
-        : !outOfRange(c, a, t),
+    hint: a.area
+      ? a.name + " · " + a.area.size * 5 + " ft " + a.area.shape
+      : a.name + (a.range ? " · " + a.range + " squares" : ""),
+    valid: area ? undefined : (t) => !outOfRange(c, a, t),
+    footprint: a.area
+      ? (pt) => {
+          const f = footprint(table.board.data, a.area!, pt, caster());
+          const hits = f ? table.board.data.tokens.filter(f.contains) : [];
+          const actor = caster();
+          const distance =
+            actor && a.area?.origin === "point"
+              ? Math.round(
+                  (Math.hypot(actor.x - pt.x, actor.y - pt.y) * 5) /
+                    table.board.data.grid.step,
+                ) + " ft · "
+              : "";
+          const text =
+            distance +
+            (hits.length
+              ? hits.map((t) => t.name).join(", ")
+              : "No recipients");
+          if (status.textContent !== text)
+            status.textContent = status.title = text;
+          return f;
+        }
+      : undefined,
+    keyboard: area
+      ? (e) => {
+          const pt = table.pointer;
+          if (!pt) return;
+          if (e.key === "Enter") {
+            e.preventDefault();
+            table.aim?.click(pt, undefined, false);
+            return;
+          }
+          if (!e.key.startsWith("Arrow")) return;
+          e.preventDefault();
+          const step = table.board.data.grid.step / (e.shiftKey ? 4 : 1);
+          table.pointer = {
+            x:
+              pt.x +
+              step *
+                (Number(e.key === "ArrowRight") -
+                  Number(e.key === "ArrowLeft")),
+            y:
+              pt.y +
+              step *
+                (Number(e.key === "ArrowDown") - Number(e.key === "ArrowUp")),
+          };
+          table.invalidate();
+        }
+      : undefined,
     cancel: () => {
       strip.remove();
       table.selection = new Set(
@@ -615,7 +685,7 @@ function aim(
     },
     click: (point, t) => {
       if (area) {
-        const ts = inArea(table.board.data, point, a.radius!);
+        const ts = affected(table.board.data, a.area!, point, caster());
         if (!ts.length) return notify("No recipients in area.");
         table.stopAim();
         finish(ts, point);
@@ -635,6 +705,13 @@ function aim(
     if (t) table.aim?.click({ x: t.x, y: t.y }, t, false);
     list.value = "";
   };
+  if (area) {
+    strip.title =
+      "Move pointer or use arrow keys. Shift for fine adjustments. Enter to review, Escape to cancel.";
+    button(strip, "Review", () => {
+      if (table.pointer) table.aim?.click(table.pointer, undefined, false);
+    });
+  }
   shell.focus();
   draw();
 }

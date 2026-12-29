@@ -1,0 +1,196 @@
+dialog.guide {
+  width: min(950px, 96vw);
+  height: min(810px, 92dvh);
+  max-height: 96dvh;
+  overflow: hidden;
+  padding: 0;
+}
+.guide[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+.guide > header,
+.guide > footer {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 15px 22px;
+  margin: 0;
+}
+.guide > header {
+  border-bottom: 1px solid var(--line);
+  justify-content: space-between;
+}
+.guide > footer {
+  border-top: 1px solid var(--line);
+  justify-content: flex-end;
+}
+.guide > footer small {
+  flex: 1;
+}
+.guide h2,
+.guide h3,
+.guide p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.guideBody {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(230px, 32%);
+  min-height: 0;
+}
+.guideSteps,
+.guideBody > aside {
+  padding: 16px;
+  overflow: auto;
+  scrollbar-gutter: stable;
+  min-width: 0;
+}
+.guideBody > aside {
+  border-left: 1px solid var(--line);
+  background: color-mix(in srgb, var(--hover) 50%, transparent);
+}
+.guideBody > aside > * {
+  margin-bottom: 8px;
+}
+.guideBody > aside > button {
+  display: block;
+  text-align: left;
+  width: 100%;
+}
+.guideSteps > details {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+  margin: 0 0 8px;
+}
+.guide summary {
+  cursor: pointer;
+  padding: 10px 12px;
+  overflow-wrap: anywhere;
+}
+.guideSteps > details > summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.guideSteps > details > summary::before {
+  content: "›";
+  font-size: 20px;
+  line-height: 1;
+  transition: transform 0.1s;
+}
+.guideSteps > details[open] > summary::before {
+  transform: rotate(90deg);
+}
+.guideSteps > details[open] > summary,
+.guide summary:hover {
+  background: var(--hover);
+}
+.guide summary span {
+  color: var(--dim);
+  margin-left: auto;
+  text-align: right;
+  font-size: 13px;
+}
+.guide .stepBody,
+.guide .chosen {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.guide .stepBody {
+  padding: 13px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.guide label {
+  display: grid;
+  gap: 4px;
+}
+.guide label.pick,
+.guideLine {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+.guide .pick input {
+  width: 16px;
+  min-height: 16px;
+  height: 16px;
+}
+.guide .pick:has(:disabled) {
+  opacity: 0.63;
+}
+.guide :is(select, input) {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  padding: 8px;
+}
+.guideLine label:not(.pick) {
+  max-width: 120px;
+}
+.guideLine button:first-child {
+  flex: 1;
+  text-align: left;
+}
+.guideResults {
+  max-height: 244px;
+  overflow: auto;
+  display: grid;
+  gap: 5px;
+}
+.guideStats,
+.scoreGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px;
+}
+.guideStats {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.guideStats div {
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 9px;
+}
+.guideStats strong {
+  font-size: 20px;
+}
+dialog.guideRule {
+  width: min(600px, 90vw);
+  max-height: 78dvh;
+  overflow: auto;
+}
+.guideRule > * {
+  margin: 6px;
+}
+.guideRule p {
+  white-space: pre-line;
+}
+@media (max-width: 660px) {
+  .guideBody {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .guideBody > aside {
+    grid-row: 1;
+    max-height: 19vh;
+    border-bottom: 1px solid var(--line);
+    padding: 10px;
+  }
+  .guideStats {
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .guide > header,
+  .guide > footer,
+  .guideSteps {
+    padding: 9px;
+  }
+  .guide > footer button {
+    font-size: 12px;
+    padding: 6px;
+  }
+}

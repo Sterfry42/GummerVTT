@@ -502,7 +502,14 @@ export function characterSheet(
         for (const skill of names) {
           const row = node(list, "div", "", "f-line");
           toggle(row, "skills", skill);
-          node(row, "span", skill);
+          node(
+            row,
+            "span",
+            skill +
+              (model?.rules.training.has("expertise:" + skill.toLowerCase())
+                ? " · Expertise"
+                : ""),
+          );
           node(row, "small", k.toUpperCase());
           btn(
             row,
@@ -515,8 +522,10 @@ export function characterSheet(
     if (tab === "Spells") {
       const pool = slots(pc),
         tracker = group("Spell slots · remaining / maximum");
+      const unused = node(tracker, "details");
+      node(unused, "summary", "Unused spell levels");
       for (const [i, pair] of pool.counts.entries()) {
-        const row = node(tracker, "div", "", "f-line");
+        const row = node(pair[1] ? tracker : unused, "div", "", "f-line");
         node(row, "span", "Level " + (i + 1));
         btn(
           row,
@@ -557,6 +566,8 @@ export function characterSheet(
           save(pc);
         };
       }
+      if (unused.children.length > 1) tracker.append(unused);
+      else unused.remove();
       btn(tracker, "Restore all slots", () => {
         pool.counts.forEach((pair) => (pair[0] = pair[1]));
         pool.store();

@@ -1,3 +1,4 @@
+import { builder } from "./fiveUI";
 import { actionButton } from "./commands";
 import { openPageSheet } from "./entityUI";
 import { confirmAction } from "./popup";
@@ -512,10 +513,7 @@ export function joinHosted(
         )
         .map(([id, t]) => [id, t.label]),
     );
-    button(d, "Create character", () => {
-      if (!name.value.trim()) return name.focus();
-      const temp = new Workspace(),
-        pc = temp.create(type.value, name.value.trim(), null);
+    function submitCharacter(temp: Workspace) {
       send({
         op: "patch",
         onboarding: true,
@@ -527,6 +525,21 @@ export function joinHosted(
         })),
       });
       d.close();
+    }
+    const guided = button(d, "Build 5e character", () => {
+      const temp = new Workspace();
+      void builder(temp, () => submitCharacter(temp), undefined, {
+        name: name.value.trim(),
+        key: [world, me.id, "join"].join("."),
+      });
+    });
+    guided.hidden = type.value !== "five.pc";
+    type.onchange = () => (guided.hidden = type.value !== "five.pc");
+    button(d, "Create character", () => {
+      if (!name.value.trim()) return name.focus();
+      const temp = new Workspace();
+      temp.create(type.value, name.value.trim(), null);
+      submitCharacter(temp);
     });
     button(d, "Campaigns", () => location.assign("/"));
     if (state.active) button(d, "Cancel", () => d.close());

@@ -164,7 +164,7 @@ extend("npc", "generic", "con wis cha speed cr saves creature");
 extend(
   "spell",
   "page",
-  "level school casting range duration components materials damage",
+  "level school classes casting range duration components materials damage",
 );
 for (const k of ["equipment", "weapon", "tool", "loot", "consumable"])
   extend(k, "item", "price damage");

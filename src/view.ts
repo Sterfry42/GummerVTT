@@ -1,3 +1,4 @@
+import type { footprint } from "./areas";
 import { assets as storedAssets } from "./storage";
 import Phaser from "phaser";
 import type { Board, Point, Token } from "./model";
@@ -19,7 +20,8 @@ export type Aim = {
   chosen?: Set<string>;
   valid?: (t: Token) => boolean;
   preview?: Token;
-  radius?: number;
+  footprint?: (point: Point) => ReturnType<typeof footprint>;
+  keyboard?: (e: KeyboardEvent) => void;
   click: (point: Point, t: Token | undefined, append: boolean) => void;
   cancel?: () => void;
 };
@@ -522,6 +524,30 @@ export class Table extends Phaser.Scene {
             y: t.y + this.ghost!.y - lead.y,
           }))
         : [];
+    const area = this.pointer && this.aim?.footprint?.(this.pointer);
+    if (area) {
+      c.save();
+      c.beginPath();
+      if (area.radius)
+        c.arc(area.origin.x, area.origin.y, area.radius, 0, 2 * Math.PI);
+      else {
+        area.vertices.forEach((v, i) =>
+          i ? c.lineTo(v.x, v.y) : c.moveTo(v.x, v.y),
+        );
+        c.closePath();
+      }
+      c.fillStyle = "#59c9ff40";
+      c.fill();
+      c.lineWidth = 2 / z;
+      c.strokeStyle = "#acf1ff";
+      c.stroke();
+      c.setLineDash([5 / z, 5 / z]);
+      c.beginPath();
+      c.moveTo(area.origin.x, area.origin.y);
+      c.lineTo(area.tip.x, area.tip.y);
+      c.stroke();
+      c.restore();
+    }
     const placement = this.aim?.preview;
     if (placement && this.pointer) {
       this.board.place(placement, this.pointer);
@@ -643,7 +669,8 @@ export class Table extends Phaser.Scene {
         badge(-radius * 0.72, -radius * 0.72, "!", "#ffe19a");
       if (!ghost && this.aim?.chosen?.has(t.id))
         badge(radius * 0.72, -radius * 0.72, "✓", "#83ffd4");
-      else if (!ghost && this.aim?.valid?.(t)) {
+      else if (!ghost && (area?.contains(t) || this.aim?.valid?.(t))) {
+        if (area) badge(radius * 0.72, -radius * 0.72, "✓", "#acf1ff");
         c.beginPath();
         c.arc(0, 0, Math.max(0, radius - 4), 0, 2 * Math.PI);
         c.fillStyle = "#78ffd339";
@@ -679,14 +706,6 @@ export class Table extends Phaser.Scene {
     }
     if (this.pointer && (this.aim || this.attack)) {
       const { x, y } = this.pointer;
-      if (this.aim?.radius) {
-        c.beginPath();
-        c.arc(x, y, this.aim.radius * g.step, 0, Math.PI * 2);
-        c.fillStyle = "#60ccff33";
-        c.fill();
-        c.strokeStyle = "#95eaff";
-        c.stroke();
-      }
       this.label(c, this.attack?.hint ?? this.aim!.hint, x, y - 45 / z);
     }
     const lines = ghosts

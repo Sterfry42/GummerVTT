@@ -277,6 +277,8 @@ export function fromPage(p: Page, r: Record5 | undefined): Record5 | undefined {
       recovery: recovery?.Recovery,
       castLevel: spell?.Level ? Number(spell.Level) : undefined,
       spellId: spell?.Spell,
+      origin:
+        range === "self" ? "self" : range === "touch" ? "touch" : undefined,
       distance: feet ? +feet[1] : range === "touch" ? 5 : undefined,
       shape: target?.Shape,
       units: target?.Units,

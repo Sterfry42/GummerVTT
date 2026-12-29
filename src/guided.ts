@@ -1,0 +1,1042 @@
+import { type Workspace } from "./storage";
+import { readSheet, writeSheet } from "./sections";
+import { addMember, convert } from "./membership";
+import { type Page } from "./packages/registry";
+import {
+  abilities,
+  key,
+  modifier,
+  proficiency,
+  recordType,
+  type Record5,
+} from "./packages/revised";
+import { isType } from "./packages/policy";
+import {
+  prefix,
+  composition,
+  progression,
+  type Component,
+} from "./packages/components";
+import { manualTraining, slots } from "./packages/pc";
+import {
+  applySlots,
+  capacities,
+  readPicks,
+  skillPlan,
+  writePicks,
+  type Picks,
+} from "./packages/advancement";
+import { roll } from "./dice";
+import "./guided.css";
+
+type Draft = {
+  name: string;
+  roles: Record<string, string>;
+  scores: Record<string, number>;
+  levels: number[];
+  extra: string;
+  extraLevel: number;
+  picks: Picks;
+  items: string[];
+  feats: string[];
+  book: string[];
+  prepared: string[];
+  hp?: number;
+  autoSlots: boolean;
+  open: string[];
+  revision?: number;
+};
+function el<K extends keyof HTMLElementTagNameMap>(
+  parent: HTMLElement,
+  k: K,
+  text = "",
+  cls = "",
+) {
+  const child = document.createElement(k);
+  child.className = cls;
+  child.textContent = text;
+  parent.append(child);
+  return child;
+}
+function button(host: HTMLElement, label: string, run: () => void) {
+  const b = el(host, "button", label);
+  b.type = "button";
+  b.onclick = run;
+  return b;
+}
+function checkbox(
+  host: HTMLElement,
+  text: string,
+  checked: boolean,
+  change: (v: boolean) => void,
+) {
+  const label = el(host, "label", "", "pick"),
+    input = el(label, "input");
+  input.type = "checkbox";
+  input.checked = checked;
+  input.onchange = () => change(input.checked);
+  el(label, "span", text);
+  return input;
+}
+function toggle(list: string[], v: string, yes: boolean) {
+  if (yes && !list.includes(v)) list.push(v);
+  else if (!yes && list.includes(v)) list.splice(list.indexOf(v), 1);
+}
+export function guided(
+  w: Workspace,
+  rows: Record5[],
+  show: (p: Page) => void,
+  page?: Page,
+  onboard?: { key: string; name: string },
+) {
+  const prior = page && readSheet(w, page);
+  const parts = prior ? (composition(prior)?.parts ?? []) : [];
+  const classes = parts.filter((c) => c.type === "five.class");
+  const existing = (kind: string) =>
+    parts.find((c) => c.type === "five." + kind);
+  const index = new Map(rows.map((r) => [prefix + r.id, r]));
+  const kinds = ["class", "race", "background", "subclass"];
+  const items = rows.filter((r) => isType(recordType(r), "core.item"));
+  const spells = rows
+    .filter((r) => r.kind === "spell")
+    .sort(
+      (a, b) =>
+        Number(a.fields.level) - Number(b.fields.level) ||
+        a.name.localeCompare(b.name),
+    );
+  const storage =
+    "gummer.build." +
+    (onboard?.key ?? [w.user, w.scope, page?.id ?? "new"].join("."));
+  const initial: Draft = {
+    name: page?.title ?? onboard?.name ?? "",
+    roles: Object.fromEntries(
+      kinds.map((k) => [k, existing(k)?.entry.source ?? ""]),
+    ),
+    scores: Object.fromEntries(
+      abilities.map((k, i) => [
+        k,
+        Number(prior?.properties[key(k)] ?? [15, 14, 13, 12, 10, 8][i]),
+      ]),
+    ),
+    levels: classes.length
+      ? classes.map((c) => Number(c.entry.values["local.level"] ?? 1))
+      : [1],
+    extra: "",
+    extraLevel: 1,
+    picks: page ? readPicks(w.docs.get(page.id)!) : {},
+    items: [],
+    feats: [],
+    book: [],
+    prepared: [],
+    autoSlots: !classes.length,
+    open: ["Class"],
+    revision: page?.revision,
+  };
+  if (prior && classes.length === 1) {
+    const track =
+      classes[0].record?.tables?.["Class rules"]?.[0]?.Progression ?? "";
+    const limits = capacities(track, initial.levels[0]);
+    initial.autoSlots = slots(prior).counts.every(
+      ([, max], i) => max === limits[i],
+    );
+  }
+  let draft = structuredClone(initial);
+  const dialog = el(document.body, "dialog", "", "five guide");
+  dialog.ariaLabel = "Guided 5e character";
+  dialog.onclose = () => dialog.remove();
+  dialog.showModal();
+  const header = el(dialog, "header");
+  el(header, "h2", classes.length ? "Advance character" : "Build a character");
+  const notice = el(header, "small");
+  notice.role = "status";
+  const layout = el(dialog, "div", "", "guideBody"),
+    steps = el(layout, "div", "", "guideSteps"),
+    preview = el(layout, "aside");
+  const footer = el(dialog, "footer");
+  const error = el(footer, "small");
+  error.role = "alert";
+  const search: Record<string, string> = {};
+  let allSpells = false;
+  const inspect = el(dialog, "dialog", "", "five guideRule");
+  const info = (r: Record5) => {
+    inspect.replaceChildren();
+    button(inspect, "Back to choices", () => inspect.close());
+    el(inspect, "h2", r.name);
+    el(
+      inspect,
+      "small",
+      Object.entries(r.fields)
+        .map(([k, v]) => k + " · " + v)
+        .join("   "),
+    );
+    el(inspect, "p", r.text);
+    for (const [level, id] of r.grants) {
+      const child = index.get(prefix + id);
+      if (child)
+        button(inspect, "Level " + level + " · " + child.name, () =>
+          info(child),
+        );
+    }
+    if (!inspect.open) inspect.showModal();
+    inspect.scrollTop = 0;
+  };
+  function save() {
+    try {
+      sessionStorage.setItem(storage, JSON.stringify(draft));
+      notice.textContent = "Draft saved in this tab";
+      return true;
+    } catch {
+      notice.textContent = "Draft storage unavailable";
+      return false;
+    }
+  }
+  function clear() {
+    try {
+      sessionStorage.removeItem(storage);
+    } catch {}
+  }
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(storage) ?? "null");
+    if (saved && saved.revision === initial.revision) {
+      draft = saved;
+      notice.textContent = "Draft restored";
+    }
+  } catch {}
+  function number(
+    host: HTMLElement,
+    label: string,
+    value: number,
+    max: number,
+    change: (v: number) => void,
+    min = 1,
+  ) {
+    const field = el(host, "label", label),
+      input = el(field, "input");
+    input.type = "number";
+    input.min = String(min);
+    input.max = String(max);
+    input.value = String(value);
+    input.onchange = () => {
+      const v = Number(input.value);
+      if (!Number.isInteger(v) || v < min || v > max) {
+        input.value = String(value);
+        return;
+      }
+      change(v);
+      redraw();
+    };
+    return input;
+  }
+  const record = (kind: string) =>
+    draft.roles[kind]
+      ? (index.get(draft.roles[kind]) ?? existing(kind)?.record)
+      : undefined;
+  const oldLevel = classes.length ? initial.levels[0] : 0;
+  function compute() {
+    const klass = record("class"),
+      level = draft.levels[0];
+    const threshold = Number(
+      klass?.tables?.Milestones?.find((r) => r.Rule === "Subclass")?.Level ?? 3,
+    );
+    const sub = record("subclass");
+    const canSub = !!klass && level >= threshold,
+      validSub =
+        canSub && !!sub && sub.fields.parent === klass?.fields.identifier;
+    const total =
+      draft.levels.reduce((a, b) => a + b, 0) +
+      (draft.extra ? draft.extraLevel : 0);
+    const proposed: Component[] = [];
+    function add(r: Record5 | undefined, l = 1) {
+      if (r)
+        proposed.push({
+          record: r,
+          title: r.name,
+          type: recordType(r),
+          properties: {},
+          entry: {
+            id: r.id,
+            source: prefix + r.id,
+            values: { "local.level": l },
+          },
+        });
+    }
+    add(klass, level);
+    classes.slice(1).forEach((c, i) => add(c.record, draft.levels[i + 1]));
+    add(index.get(draft.extra), draft.extraLevel);
+    add(record("race"));
+    add(record("background"));
+    if (validSub) add(sub);
+    for (const c of parts.filter((c) => c.type === "five.feat")) add(c.record);
+    for (const id of draft.feats) add(index.get(id));
+    const rules = progression(proposed, total);
+    const plan = skillPlan(
+      rules,
+      draft.picks,
+      prior ? manualTraining(prior, "skills") : new Set(),
+    );
+    const die = Number(String(klass?.fields.hitDie ?? "d8").slice(1)) || 8,
+      con = modifier(draft.scores.con);
+    const oldMax = Number(prior?.properties[key("max")] ?? 0);
+    const hp =
+      draft.hp ??
+      (oldLevel
+        ? oldMax +
+          Math.max(0, level - oldLevel) * Math.max(1, die / 2 + 1 + con)
+        : Math.max(1, die + con) +
+          (level - 1) * Math.max(1, die / 2 + 1 + con));
+    const casting = klass?.tables?.["Class rules"]?.[0];
+    const caps = capacities(casting?.Progression ?? "", level);
+    const single = classes.length <= 1 && !draft.extra;
+    const scale = (key: string) =>
+      rules.scales.get(klass?.name + " · " + key)?.value;
+    return {
+      level,
+      total,
+      klass,
+      die,
+      con,
+      oldMax,
+      hp,
+      threshold,
+      canSub,
+      validSub,
+      rules,
+      plan,
+      caps,
+      single,
+      casting,
+      maxPrepared: scale("max-prepared"),
+      cantrips: scale("cantrips-known"),
+    };
+  }
+  const groups = new Map<string, HTMLDetailsElement>();
+  function group(name: string, summary: string) {
+    const details = el(steps, "details");
+    groups.set(name, details);
+    const head = el(details, "summary");
+    el(head, "strong", name);
+    el(head, "span", summary);
+    details.open = draft.open.includes(name);
+    details.ontoggle = () => {
+      if (!details.isConnected || draft.open.includes(name) === details.open)
+        return;
+      toggle(draft.open, name, details.open);
+      save();
+    };
+    return el(details, "div", "", "stepBody");
+  }
+  function draw() {
+    const scroll = steps.scrollTop;
+    const savedResults = [
+      ...steps.querySelectorAll<HTMLElement>(".guideResults"),
+    ].map((node) => node.scrollTop);
+    const {
+      level,
+      total,
+      klass,
+      die,
+      con,
+      oldMax,
+      hp,
+      threshold,
+      canSub,
+      validSub,
+      rules,
+      plan,
+      caps,
+      single,
+      casting,
+      maxPrepared,
+      cantrips,
+    } = compute();
+    steps.replaceChildren();
+    preview.replaceChildren();
+    groups.clear();
+    error.textContent = "";
+    function choice(
+      host: HTMLElement,
+      k: string,
+      label: string,
+      options: Record5[],
+    ) {
+      const select = el(host, "select");
+      select.ariaLabel = label;
+      select.add(
+        new Option(
+          k === "subclass" ? "Choose subclass later" : "Choose later",
+          "",
+        ),
+      );
+      const old = existing(k);
+      if (old && !index.has(old.entry.source))
+        select.add(new Option(old.title, old.entry.source));
+      for (const r of options) select.add(new Option(r.name, prefix + r.id));
+      select.value =
+        k === "subclass" && !validSub ? "" : (draft.roles[k] ?? "");
+      select.onchange = () => {
+        draft.roles[k] = select.value;
+        if (k === "class") {
+          delete draft.hp;
+          if (draft.extra === select.value) draft.extra = "";
+        }
+        redraw();
+      };
+      const r = select.value ? record(k) : undefined;
+      if (r) {
+        const summary = r.tables?.["Class rules"]?.[0];
+        el(
+          host,
+          "small",
+          summary
+            ? [
+                "Hit die " + r.fields.hitDie,
+                summary.Primary
+                  ? "Primary · " + summary.Primary.toUpperCase()
+                  : "",
+                summary.Casting
+                  ? "Casting · " + summary.Casting.toUpperCase()
+                  : "",
+              ]
+                .filter(Boolean)
+                .join("   /   ")
+            : r.text.slice(0, 185) + (r.text.length > 185 ? "…" : ""),
+        );
+        button(host, "Read " + r.name, () => info(r));
+      }
+    }
+    const career = group(
+      "Class",
+      klass ? klass.name + " · Level " + level : "Choose a class",
+    );
+    const classOptions = rows.filter((r) => r.kind === "class");
+    choice(career, "class", "Class", classOptions);
+    const levels = el(career, "div", "", "guideLine");
+    number(levels, "Level", level, 20, (n) => {
+      draft.levels[0] = n;
+      delete draft.hp;
+    });
+    if (level < 20)
+      button(levels, "Level up", () => {
+        draft.levels[0]++;
+        delete draft.hp;
+        draft.open.push("Hit points");
+        redraw();
+      });
+    if (canSub)
+      choice(
+        career,
+        "subclass",
+        "Subclass",
+        rows.filter(
+          (r) =>
+            r.kind === "subclass" &&
+            r.fields.parent === klass?.fields.identifier,
+        ),
+      );
+    else if (klass)
+      el(career, "small", "Subclass available at level " + threshold);
+    const multi = el(career, "details");
+    el(multi, "summary", "Multiclass");
+    classes
+      .slice(1)
+      .forEach((c, i) =>
+        number(
+          multi,
+          c.title + " level",
+          draft.levels[i + 1],
+          20,
+          (n) => (draft.levels[i + 1] = n),
+        ),
+      );
+    const extra = el(multi, "select");
+    extra.ariaLabel = "Add another class";
+    extra.add(new Option("Add another class…", ""));
+    for (const r of classOptions)
+      if (r !== klass && !classes.some((c) => c.record?.id === r.id))
+        extra.add(new Option(r.name, prefix + r.id));
+    extra.value = draft.extra;
+    extra.onchange = () => {
+      draft.extra = extra.value;
+      redraw();
+    };
+    if (!single) {
+      multi.open = true;
+      if (draft.extra)
+        number(
+          multi,
+          "Additional level",
+          draft.extraLevel,
+          20,
+          (n) => (draft.extraLevel = n),
+        );
+      el(
+        multi,
+        "small",
+        "Set multiclass HP and slots manually. The suggested HP includes only the primary class.",
+      );
+    }
+    for (const [kind, label] of [
+      ["race", "Species"],
+      ["background", "Background"],
+    ]) {
+      choice(
+        group(label, record(kind)?.name ?? "Choose later"),
+        kind,
+        label,
+        rows.filter((r) => r.kind === kind),
+      );
+    }
+    const scores = group(
+      "Ability scores",
+      abilities.map((k) => draft.scores[k]).join(" / "),
+    );
+    el(
+      scores,
+      "small",
+      "Enter final scores, including background adjustments.",
+    );
+    if (casting?.Primary)
+      button(scores, "Suggest scores for " + klass?.name, () => {
+        const priority = [
+          ...new Set([
+            ...casting.Primary.toLowerCase().split(", "),
+            "con",
+            "dex",
+            ...abilities,
+          ]),
+        ].filter((k) => abilities.includes(k));
+        priority.forEach(
+          (k, i) => (draft.scores[k] = [15, 14, 13, 12, 10, 8][i]),
+        );
+        delete draft.hp;
+        redraw();
+      });
+    const grid = el(scores, "div", "", "scoreGrid");
+    for (const k of abilities)
+      number(grid, k.toUpperCase(), draft.scores[k], 30, (v) => {
+        draft.scores[k] = v;
+        delete draft.hp;
+      });
+    const health = group(
+      "Hit points",
+      oldLevel ? oldMax + " → " + hp + " max" : hp + " max",
+    );
+    number(health, "Maximum HP", hp, 99999, (v) => (draft.hp = v));
+    el(
+      health,
+      "small",
+      oldLevel
+        ? "Current damage is preserved. Adjust for house rules or changes to earlier levels."
+        : "First level uses the full hit die and Constitution.",
+    );
+    const gained = Math.max(0, level - Math.max(oldLevel, 1));
+    if (gained) {
+      button(health, "Roll " + gained + "d" + die, () => {
+        const values = roll(gained + "d" + die).values;
+        draft.hp =
+          (oldLevel ? oldMax : Math.max(1, die + con)) +
+          values.reduce((s, n) => s + Math.max(1, n + con), 0);
+        redraw();
+        notice.textContent = "HP rolls · " + values.join(", ");
+      });
+      button(health, "Use average", () => {
+        delete draft.hp;
+        redraw();
+      });
+    }
+    if (plan.length) {
+      const remaining = plan.reduce((s, c) => s + c.count - c.valid.length, 0);
+      const training = group(
+        "Training",
+        remaining ? remaining + " choices left" : "Complete",
+      );
+      for (const c of plan) {
+        el(training, "strong", c.id + " · " + c.valid.length + "/" + c.count);
+        const unavailable = c.options.filter((o) => !c.eligible.includes(o));
+        for (const o of new Set([...c.eligible, ...c.selected])) {
+          const on = c.selected.includes(o);
+          const input = checkbox(
+            training,
+            o +
+              (c.eligible.includes(o)
+                ? ""
+                : " · overlap or missing prerequisite"),
+            on,
+            (v) => {
+              toggle((draft.picks[c.id] ??= []), o, v);
+              redraw();
+            },
+          );
+          input.disabled = !on && c.valid.length >= c.count;
+        }
+        if (unavailable.length)
+          el(
+            training,
+            "small",
+            (c.mode === "expertise"
+              ? "Requires proficiency · "
+              : "Already trained · ") + unavailable.join(", "),
+          );
+      }
+    }
+    function picker(
+      name: string,
+      pool: Record5[],
+      list: string[],
+      spell = false,
+    ) {
+      const host = group(
+        name,
+        list.length
+          ? list
+              .map((id) => index.get(id)?.name)
+              .slice(0, 2)
+              .join(", ") + (list.length > 2 ? " +" + (list.length - 2) : "")
+          : "Optional",
+      );
+      if (pool === items) {
+        const offers = [klass, record("background")].filter(Boolean);
+        for (const source of offers) {
+          const gear = source?.tables?.["Starting equipment"]?.filter(
+            (r) => r.Type === "linked" && index.has(prefix + r.Item),
+          );
+          if (!gear?.length) continue;
+          const kit = el(host, "details");
+          kit.open = draft.open.includes(source!.name + " gear");
+          kit.ontoggle = () => {
+            if (kit.isConnected)
+              toggle(draft.open, source!.name + " gear", kit.open);
+          };
+          el(kit, "summary", source!.name + " · Suggested equipment");
+          el(
+            kit,
+            "small",
+            "Choose individual items. Review quantities, alternatives and missing packs in the rule.",
+          );
+          for (const row of gear) {
+            const id = prefix + row.Item,
+              item = index.get(id)!;
+            checkbox(
+              kit,
+              item.name +
+                (Number(row.Count) > 1 ? " × " + row.Count + " suggested" : ""),
+              list.includes(id),
+              (v) => {
+                toggle(list, id, v);
+                redraw();
+              },
+            );
+          }
+        }
+      }
+      const filter = el(host, "input");
+      filter.type = "search";
+      filter.placeholder = "Search " + name.toLowerCase();
+      filter.ariaLabel = filter.placeholder;
+      filter.value = search[name] ?? "";
+      if (spell) {
+        const max = caps.reduce((m, n, i) => (n ? i + 1 : m), 0);
+        checkbox(host, "Show all levels and classes", allSpells, (v) => {
+          allSpells = v;
+          redraw();
+        });
+        el(
+          host,
+          "small",
+          single && max
+            ? "Through level " +
+                max +
+                " · " +
+                (cantrips ?? 0) +
+                " cantrips · " +
+                (maxPrepared ?? "—") +
+                " prepared" +
+                (klass?.name === "Wizard"
+                  ? " · " +
+                    (6 + 2 * (level - 1)) +
+                    " starting and level-up spells"
+                  : "")
+            : "Choose spells manually.",
+        );
+      }
+      if (spell) {
+        const learned = parts.filter((c) => c.type === "five.spell");
+        if (learned.length)
+          el(
+            host,
+            "small",
+            "Already in spellbook · " +
+              learned.map((c) => c.title).join(", ") +
+              ". Edit existing preparations on the sheet.",
+          );
+      }
+      const chosen = el(host, "div", "", "chosen");
+      for (const id of list) {
+        const r = index.get(id);
+        if (!r) continue;
+        const row = el(chosen, "div", "", "guideLine");
+        button(row, "× " + r.name, () => {
+          toggle(list, id, false);
+          toggle(draft.prepared, id, false);
+          redraw();
+        });
+        if (spell && Number(r.fields.level) > 0)
+          checkbox(row, "Prepared", draft.prepared.includes(id), (v) => {
+            toggle(draft.prepared, id, v);
+            redraw();
+          });
+      }
+      const results = el(host, "div", "", "guideResults");
+      function refresh() {
+        results.replaceChildren();
+        const max = caps.reduce((m, n, i) => (n ? i + 1 : m), 0);
+        const matches = pool.filter((r) => {
+          if (
+            !r.name.toLowerCase().includes(filter.value.trim().toLowerCase()) ||
+            list.includes(prefix + r.id)
+          )
+            return false;
+          if (pool !== items && parts.some((c) => c.record?.id === r.id))
+            return false;
+          if (!spell || allSpells || !single || !max) return true;
+          return (
+            Number(r.fields.level) <= max &&
+            String(r.fields.classes).split(", ").includes(klass!.name)
+          );
+        });
+        if (!matches.length) el(results, "small", "No matching choices.");
+        let limit = 30;
+        function render(start: number) {
+          for (const r of matches.slice(start, limit)) {
+            const row = el(results, "div", "", "guideLine");
+            button(
+              row,
+              (spell
+                ? (Number(r.fields.level) ? "L" + r.fields.level : "Cantrip") +
+                  " · "
+                : "") + r.name,
+              () => info(r),
+            );
+            const add = button(row, "Add", () => {
+              list.push(prefix + r.id);
+              if (spell && Number(r.fields.level) > 0)
+                draft.prepared.push(prefix + r.id);
+              redraw();
+            });
+            add.ariaLabel = "Add " + r.name;
+          }
+          if (matches.length > limit) {
+            const more = button(results, "Show more", () => {
+              more.remove();
+              limit += 30;
+              render(limit - 30);
+            });
+          }
+        }
+        render(0);
+      }
+      filter.oninput = () => {
+        search[name] = filter.value;
+        refresh();
+      };
+      refresh();
+    }
+    picker("Equipment", items, draft.items);
+    picker(
+      "Feats",
+      rows.filter((r) => r.kind === "feat"),
+      draft.feats,
+    );
+    if (
+      caps.some(Boolean) ||
+      draft.book.length ||
+      !single ||
+      parts.some((c) => c.type === "five.spell") ||
+      allSpells
+    ) {
+      picker("Spellbook", spells, draft.book, true);
+    } else
+      button(steps, "Add spells from another source", () => {
+        allSpells = true;
+        draft.open.push("Spellbook");
+        redraw();
+      });
+    if (single && caps.some(Boolean)) {
+      const resources = group("Spell slots", caps.filter(Boolean).join(" / "));
+      checkbox(
+        resources,
+        "Apply class limits and preserve spent slots",
+        draft.autoSlots,
+        (v) => {
+          draft.autoSlots = v;
+          redraw();
+        },
+      );
+      const current = prior ? slots(prior).counts : [];
+      for (const [i, n] of caps.entries())
+        if (n || current[i]?.[1])
+          el(
+            resources,
+            "small",
+            "Level " + (i + 1) + " · " + (current[i]?.[1] ?? 0) + " → " + n,
+          );
+    }
+    const identity = group("Identity", draft.name || "Adventurer");
+    const name = el(el(identity, "label", "Character name"), "input");
+    name.maxLength = 250;
+    name.value = draft.name;
+    name.oninput = () => {
+      draft.name = name.value;
+      title.textContent = draft.name || "Adventurer";
+      identity.parentElement!.querySelector("summary span")!.textContent =
+        title.textContent;
+      save();
+    };
+    el(preview, "small", "CHARACTER PREVIEW");
+    const title = el(preview, "h2", draft.name || "Adventurer");
+    el(
+      preview,
+      "p",
+      [
+        record("race")?.name,
+        klass?.name,
+        validSub ? record("subclass")?.name : null,
+        record("background")?.name,
+      ]
+        .filter(Boolean)
+        .join(" · "),
+    );
+    const stats = el(preview, "div", "", "guideStats");
+    const stat = (name: string, v: string | number) => {
+      const card = el(stats, "div");
+      el(card, "small", name);
+      el(card, "strong", String(v));
+    };
+    stat("Level", total);
+    stat("Max HP", hp);
+    stat("Proficiency", "+" + proficiency(total));
+    if (casting?.Casting) {
+      const bonus =
+        proficiency(total) + modifier(draft.scores[casting.Casting]);
+      stat("Spell DC", 8 + bonus);
+      stat("Spell attack", (bonus >= 0 ? "+" : "") + bonus);
+    }
+    if (prior)
+      el(
+        preview,
+        "small",
+        "Existing inventory, spells and notes stay on the sheet.",
+      );
+    const actions = [
+      ...draft.prepared,
+      ...draft.book.filter((id) => Number(index.get(id)?.fields.level) === 0),
+      ...draft.items.filter((id) => index.get(id)?.kind === "weapon"),
+    ];
+    if (actions.length) {
+      el(preview, "h3", "Spells & weapons");
+      for (const id of actions) {
+        const r = index.get(id);
+        if (r)
+          button(
+            preview,
+            r.name + (r.kind === "weapon" ? " · equip to use" : ""),
+            () => info(r),
+          );
+      }
+    }
+    if (rules.granted.length) el(preview, "h3", "Granted features");
+    for (const r of rules.granted) button(preview, r.name, () => info(r));
+    const review = group("Review", rules.granted.length + " grants");
+    const notes = [...rules.warnings];
+    if (!klass) notes.push("Choose your starting class.");
+    if (canSub && !validSub) notes.push("Subclass undecided.");
+    if (draft.roles.subclass && !validSub)
+      notes.push(
+        "The previous subclass no longer applies. Saving removes its link.",
+      );
+    for (const c of plan)
+      if (c.valid.length < c.count || c.valid.length !== c.selected.length)
+        notes.push(
+          c.id + " · " + c.valid.length + " of " + c.count + " eligible.",
+        );
+    const known = parts.filter((c) => c.type === "five.spell");
+    const prepared =
+      known.filter(
+        (c) =>
+          c.entry.values["local.prepared"] &&
+          Number(c.properties[key("level")]) > 0,
+      ).length + draft.prepared.length;
+    const tricks =
+      draft.book.filter((id) => Number(index.get(id)?.fields.level) === 0)
+        .length +
+      known.filter((c) => Number(c.properties[key("level")]) === 0).length;
+    if (maxPrepared && prepared !== maxPrepared)
+      notes.push("Prepared spells · " + prepared + " of " + maxPrepared + ".");
+    if (cantrips && tricks !== cantrips)
+      notes.push("Cantrips · " + tricks + " of " + cantrips + ".");
+    const highest = caps.reduce((m, n, i) => (n ? i + 1 : m), 0);
+    for (const id of draft.book) {
+      const spell = index.get(id);
+      if (
+        single &&
+        spell &&
+        (!String(spell.fields.classes)
+          .split(", ")
+          .includes(klass?.name ?? "") ||
+          Number(spell.fields.level) > highest)
+      )
+        notes.push(
+          spell.name +
+            " is outside the current class or level. Keep it for a house rule or remove it.",
+        );
+    }
+    if (!record("race")) notes.push("Species undecided.");
+    if (!record("background")) notes.push("Background undecided.");
+    for (const row of klass?.tables?.["Ability improvements"] ?? [])
+      if (+row.Level > oldLevel && +row.Level <= level)
+        notes.push(
+          "Level " +
+            row.Level +
+            " · " +
+            row.Name +
+            ". Apply your choice under Ability scores or Feats.",
+        );
+    if (oldLevel && level < oldLevel)
+      notes.push(
+        "Level decreased. Check maximum HP and existing spell preparations.",
+      );
+    if (!single) notes.push("Review multiclass requirements and spell slots.");
+    for (const line of notes) el(review, "p", line);
+    if (!notes.length) el(review, "p", "No outstanding guided choices.");
+    el(
+      review,
+      "small",
+      "Review feats, equipment, ability improvements and special rules at the table. You can finish with open choices.",
+    );
+    if (notes.length)
+      button(preview, "Review " + notes.length + " notes", () => {
+        groups.get("Review")!.open = true;
+        review.scrollIntoView({ block: "nearest" });
+      });
+    steps
+      .querySelectorAll<HTMLElement>(".guideResults")
+      .forEach((node, i) => (node.scrollTop = savedResults[i] ?? 0));
+    steps.scrollTop = scroll;
+  }
+  function redraw() {
+    save();
+    draw();
+  }
+  function submit() {
+    const { level, total, klass, hp, oldMax, single, caps, validSub } =
+      compute();
+    if (!klass) {
+      error.textContent = "Choose a class first.";
+      groups.get("Class")!.open = true;
+      return;
+    }
+    if (
+      total > 20 ||
+      (draft.extra === draft.roles.class && draft.extra) ||
+      classes.slice(1).some((c) => c.record?.id === klass.id)
+    ) {
+      error.textContent = "Choose distinct classes totaling at most 20 levels.";
+      return;
+    }
+    if (
+      (page &&
+        (w.pages.get(page.id) !== page ||
+          page.revision !== initial.revision ||
+          !w.editable(page))) ||
+      !w.enabled("five.revised")
+    ) {
+      error.textContent =
+        "The character or permissions changed. Reopen to review.";
+      return;
+    }
+    if (
+      page &&
+      kinds.some((k) => {
+        const e = existing(k)?.entry;
+        return (
+          e?.instance &&
+          (draft.roles[k] !== e.source || (k === "subclass" && !validSub))
+        );
+      })
+    ) {
+      error.textContent =
+        "This would replace a customized instance. Change its link in Notebook first.";
+      return;
+    }
+    const dest =
+      page ??
+      w.create(
+        "five.pc",
+        draft.name.trim() || "Adventurer",
+        w.list.find(
+          (x) =>
+            w.editable(x) && isType(x.database?.defaultType ?? "", "core.pc"),
+        )?.id ??
+          w.scope ??
+          null,
+      );
+    const data = readSheet(w, dest),
+      db = dest.database!;
+    data.title = draft.name.trim() || dest.title;
+    for (const k of abilities) data.properties[key(k)] = draft.scores[k];
+    if (!oldLevel || draft.hp !== undefined || oldLevel !== level) {
+      data.properties[key("max")] = hp;
+      const before = Number(data.properties[key("hp")]);
+      data.properties[key("hp")] = oldLevel
+        ? Math.max(0, Math.min(hp, before + hp - oldMax))
+        : hp;
+    }
+    if (!page)
+      data.properties[key("speed")] =
+        record("race")?.name === "Goliath" ? 35 : 30;
+    if (draft.autoSlots && single && caps.some(Boolean)) applySlots(data, caps);
+    writeSheet(w, dest, data);
+    writePicks(w.docs.get(dest.id)!, draft.picks);
+    for (const k of kinds) {
+      const old = existing(k)?.entry,
+        source = k === "subclass" && !validSub ? "" : draft.roles[k];
+      if (old && !source) {
+        db.entries = db.entries!.filter((e) => e.id !== old.id);
+        continue;
+      }
+      const entry = old ?? (source ? addMember(w, db, source) : undefined);
+      if (!entry) continue;
+      if (old && source !== old.source) {
+        delete old.instance;
+        old.source = source;
+        if (db.defaultKind === "instance") convert(w, old);
+      }
+      if (k === "class") entry.values["local.level"] = level;
+    }
+    classes
+      .slice(1)
+      .forEach((c, i) => (c.entry.values["local.level"] = draft.levels[i + 1]));
+    if (draft.extra)
+      addMember(w, db, draft.extra, { "local.level": draft.extraLevel });
+    for (const id of [...draft.items, ...draft.feats]) addMember(w, db, id);
+    for (const id of draft.book)
+      addMember(w, db, id, {
+        "local.prepared":
+          draft.prepared.includes(id) || !Number(index.get(id)?.fields.level),
+      });
+    if (!onboard) w.commit(dest);
+    clear();
+    dialog.close();
+    show(dest);
+  }
+  button(footer, "Discard", () => {
+    clear();
+    dialog.close();
+  });
+  button(footer, "Save draft & close", () => {
+    if (save()) dialog.close();
+  });
+  button(footer, page ? "Save changes" : "Create character", submit).className =
+    "accent";
+  draw();
+}

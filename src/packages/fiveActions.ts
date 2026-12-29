@@ -1,3 +1,4 @@
+import type { Area } from "../areas.ts";
 import { spellAbility } from "./fiveMath.ts";
 import { composition, definitions } from "./components.ts";
 import { isType } from "./policy.ts";
@@ -60,6 +61,40 @@ export type Activity = {
     scale?: number;
   }[];
 };
+export function spellArea(a?: Activity): Area | undefined {
+  if (
+    !a?.size ||
+    !Number.isFinite(a.size) ||
+    a.size <= 0 ||
+    (a.units && a.units !== "ft")
+  )
+    return;
+  const shape = ["sphere", "radius", "circle", "cylinder"].includes(
+    a.shape ?? "",
+  )
+    ? "circle"
+    : a.shape;
+  if (
+    shape !== "cone" &&
+    shape !== "cube" &&
+    shape !== "square" &&
+    shape !== "line" &&
+    shape !== "circle"
+  )
+    return;
+  const width = Number(a.width),
+    angle = Number(a.angle);
+  return {
+    shape,
+    size: a.size / 5,
+    origin:
+      shape === "cone" || shape === "line" || a.origin === "self"
+        ? "caster"
+        : "point",
+    width: width > 0 && Number.isFinite(width) ? width / 5 : undefined,
+    angle: angle > 0 && angle < 180 ? angle : undefined,
+  };
+}
 let records: Record5[] = [];
 const byId = definitions,
   spells = new Map<string, Record5 | undefined>();
@@ -201,12 +236,8 @@ export function fiveActions(ctx: Context): PlayAction[] {
           ? Array.from(new Set([casting, "int", "wis", "cha"].filter(Boolean)))
           : undefined;
       const range = a?.distance ? Math.ceil(a.distance / 5) : undefined;
-      const radius =
-        a?.size &&
-        (!a.units || a.units === "ft") &&
-        ["sphere", "radius", "cylinder"].includes(a.shape ?? "")
-          ? a.size / 5
-          : undefined;
+      const area = spellArea(a);
+      const radius = area?.shape === "circle" ? area.size : undefined;
       const auto =
         !!a &&
         !a.manual &&
@@ -251,17 +282,20 @@ export function fiveActions(ctx: Context): PlayAction[] {
         detail: basic,
         range,
         radius,
-        target: !a
-          ? "optional"
-          : a.selfOnly
-            ? "self"
-            : radius
-              ? "area"
-              : a.shape || a.multiple
-                ? "multiple"
-                : a.attack || a.parts.length || a.save
-                  ? "single"
-                  : "optional",
+        area,
+        target: area
+          ? "area"
+          : !a
+            ? "optional"
+            : a.selfOnly
+              ? "self"
+              : radius
+                ? "area"
+                : a.shape || a.multiple
+                  ? "multiple"
+                  : a.attack || a.parts.length || a.save
+                    ? "single"
+                    : "optional",
         response:
           a?.save && abilities.some((ab) => ab === a.save)
             ? { id: a.save + "Save", label: a.save.toUpperCase() + " save" }
