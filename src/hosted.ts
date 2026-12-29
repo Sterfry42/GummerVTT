@@ -1,6 +1,6 @@
-import {actionButton} from "./commands";
-import {openPageSheet} from "./entityUI";
-import {confirmAction} from "./popup";
+import { actionButton } from "./commands";
+import { openPageSheet } from "./entityUI";
+import { confirmAction } from "./popup";
 import { face } from "./identity";
 import { isType } from "./packages/policy";
 import { appearance } from "./home";
@@ -53,7 +53,7 @@ function el<K extends keyof HTMLElementTagNameMap>(
   return n;
 }
 function button(h: HTMLElement, label: string, fn: () => void) {
-  return actionButton(h,{label,run:fn});
+  return actionButton(h, { label, run: fn });
 }
 function field(h: HTMLElement, label: string, type = "text") {
   const input = el(h, "input");
@@ -312,7 +312,11 @@ export async function lobby() {
       );
       if (!u.admin)
         action(row, "Delete user", async () => {
-          if (await confirmAction("Delete " + u.name + " and remove all memberships?"))
+          if (
+            await confirmAction(
+              "Delete " + u.name + " and remove all memberships?",
+            )
+          )
             await change({ op: "deleteUser", account: u.id });
         });
     }
@@ -879,12 +883,16 @@ export function joinHosted(
     document.querySelectorAll("#bar .shortcut").forEach((n) => n.remove());
     if (me.role === "player") {
       const pc = w.pages.get(next.active!);
-      if(pc){
-        const own=face(w,{page:pc,title:"Open sheet · "+pc.title,action:()=>{
-          openPageSheet(w,pc,openPage,()=>refresh(true))
-        }})
-        own.classList.add("shortcut","ownCharacter")
-        document.getElementById("bar")!.append(own)
+      if (pc) {
+        const own = face(w, {
+          page: pc,
+          title: "Open sheet · " + pc.title,
+          action: () => {
+            openPageSheet(w, pc, openPage, () => refresh(true));
+          },
+        });
+        own.classList.add("shortcut", "ownCharacter");
+        document.getElementById("bar")!.append(own);
       }
       if (scene)
         button(document.getElementById("bar")!, "Table", () =>
@@ -895,7 +903,10 @@ export function joinHosted(
     document.getElementById("workspace")!.hidden = false;
     if (pagesChanged && w.active.database) full = true;
     if (full || own || pagesChanged) refresh(full);
-    if (!full && changedReferences.size){w.refreshCards?.(changedReferences);window.dispatchEvent(new Event("structured-update"))}
+    if (!full && changedReferences.size) {
+      w.refreshCards?.(changedReferences);
+      window.dispatchEvent(new Event("structured-update"));
+    }
     if (changedPC && !preview && types.get(w.active.typeId)?.sheet?.open)
       document
         .querySelector<HTMLButtonElement>(
@@ -1077,7 +1088,9 @@ export function joinHosted(
       if (member.role !== "gm")
         button(row, "Revoke", async () => {
           if (
-            await confirmAction("Disconnect " + member.name + " and remove membership?")
+            await confirmAction(
+              "Disconnect " + member.name + " and remove membership?",
+            )
           ) {
             send({ op: "revoke", user: member.id });
             d.close();

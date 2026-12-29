@@ -175,10 +175,10 @@ export function boardPanels(
       }
     };
     bar.append(title);
-    const more=actionButton(bar,{label:"⋯",run:()=>{}})
-    more.ariaLabel=title.ariaLabel
-    more.setAttribute("aria-haspopup","menu")
-    more.onclick=e=>panel.oncontextmenu?.call(panel,e)
+    const more = actionButton(bar, { label: "⋯", run: () => {} });
+    more.ariaLabel = title.ariaLabel;
+    more.setAttribute("aria-haspopup", "menu");
+    more.onclick = (e) => panel.oncontextmenu?.call(panel, e);
     const save = () => {
       state.view = w.active.id;
       layout[key] = state;
@@ -317,7 +317,7 @@ export function boardPanels(
         return;
       contextMenu(
         e,
-        resolve(w, { kind: "panel", panel:def.id,id: def.id }, [
+        resolve(w, { kind: "panel", panel: def.id, id: def.id }, [
           ...(["left", "right", "bottom", "float"] as Dock[]).map((side) => ({
             label: side === "float" ? "Float" : "Dock " + side,
             enabled: () => !state.locked && state.dock !== side,
@@ -433,7 +433,8 @@ export function boardPanels(
   const open = (e: Event) => controls.get((e as CustomEvent).detail)?.(true);
   shell.addEventListener("open-panel", open);
   const reset: Action = {
-    id:"layout.reset",label: "Reset workspace layout",
+    id: "layout.reset",
+    label: "Reset workspace layout",
     run: () => {
       for (const key of Object.keys(layout))
         if (key.startsWith(prefix) || entries.has(key)) delete layout[key];
@@ -446,7 +447,8 @@ export function boardPanels(
   const commands = (): Action[] => [
     reset,
     ...[...entries.values()].map(({ def }) => ({
-      id:"panel.open."+def.id,label: "Open " + def.title,
+      id: "panel.open." + def.id,
+      label: "Open " + def.title,
       run: () => controls.get(def.id)?.(true),
     })),
   ];
@@ -480,7 +482,9 @@ export function boardPanels(
       const header = entry.panel.querySelector<HTMLElement>(".panelHead b")!;
       header.textContent = name;
       header.ariaLabel = "Panel actions for " + name;
-      entry.panel.querySelector<HTMLElement>('.panelHead [aria-haspopup="menu"]')!.ariaLabel = "Panel actions for " + name;
+      entry.panel.querySelector<HTMLElement>(
+        '.panelHead [aria-haspopup="menu"]',
+      )!.ariaLabel = "Panel actions for " + name;
       entry.panel.querySelector<HTMLElement>(
         ".panelHead button:last-child",
       )!.ariaLabel = "Close " + name;

@@ -1,7 +1,7 @@
-import {searchField} from "./controls";
-import {entryDefaults,type SavedView} from "./catalog";
-import {popup,confirmAction,inform} from "./popup";
-import {face} from "./identity";
+import { searchField } from "./controls";
+import { entryDefaults, type SavedView } from "./catalog";
+import { popup, confirmAction, inform } from "./popup";
+import { face } from "./identity";
 import { contextMenu, pickAction, type Action } from "./commands";
 import type { Workspace } from "./storage";
 import { entry, lookup } from "./library";
@@ -46,15 +46,19 @@ export function pickEntry(
   base = "",
   open?: (p: Page) => void,
   createType = "core.page",
-  view?:SavedView,
+  view?: SavedView,
 ) {
   const d = document.createElement("dialog"),
     list = document.createElement("div");
   const structural = !db.database!.explicitOnly && !replace;
   d.className = "entryPicker";
   d.ariaLabel = replace ? "Replace source" : "Add entry";
-  const q=searchField(d, structural?"Move an existing page here":"Search pages and libraries",draw);
-  q.maxLength=60;
+  const q = searchField(
+    d,
+    structural ? "Move an existing page here" : "Search pages and libraries",
+    draw,
+  );
+  q.maxLength = 60;
   button(d, "Close", () => d.close());
   d.append(list);
   function draw() {
@@ -68,16 +72,24 @@ export function pickEntry(
       (w.referee || (w.personalParent(db.id) && personalType(createType)))
     ) {
       const title = q.value.trim();
-      button(list, "Create " + (types.get(createType)?.label ?? "page") + " “" + title + "”", () => {
-        if (!d.open || !w.editable(db)||w.pages.get(db.id)!==db) return;
-        const p = w.create(createType, title, db.id);
-        link(db.database!, p.id,entryDefaults(db.database!,view,p.typeId));
-        saveEntries(w, db);
-        d.close();
-        refresh();
-        window.dispatchEvent(new Event("page-tree"));
-        open(p);
-      });
+      button(
+        list,
+        "Create " +
+          (types.get(createType)?.label ?? "page") +
+          " “" +
+          title +
+          "”",
+        () => {
+          if (!d.open || !w.editable(db) || w.pages.get(db.id) !== db) return;
+          const p = w.create(createType, title, db.id);
+          link(db.database!, p.id, entryDefaults(db.database!, view, p.typeId));
+          saveEntries(w, db);
+          d.close();
+          refresh();
+          window.dispatchEvent(new Event("page-tree"));
+          open(p);
+        },
+      );
     }
     function option(
       source: string,
@@ -88,7 +100,7 @@ export function pickEntry(
       const line = document.createElement("div");
       line.className = "entryChoice";
       list.append(line);
-      const use = async (copySource=false) => {
+      const use = async (copySource = false) => {
         if (
           !d.open ||
           !w.editable(db) ||
@@ -98,8 +110,12 @@ export function pickEntry(
             !db.database?.entries?.includes(replace))
         )
           return;
-        if(!w.list.some(p=>p.id===source&&!p.boardOnly) && !entry(w,source))return;
-        const id=copySource&&copy&&w.referee?copy().id:source;
+        if (
+          !w.list.some((p) => p.id === source && !p.boardOnly) &&
+          !entry(w, source)
+        )
+          return;
+        const id = copySource && copy && w.referee ? copy().id : source;
         if (structural) {
           if (!(await movePage(w, id, db))) return;
           d.close();
@@ -115,7 +131,16 @@ export function pickEntry(
           }
           replace.source = id;
           delete replace.unresolved;
-        } else link(db.database!, id,entryDefaults(db.database!,view,w.pages.get(id)?.typeId??entry(w,id)?.typeId));
+        } else
+          link(
+            db.database!,
+            id,
+            entryDefaults(
+              db.database!,
+              view,
+              w.pages.get(id)?.typeId ?? entry(w, id)?.typeId,
+            ),
+          );
         saveEntries(w, db);
         d.close();
         refresh();
@@ -123,7 +148,7 @@ export function pickEntry(
       const name = document.createElement("span");
       name.textContent = title + " · " + detail;
       const page = w.pages.get(source);
-      if(page)name.prepend(face(w,{page}));
+      if (page) name.prepend(face(w, { page }));
       line.append(name);
       button(line, structural ? "Move here" : replace ? "Relink" : "Link", () =>
         use(),
@@ -161,17 +186,22 @@ export function pickEntry(
     if (!list.childElementCount)
       list.textContent = "Type a name to find a page or library entry.";
   }
-  d.onkeydown=(e)=>{
-    if(e.key==="Enter" && e.target===q){
+  d.onkeydown = (e) => {
+    if (e.key === "Enter" && e.target === q) {
       e.preventDefault();
       // Prefer existing results over creating a new page on Enter.
-      (list.querySelector<HTMLButtonElement>(".entryChoice button")??list.querySelector("button"))?.click();
+      (
+        list.querySelector<HTMLButtonElement>(".entryChoice button") ??
+        list.querySelector("button")
+      )?.click();
     }
-    if(e.key!=="ArrowDown" && e.key!=="ArrowUp")return;
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
     e.preventDefault();
-    const options=[q,...list.querySelectorAll("button")];
-    const i=options.findIndex(n=>n===document.activeElement);
-    options[(i+options.length+(e.key==="ArrowDown"?1:-1))%options.length].focus();
+    const options = [q, ...list.querySelectorAll("button")];
+    const i = options.findIndex((n) => n === document.activeElement);
+    options[
+      (i + options.length + (e.key === "ArrowDown" ? 1 : -1)) % options.length
+    ].focus();
   };
   draw();
   document.body.append(d);
@@ -189,14 +219,34 @@ function canMove(w: Workspace, db: Page, p: Page) {
     !descendants(w.list, p.id).includes(db)
   );
 }
-export async function movePage(w:Workspace,id:string, destination:Page|null) {
+export async function movePage(
+  w: Workspace,
+  id: string,
+  destination: Page | null,
+) {
   const p = w.pages.get(id);
   if (!p) return false;
   const original = p.parentId;
-  const valid = () => w.pages.get(id) === p && w.list.includes(p) && p.parentId === original &&
-    (destination ? w.list.includes(destination) && canMove(w,destination,p) : w.referee && w.editable(p) && !w.scope && !!original);
-  if (!valid() || !(await confirmAction("Move “" + p.title + "” into “" +
-      (destination?.title ?? "Workspace") + "”? Nested pages move too. Inherited access may change.", "Move")) || !valid()) return false;
+  const valid = () =>
+    w.pages.get(id) === p &&
+    w.list.includes(p) &&
+    p.parentId === original &&
+    (destination
+      ? w.list.includes(destination) && canMove(w, destination, p)
+      : w.referee && w.editable(p) && !w.scope && !!original);
+  if (
+    !valid() ||
+    !(await confirmAction(
+      "Move “" +
+        p.title +
+        "” into “" +
+        (destination?.title ?? "Workspace") +
+        "”? Nested pages move too. Inherited access may change.",
+      "Move",
+    )) ||
+    !valid()
+  )
+    return false;
   p.parentId = destination?.id ?? null;
   w.commit(p);
   window.dispatchEvent(new Event("page-tree"));
@@ -208,7 +258,7 @@ export function allowDrop(
   w: Workspace,
   db: Page,
   draw: () => void,
-  activeView?:()=>SavedView,
+  activeView?: () => SavedView,
 ) {
   host.ondragover = (e) => {
     if (e.dataTransfer?.types.includes(pageDrag)) {
@@ -232,11 +282,19 @@ export function allowDrop(
     )
       return;
     if (!db.database!.explicitOnly) {
-      if (!(await movePage(w,id,db))) return;
+      if (!(await movePage(w, id, db))) return;
       draw();
       return;
     }
-    link(db.database!, id,entryDefaults(db.database!,activeView?.(),w.pages.get(id)?.typeId??entry(w,id)?.typeId));
+    link(
+      db.database!,
+      id,
+      entryDefaults(
+        db.database!,
+        activeView?.(),
+        w.pages.get(id)?.typeId ?? entry(w, id)?.typeId,
+      ),
+    );
     saveEntries(w, db);
     draw();
   };
@@ -312,72 +370,129 @@ export function editLocal(
   }
   root.append(control);
 }
-function give(w:Workspace,db:Page,row:Membership,refresh:()=>void,preferred?:Page,stillValid=()=>true){
-    const data=db.database!
-    const valid=()=>stillValid()&&w.editable(db)&&w.pages.get(db.id)===db&&db.database===data&&data.entries?.includes(row)
-    if(!valid())return
-    const targets = w.list.filter(
-      (p) =>
-        p !== db &&
-        w.editable(p) &&
-        p.database?.explicitOnly &&
-        p.database.localFields?.some((f) => f.id === "local.quantity"),
-    );
-    if (!targets.length)
-      return inform("No editable recipient. Ask the GM to give this item.");
-    const content = document.createElement("div"),
-      select = document.createElement("select"),
-      qty = document.createElement("input");
-    const title = w.pages.get(row.source)?.title ?? entry(w,row.source)?.title ?? "item";
-    select.ariaLabel = "Recipient";
-    for (const p of targets) select.add(new Option(p.title, p.id));
-    if(preferred){
-      if(!targets.includes(preferred))return inform("That recipient is no longer available.")
-      select.value=preferred.id
-    }
-    qty.type = "number";
-    qty.min = "1";
-    qty.required = true;
-    qty.max = String(row.values["local.quantity"] ?? 1);
-    qty.value = "1";
-    qty.ariaLabel = "Quantity";
-    content.append(face(w,{page:db})," From ",db.title," to ",targets.length === 1 ? targets[0].title : select);
-    if (+qty.max > 1) content.append(" · Quantity ",qty);
-    void popup({
-      title:"Give " + title,
-      submit:"Give",
-      content,
-      focus:targets.length>1?select:+qty.max>1?qty:undefined,
-      onSubmit:()=>{
-        const dest = targets.find((p) => p.id === select.value);
-        if (
-          !dest || !valid() || w.pages.get(dest.id) !== dest ||
-          !w.editable(dest) || !dest.database?.explicitOnly ||
-          !transfer(data,dest.database,row,qty.valueAsNumber)
-        ) throw Error("Check quantity and recipient. No items transferred.");
-        w.commitTogether([db,dest]);
-        refresh();
-        window.dispatchEvent(new Event("property-update"));
-      },
-    });
+function give(
+  w: Workspace,
+  db: Page,
+  row: Membership,
+  refresh: () => void,
+  preferred?: Page,
+  stillValid = () => true,
+) {
+  const data = db.database!;
+  const valid = () =>
+    stillValid() &&
+    w.editable(db) &&
+    w.pages.get(db.id) === db &&
+    db.database === data &&
+    data.entries?.includes(row);
+  if (!valid()) return;
+  const targets = w.list.filter(
+    (p) =>
+      p !== db &&
+      w.editable(p) &&
+      p.database?.explicitOnly &&
+      p.database.localFields?.some((f) => f.id === "local.quantity"),
+  );
+  if (!targets.length)
+    return inform("No editable recipient. Ask the GM to give this item.");
+  const content = document.createElement("div"),
+    select = document.createElement("select"),
+    qty = document.createElement("input");
+  const title =
+    w.pages.get(row.source)?.title ?? entry(w, row.source)?.title ?? "item";
+  select.ariaLabel = "Recipient";
+  for (const p of targets) select.add(new Option(p.title, p.id));
+  if (preferred) {
+    if (!targets.includes(preferred))
+      return inform("That recipient is no longer available.");
+    select.value = preferred.id;
   }
+  qty.type = "number";
+  qty.min = "1";
+  qty.required = true;
+  qty.max = String(row.values["local.quantity"] ?? 1);
+  qty.value = "1";
+  qty.ariaLabel = "Quantity";
+  content.append(
+    face(w, { page: db }),
+    " From ",
+    db.title,
+    " to ",
+    targets.length === 1 ? targets[0].title : select,
+  );
+  if (+qty.max > 1) content.append(" · Quantity ", qty);
+  void popup({
+    title: "Give " + title,
+    submit: "Give",
+    content,
+    focus: targets.length > 1 ? select : +qty.max > 1 ? qty : undefined,
+    onSubmit: () => {
+      const dest = targets.find((p) => p.id === select.value);
+      if (
+        !dest ||
+        !valid() ||
+        w.pages.get(dest.id) !== dest ||
+        !w.editable(dest) ||
+        !dest.database?.explicitOnly ||
+        !transfer(data, dest.database, row, qty.valueAsNumber)
+      )
+        throw Error("Check quantity and recipient. No items transferred.");
+      w.commitTogether([db, dest]);
+      refresh();
+      window.dispatchEvent(new Event("property-update"));
+    },
+  });
+}
 
 // Inventory transfers act on writable page collections. An independent
 // instance cannot safely use its definition's inventory as its own.
-export function giveActions(w:Workspace,source:Page|undefined,dest:Page|undefined,valid:()=>boolean,refresh:()=>void):Action[]{
- const inventory=(p:Page)=>w.editable(p)&&p.database?.explicitOnly&&p.database.localFields?.some(f=>f.id==="local.quantity")
- if(!source||!dest||source===dest||!inventory(source)||!inventory(dest))return []
- const choices:Action[]=[]
- for(const row of source.database?.entries??[]){
-   if(row.implicit||row.unresolved||row.source.startsWith("restricted:"))continue
-   const item=w.pages.get(row.source)??entry(w,row.source)
-   if(!item||!isType(item.typeId,"core.item"))continue
-   choices.push({id:"give."+row.id,label:item.title,contextLabel:"×"+(row.values["local.quantity"]??1),run:()=>give(w,source,row,refresh,dest,valid)})
- }
- if(!choices.length)return []
- return [{id:JSON.stringify(["give",source.id,dest.id]),label:"Give item",keywords:choices.map(c=>c.label),rank:0,
- contextLabel:source.title+" → "+dest.title,permitted:()=>valid()&&!!inventory(source)&&!!inventory(dest),
- run:()=>choices.length===1?choices[0].run():void pickAction("Give to "+dest.title,choices)}]
+export function giveActions(
+  w: Workspace,
+  source: Page | undefined,
+  dest: Page | undefined,
+  valid: () => boolean,
+  refresh: () => void,
+): Action[] {
+  const inventory = (p: Page) =>
+    w.editable(p) &&
+    p.database?.explicitOnly &&
+    p.database.localFields?.some((f) => f.id === "local.quantity");
+  if (
+    !source ||
+    !dest ||
+    source === dest ||
+    !inventory(source) ||
+    !inventory(dest)
+  )
+    return [];
+  const choices: Action[] = [];
+  for (const row of source.database?.entries ?? []) {
+    if (row.implicit || row.unresolved || row.source.startsWith("restricted:"))
+      continue;
+    const item = w.pages.get(row.source) ?? entry(w, row.source);
+    if (!item || !isType(item.typeId, "core.item")) continue;
+    choices.push({
+      id: "give." + row.id,
+      label: item.title,
+      contextLabel: "×" + (row.values["local.quantity"] ?? 1),
+      run: () => give(w, source, row, refresh, dest, valid),
+    });
+  }
+  if (!choices.length) return [];
+  return [
+    {
+      id: JSON.stringify(["give", source.id, dest.id]),
+      label: "Give item",
+      keywords: choices.map((c) => c.label),
+      rank: 0,
+      contextLabel: source.title + " → " + dest.title,
+      permitted: () => valid() && !!inventory(source) && !!inventory(dest),
+      run: () =>
+        choices.length === 1
+          ? choices[0].run()
+          : void pickAction("Give to " + dest.title, choices),
+    },
+  ];
 }
 export function rowMenu(
   root: HTMLElement,
@@ -441,9 +556,10 @@ export function rowMenu(
       }),
     );
   }
-  const add = (id:string,label: string, run: () => void) =>
+  const add = (id: string, label: string, run: () => void) =>
     actions.push({
-      id, destructive:id==="entry.remove",
+      id,
+      destructive: id === "entry.remove",
       label,
       run: () => {
         if (valid()) run();
@@ -454,36 +570,37 @@ export function rowMenu(
     data.explicitOnly &&
     data.localFields?.some((f) => f.id === "local.quantity")
   )
-    add("entry.give","Give item…", ()=>give(w,db,row,refresh));
+    add("entry.give", "Give item…", () => give(w, db, row, refresh));
   if (
     w.referee &&
     (entry(w, row.source)?.copy || w.pages.get(row.source)?.parentId)
   )
-    add("entry.customize","Customize a copy", customize);
-  add("entry.duplicate","Duplicate entry", () => {
+    add("entry.customize", "Customize a copy", customize);
+  add("entry.duplicate", "Duplicate entry", () => {
     link(data, row.source, row.values);
     saveEntries(w, db);
     refresh();
   });
-  add("entry.replace","Replace source", () => pickEntry(w, db, refresh, row));
+  add("entry.replace", "Replace source", () => pickEntry(w, db, refresh, row));
   add(
-    "entry.remove",item && db.typeId === "five.pc"
+    "entry.remove",
+    item && db.typeId === "five.pc"
       ? "Remove from inventory"
       : "Remove from collection",
     remove,
   );
   if (standalone) {
     const menu = entryButton(root);
-    menu.onclick = root.oncontextmenu = (e) => contextMenu(e,actions);
+    menu.onclick = root.oncontextmenu = (e) => contextMenu(e, actions);
   }
   return actions;
 }
-export function entryButton(root:HTMLElement) {
+export function entryButton(root: HTMLElement) {
   const menu = document.createElement("button");
-  menu.type="button";
-  menu.className="entryActions";
-  menu.title=menu.ariaLabel="Entry actions";
-  menu.textContent="⋯";
+  menu.type = "button";
+  menu.className = "entryActions";
+  menu.title = menu.ariaLabel = "Entry actions";
+  menu.textContent = "⋯";
   root.append(menu);
   return menu;
 }

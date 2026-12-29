@@ -1,4 +1,4 @@
-import {giveActions} from "./entryUI";
+import { giveActions } from "./entryUI";
 import { healthEditor } from "./health";
 import {
   actionButton,
@@ -675,17 +675,30 @@ export function mountBoard(
       return groupActions();
     const linked = ws.pages.get(t.target?.objectId ?? "");
     const spec = linked && sheetFor(ws, linked.typeId);
-    const acting=play?.actor()
-    const source=ws.pages.get(acting?.actor.id??"")
-    const transfers=t.instance||acting?.token?.instance?[]:giveActions(ws,source,linked,
-      ()=>!disposed&&board.find(t.id)===t&&t.target?.objectId===linked?.id&&play?.actor()?.actor.id===source?.id&&play?.actor()?.token?.id===acting?.token?.id,
-      render)
+    const acting = play?.actor();
+    const source = ws.pages.get(acting?.actor.id ?? "");
+    const transfers =
+      t.instance || acting?.token?.instance
+        ? []
+        : giveActions(
+            ws,
+            source,
+            linked,
+            () =>
+              !disposed &&
+              board.find(t.id) === t &&
+              t.target?.objectId === linked?.id &&
+              play?.actor()?.actor.id === source?.id &&
+              play?.actor()?.token?.id === acting?.token?.id,
+            render,
+          );
     const gm = () => ws.referee;
     return resolve(
       ws,
       { kind: "token", token: t, page: linked, ...interaction(t) },
       [
-        ...(play?.menu(t) ?? []),...transfers,
+        ...(play?.menu(t) ?? []),
+        ...transfers,
         {
           priority: 2,
           id: spec ? "token.openSheet" : "token.edit",

@@ -1,5 +1,5 @@
-import {confirmAction} from "./popup";
-import { actionButton,pickAction,contextMenu, resolve } from "./commands";
+import { confirmAction } from "./popup";
+import { actionButton, pickAction, contextMenu, resolve } from "./commands";
 import type { boardPanels } from "./panels";
 import type { Action } from "./commands";
 import {
@@ -35,7 +35,7 @@ function button(
   run: () => void,
   title = label,
 ) {
-  const b = actionButton(root,{label,run});
+  const b = actionButton(root, { label, run });
   b.title = title;
   b.ariaLabel = title;
 
@@ -93,7 +93,10 @@ export function tracker(
       return gm
         ? [
             {
-              id:"combat.start."+t.id,token:t,contextLabel:t.name, label:"Choose for combat",
+              id: "combat.start." + t.id,
+              token: t,
+              contextLabel: t.name,
+              label: "Choose for combat",
               run: () => {
                 draft ??= new Set();
                 draft.add(t.id);
@@ -107,7 +110,10 @@ export function tracker(
       return gm
         ? [
             {
-              id:"combat.add."+t.id,token:t,contextLabel:t.name, label:"Add to combat",
+              id: "combat.add." + t.id,
+              token: t,
+              contextLabel: t.name,
+              label: "Add to combat",
               run: () => {
                 dispatch("add", t.id);
                 show(true);
@@ -117,21 +123,30 @@ export function tracker(
         : [];
     return [
       {
-        id:"combat.roll."+t.id,token:t,contextLabel:t.name, label:"Roll initiative",
+        id: "combat.roll." + t.id,
+        token: t,
+        contextLabel: t.name,
+        label: "Roll initiative",
         visible: () => gm || (mine && p.score === undefined),
         run: () => dispatch("roll", t.id),
       },
       {
-        id:"combat.next."+t.id,token:t,contextLabel:t.name, label:"End turn",
+        id: "combat.next." + t.id,
+        token: t,
+        contextLabel: t.name,
+        label: "End turn",
         visible: () =>
           e.phase === "running" && t.id === e.current && (gm || mine),
         run: () => dispatch("next", t.id),
       },
       {
-        id:"combat.remove."+t.id,token:t,contextLabel:t.name, label:"Remove from combat",
+        id: "combat.remove." + t.id,
+        token: t,
+        contextLabel: t.name,
+        label: "Remove from combat",
         visible: () => gm,
         run: async () => {
-          if (e.participants.length > 1 || await confirmAction("End combat?"))
+          if (e.participants.length > 1 || (await confirmAction("End combat?")))
             dispatch("remove", t.id);
         },
       },
@@ -276,7 +291,7 @@ export function tracker(
       title + (setup ? "" : " · " + (current?.name ?? "GM turn")),
     );
     summary.role = "status";
-    
+
     const changed = lastTurn !== e.id + e.round + e.current;
     if (mine(current) && running) {
       summary.textContent =
@@ -299,7 +314,6 @@ export function tracker(
       row.append(
         face(w, {
           token: t,
-          
         }),
       );
       if (
@@ -318,7 +332,7 @@ export function tracker(
         "Locate " + t.name,
       );
       who.className = "turnName";
-      const menu = (ev:MouseEvent) =>
+      const menu = (ev: MouseEvent) =>
         contextMenu(
           ev,
           resolve(w, { kind: "combatant", token: t }, [
@@ -338,7 +352,7 @@ export function tracker(
             },
           ]),
         );
-      row.oncontextmenu=menu
+      row.oncontextmenu = menu;
       if (gm) {
         const score = node(row, "input");
         score.type = "number";
@@ -358,9 +372,10 @@ export function tracker(
         score.onkeydown = (ev) => {
           if (ev.key === "Enter") score.blur();
         };
-        if(setup)button(row,"Roll",()=>send("roll",p.id),"Roll for "+t.name)
-        const overflow=button(row,"⋯",()=>{},"Actions for "+t.name)
-        overflow.onclick=menu
+        if (setup)
+          button(row, "Roll", () => send("roll", p.id), "Roll for " + t.name);
+        const overflow = button(row, "⋯", () => {}, "Actions for " + t.name);
+        overflow.onclick = menu;
       } else if (mine(t) && p.score === undefined)
         button(row, "Roll initiative", () => send("roll", p.id));
       else node(row, "strong", String(p.score ?? "–"));
@@ -371,7 +386,18 @@ export function tracker(
       (t) => !e.participants.some((p) => p.id === t.id),
     );
     if (more.length) {
-      button(panel,"Add combatant",()=>more.length===1?send("add",more[0].id):void pickAction("Add combatant",more.map(t=>({label:t.name,run:()=>send("add",t.id)}))))
+      button(panel, "Add combatant", () =>
+        more.length === 1
+          ? send("add", more[0].id)
+          : void pickAction(
+              "Add combatant",
+              more.map((t) => ({
+                icon: () => face(w, { token: t }),
+                label: t.name,
+                run: () => send("add", t.id),
+              })),
+            ),
+      );
     }
     const tools = node(panel, "div");
     if (setup) {
@@ -384,7 +410,9 @@ export function tracker(
       button(tools, "Begin", async () => {
         if (
           !missing ||
-          await confirmAction("Begin with unrolled combatants in the current order?")
+          (await confirmAction(
+            "Begin with unrolled combatants in the current order?",
+          ))
         )
           send("begin");
       }).className = "accent";
@@ -398,7 +426,8 @@ export function tracker(
       tools,
       "End",
       async () => {
-        if (await confirmAction("End combat and clear turn order?")) send("end");
+        if (await confirmAction("End combat and clear turn order?"))
+          send("end");
       },
       "End combat",
     );
@@ -413,7 +442,7 @@ export function tracker(
       if (
         !add &&
         e?.participants.every((p) => table.selection.has(p.id)) &&
-        !await confirmAction("End combat?")
+        !(await confirmAction("End combat?"))
       )
         return;
       draft = undefined;
