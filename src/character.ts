@@ -1,3 +1,4 @@
+import { contextMenu, resolve } from "./commands";
 import { composition, prefix, roles } from "./packages/components";
 import { entry } from "./library";
 import { editLocal, pickEntry, rowMenu, allowDrop } from "./entryUI";
@@ -44,9 +45,22 @@ const signed = (n: number) => (n >= 0 ? "+" + n : String(n));
 // Keep executable presentation hooks outside serializable campaign templates.
 types.get("five.pc")!.sheet!.open = characterSheet;
 types.get("five.pc")!.sheet!.adjustHealth = healthChange;
-export function characterSheet(w: Workspace, p: Page, refresh: () => void) {
+export function characterSheet(
+  w: Workspace,
+  p: Page,
+  refresh: () => void,
+  token?: import("./model").Token,
+) {
+  const existing = Array.from(
+    document.querySelectorAll<HTMLDialogElement>("dialog.folio[open]"),
+  ).find((d) => d.dataset.page === p.id);
+  if (existing) {
+    existing.focus();
+    return;
+  }
   const d = node(document.body, "dialog", "", "folio");
   d.dataset.page = p.id;
+  d.ariaLabel = p.title + " · Character sheet";
   const refreshLinked = () => {
     if (d.open && w.pages.has(p.id)) draw();
   };
@@ -62,18 +76,41 @@ export function characterSheet(w: Workspace, p: Page, refresh: () => void) {
   const name = node(identity, "h2"),
     line = node(identity, "small");
   const editable = w.editable(p);
-  btn(header, "Add to Notecards", () => {
-    d.close();
-    requestCard(p.id);
-  });
-  if (placeable(w, p.typeId))
-    btn(header, "Place on Board", () => beginPlacement(p.id));
-  if (hasActions(w, p)) btn(header, "Actions", () => sheetActions(w, p));
+  if (hasActions(w, p, token))
+    btn(header, "Actions", () => sheetActions(w, p, token));
   if (editable) btn(header, "Advance", () => void builder(w, () => draw(), p));
+  const more = btn(header, "⋯", () => {}, "More sheet actions");
+  more.onclick = header.oncontextmenu = (e: MouseEvent) =>
+    contextMenu(
+      e,
+      resolve(w, { kind: "entity", page: p, token }, [
+        {
+          id: "sheet.card",
+          label: "Add to Notecards",
+          run: () => requestCard(p.id),
+        },
+        {
+          id: "sheet.place",
+          label: "Place on board",
+          visible: () => placeable(w, p.typeId),
+          run: () => beginPlacement(p.id),
+        },
+        {
+          id: "sheet.notebook",
+          label: "Open in Notebook",
+          run: () => {
+            d.close();
+            window.dispatchEvent(
+              new CustomEvent("follow-reference", { detail: { page: p } }),
+            );
+          },
+        },
+      ]),
+    );
   btn(header, "×", () => d.close(), "Close character sheet");
   const tabs = node(d, "div", "", "f-tabs");
   const body = node(d, "div", "", "f-body");
-  const result = node(d, "div", "Select a modifier to roll.", "f-result");
+  const result = node(d, "div", "", "f-result");
   if (!editable) result.textContent = "View only";
   result.setAttribute("aria-live", "polite");
   let tab = "Overview",
@@ -188,7 +225,7 @@ export function characterSheet(w: Workspace, p: Page, refresh: () => void) {
       const entry = node(host, "details");
       node(entry, "summary", title);
       if (actionable && canAct(w, p) && title !== damage)
-        btn(entry, "Use " + title, () => sheetActions(w, p, undefined, title));
+        btn(entry, "Use " + title, () => sheetActions(w, p, token, title));
       if (editable)
         for (const dice of damage.match(/\d+d\d+(?: *[+-] *\d+)?/g) ?? [])
           btn(entry, "Roll " + dice, () => {
@@ -280,9 +317,7 @@ export function characterSheet(w: Workspace, p: Page, refresh: () => void) {
             c.properties["five.level"] === 0 ||
             c.entry.values["local.prepared"];
         if (available && canAct(w, p))
-          btn(row, "Use", () =>
-            sheetActions(w, p, undefined, c.title, c.entry.id),
-          );
+          btn(row, "Use", () => sheetActions(w, p, token, c.title, c.entry.id));
         rowMenu(row, w, p, c.entry, draw, editOriginal);
         const text = String(
           c.properties["standard.description"] ?? c.record?.text ?? "",

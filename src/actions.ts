@@ -41,7 +41,8 @@ export type PlayAction = {
   detail?: string;
   source?: string;
   entryId?: string;
-  target: "self" | "single" | "multiple" | "area" | "optional";
+  intent?: "attack" | "cast" | "use" | "ability";
+  target: "none" | "self" | "single" | "multiple" | "area" | "optional";
   radius?: number;
   range?: number;
   melee?: boolean;
@@ -125,7 +126,7 @@ export function execute(
     req.targets.length > 100
   )
     throw Error("Invalid targets");
-  let ids = req.targets;
+  let ids = a.target === "none" ? [] : req.targets;
   if (a.target === "self") ids = ctx.token ? [ctx.token.id] : [];
   if (a.target === "area" && a.radius) {
     if (

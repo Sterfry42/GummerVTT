@@ -121,3 +121,99 @@
     padding: 0 5px;
   }
 }
+
+/* The current task replaces the normal selection controls. */
+.tabletop .playfield:has(.aimStrip) .selectionBar {
+  display: none;
+}
+.tabletop .playfield .aimStrip {
+  top: auto;
+  bottom: 70px;
+  max-width: calc(100% - 24px);
+  max-height: calc(100% - 80px);
+  overflow: auto;
+}
+.tabletop .presenceStrip,
+.tabletop .myCharacter {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.tabletop .presenceStrip {
+  max-width: min(26vw, 240px);
+  overflow: auto;
+}
+.tabletop .presenceStrip:empty,
+.tabletop .myCharacter:empty {
+  display: none;
+}
+.tabletop .myCharacter button.identityFace {
+  display: inline-grid;
+  padding: 0;
+}
+.tabletop .token > button:first-child {
+  height: 40px;
+  gap: 8px;
+}
+.tabletop .token > button:last-child {
+  color: var(--dim);
+}
+.tabletop .token.selected {
+  background: var(--tint);
+}
+.entityDrawer .inspector {
+  padding: 10px;
+  color: var(--ink);
+  font-size: 13px;
+}
+.inspector .entityLine strong,
+.inspector .tokenRelation button {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+  height: auto;
+}
+.inspector .tokenRelation {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px;
+  margin-block: 6px;
+  color: var(--dim);
+}
+.inspector .propertyField,
+.sheetFact {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  align-items: center;
+  gap: 8px;
+  margin-block: 6px;
+  overflow-wrap: anywhere;
+}
+.inspector .propertyField :is(input:not([type="checkbox"]), select) {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  color: var(--ink);
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  min-height: 32px;
+  padding-inline: 6px;
+}
+.inspector .propertyField input[type="checkbox"] {
+  justify-self: end;
+  width: 18px;
+  height: 18px;
+}
+
+#desk .inspector button.identityFace {
+  border-radius: 50%;
+  padding: 0;
+}
+.inspector .vitals input {
+  flex: 1;
+  min-width: 0;
+  text-align: center;
+}

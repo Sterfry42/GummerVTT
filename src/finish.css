@@ -13,9 +13,6 @@
   color: var(--mint);
   font-weight: 800;
 }
-body[data-role="player"] .branch button:nth-child(3) {
-  display: flex;
-}
 .exitPreview {
   position: fixed;
   z-index: 110;

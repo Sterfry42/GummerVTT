@@ -14,22 +14,6 @@
     }
   }
 }
-#actorHud .hudChip {
-  background: var(--tint);
-  border-radius: 6px;
-  padding: 4px 8px;
-  max-width: 180px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  flex: none;
-}
-#actorHud .presenceStrip {
-  display: flex;
-  gap: 4px;
-  padding-right: 8px;
-  border-right: 1px solid var(--line);
-}
-#actorHud button.identityFace,
 #chatPanel button.identityFace,
 .tabletop .turnTracker button.identityFace,
 .tabletop .selectionBar button.identityFace,

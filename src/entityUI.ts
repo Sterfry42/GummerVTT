@@ -1,3 +1,5 @@
+import { propertyField, searchField } from "./controls";
+import { popup } from "./popup";
 import { allowDrop } from "./entryUI";
 import { beginPlacement, placeable } from "./placement";
 import { hasActions, sheetActions } from "./actionUI";
@@ -8,8 +10,7 @@ import {
   copyText,
   reference,
   resolve,
-  actionButton,
-  type Action,
+  pickAction,
 } from "./commands";
 import { boardPanels } from "./panels";
 import { lookup, entry } from "./library";
@@ -35,6 +36,7 @@ import {
   campaign,
   place,
   sheetData,
+  sheetInstance,
   sheetFor,
   adjustItem,
   promote,
@@ -136,14 +138,17 @@ export function entities(
         sheetFor(w, p.typeId) && (campaign(w, p) === root || !campaign(w, p)),
     );
   const records = el(browser, "div", "", "entityList");
-  const search = document.createElement("input");
-  search.type = "search";
-  search.placeholder = "Find an entity…";
-  search.ariaLabel = "Find an entity";
+  const search = searchField(browser, "Find an entity…", () => list());
   records.before(search);
   const windows = new Map<
     string,
-    { node: HTMLElement; draw: () => void; token?: Token; page: Page }
+    {
+      node: HTMLElement;
+      draw: () => void;
+      token?: Token;
+      page: Page;
+      setOrigin: (token?: Token) => void;
+    }
   >();
   const panels = boardPanels(shell, w, [
     {
@@ -182,50 +187,130 @@ export function entities(
     search.value = filter.value = "";
     show(true);
   });
-  function selection(
-    t: Token | undefined,
-    actions: Action[],
-    resource?: HTMLElement,
-  ) {
+  function selection(t?: Token, resource?: HTMLElement) {
+    const scroll = inspector.scrollTop;
     inspector.replaceChildren();
-    if (!t) {
-      el(inspector, "p", "Select a token to inspect it.");
+    if (!t || table.selection.size > 1) {
+      el(
+        inspector,
+        "p",
+        t
+          ? table.selection.size + " tokens selected"
+          : "Select a token to inspect it.",
+      );
       return;
     }
-    inspector.append(
+    const linked = w.pages.get(t.target?.objectId ?? "");
+    const header = el(inspector, "div", "", "entityLine");
+    header.append(
       face(w, {
         token: t,
-        action: () => {
-          // Locating an inspected token preserves the acting selection.
-          table.invalidate();
-          shell.dispatchEvent(
-            new CustomEvent("locate-token", { detail: t.id }),
-          );
-        },
         title: "Locate " + t.name,
+        action: () => table.focusTokens([t]),
       }),
     );
-    el(inspector, "strong", t.name);
-    el(
-      inspector,
-      "p",
-      [
-        t.target ? "Linked token" : "Marker",
-        t.hidden ? "Hidden" : "Visible",
-        t.flipped ? "Flipped" : "",
-        t.properties?.status,
-      ]
-        .filter(Boolean)
-        .join(" · "),
-    );
-    el(
-      inspector,
-      "p",
-      "X " + Math.round(t.x) + "   Y " + Math.round(t.y) + " · Size " + t.size,
-    );
+    el(header, "strong", t.name);
+    if (linked) {
+      const row = el(inspector, "div", "", "tokenRelation");
+      el(row, "small", t.instance ? "Independent instance of" : "Linked to");
+      btn(row, linked.title, () => open(linked, "document")).title =
+        "Open in Notebook";
+    } else if (w.referee) btn(inspector, "Link character", () => assign(t));
     if (resource) inspector.append(resource);
-    for (const action of actions)
-      if (action.label !== "Inspect") actionButton(inspector, action);
+    const valid = () => board.find(t.id) === t && shell.isConnected;
+    const edit = w.referee && !w.preview;
+    const move = table.canMove(t);
+    function number(
+      label: string,
+      value: number,
+      change: (v: number) => void,
+      allowed: boolean,
+    ) {
+      const field = propertyField(
+        inspector,
+        label,
+        value,
+        (v) => {
+          if (!allowed || !valid()) return;
+          change(Number(v));
+          commit();
+        },
+        "number",
+      );
+      field.disabled = !allowed;
+      field.step = "any";
+      field.min = "-10000000";
+      field.max = "10000000";
+      field.required = true;
+      return field;
+    }
+    number("X (px)", t.x, (v) => (t.x = v), move);
+    number("Y (px)", t.y, (v) => (t.y = v), move);
+    const size = number(
+      "Size (squares)",
+      t.size,
+      (v) => {
+        t.size = v;
+        board.place(t, t);
+      },
+      edit,
+    );
+    size.min = "1";
+    size.max = "6";
+    size.step = "1";
+    const side = el(
+      el(inspector, "label", "Allegiance", "propertyField"),
+      "select",
+    );
+    for (const [value, title] of [
+      ["", "Automatic"],
+      ["party", "Party"],
+      ["hostile", "Hostile"],
+      ["neutral", "Neutral"],
+    ])
+      side.add(new Option(title, value));
+    side.value = String(t.properties?.side ?? "");
+    side.disabled = !edit;
+    side.onchange = () => {
+      if (!edit || !valid()) return;
+      if (side.value) (t.properties ??= {}).side = side.value;
+      else if (t.properties) delete t.properties.side;
+      commit();
+    };
+    const status = propertyField(
+      inspector,
+      "Status",
+      String(t.properties?.status ?? ""),
+      (v) => {
+        if (!edit || !valid()) return;
+        (t.properties ??= {}).status = v;
+        commit();
+      },
+    );
+    status.maxLength = 100;
+    status.disabled = !edit;
+    const toggle = (
+      label: string,
+      key: "flipped" | "hidden",
+      allowed: boolean,
+    ) => {
+      const input = el(el(inspector, "label", label, "propertyField"), "input");
+      input.type = "checkbox";
+      input.checked = !!t[key];
+      input.disabled = !allowed;
+      input.onchange = () => {
+        if (!allowed || !valid()) return;
+        t[key] = input.checked;
+        commit();
+      };
+    };
+    toggle("Flipped", "flipped", move);
+    if (edit) toggle("Hidden from players", "hidden", true);
+    if (edit && w.remote)
+      btn(inspector, "Assign control", () =>
+        w.remote?.control(board.data.id, t.id),
+      );
+    inspector.scrollTop = scroll;
   }
   function touch(p: Page) {
     const i = recent.indexOf(p.id);
@@ -258,7 +343,7 @@ export function entities(
     );
   }
   if (options.length) btn(tools, "+ New", create, "accent");
-  search.oninput = filter.onchange = () => list();
+  filter.onchange = () => list();
   list();
   function add(p: Page, point: Point = table.center, n = 1) {
     if (!sheetFor(w, p.typeId)?.placeable) return;
@@ -274,10 +359,7 @@ export function entities(
     touch(p);
     commit();
     list();
-    if (area.clientWidth < 680) {
-      show(false);
-      for (const key of windows.keys()) close(key);
-    }
+    if (area.clientWidth < 680) show(false);
   }
   function list() {
     rememberedFilter = filter.value;
@@ -354,63 +436,68 @@ export function entities(
       pageSource(b, w, p);
       if (w.referee && spec.placeable)
         btn(row, "+", () => add(p)).title = "Place at map center";
-      row.oncontextmenu = (e) =>
+      const menu = (e: MouseEvent) =>
         contextMenu(
           e,
           resolve(w, { kind: "entity", page: p }, [
-            { label: "Open sheet", run: () => inspect(p) },
-            { label: "Open in Notebook", run: () => open(p, "document") },
-            { label: "Copy reference", run: () => copyText(reference(p)) },
+            { id: "entity.open", label: "Open sheet", run: () => inspect(p) },
             {
-              label: "Place at center",
-              visible: () => w.referee && !!spec.placeable,
+              id: "entity.notebook",
+              label: "Open in Notebook",
+              run: () => open(p, "document"),
+            },
+            {
+              id: "entity.copy",
+              label: "Copy reference",
+              run: () => copyText(reference(p)),
+            },
+            {
+              id: "entity.place",
+              label: "Place on board",
+              visible: () => placeable(w, p.typeId),
               run: () => beginPlacement(p.id),
             },
             {
-              label: "More actions…",
+              id: "entity.placeMany",
+              label: "Place multiple at center…",
+              visible: () => placeable(w, p.typeId),
+              run: async () => {
+                const quantity = document.createElement("input");
+                quantity.type = "number";
+                quantity.ariaLabel = "Quantity";
+                quantity.required = true;
+                quantity.value = quantity.min = "1";
+                quantity.max = "30";
+                if (
+                  (await popup({
+                    title: "Place " + p.title + " at center",
+                    content: quantity,
+                    focus: quantity,
+                    submit: "Place",
+                  })) &&
+                  area.isConnected &&
+                  w.pages.get(p.id) === p &&
+                  placeable(w, p.typeId)
+                )
+                  add(p, table.center, quantity.valueAsNumber);
+              },
+            },
+            {
+              id: "entity.duplicate",
+              label: "Duplicate",
               visible: () => w.referee,
-              run: () => menu(p),
+              run: () => {
+                const copy = w.duplicate(p);
+                changed(copy);
+                inspect(copy);
+              },
             },
           ]),
         );
-      if (!w.referee) continue;
-      const more = btn(row, "⋯", () => menu(p));
+      row.oncontextmenu = menu;
+      const more = btn(row, "⋯", () => {});
+      more.onclick = menu;
       more.ariaLabel = "Actions for " + p.title;
-    }
-  }
-  function menu(p: Page) {
-    modal("Entity actions", "");
-    const form = dialog.querySelector("form")!;
-    el(form, "b", p.title);
-    btn(form, "Open sheet", () => {
-      dialog.close();
-      inspect(p);
-    });
-    btn(form, "Open in Notebook", () => open(p, "document"));
-    btn(form, "Duplicate", () => {
-      dialog.close();
-      const copy = w.duplicate(p);
-      changed(copy);
-      inspect(copy);
-    });
-    if (sheetFor(w, p.typeId)?.placeable) {
-      btn(form, "Place on Board", () => beginPlacement(p.id), "accent");
-      const label = el(form, "label", "Quantity");
-      const qty = el(label, "input");
-      qty.type = "number";
-      qty.min = "1";
-      qty.max = "30";
-      qty.value = "1";
-      btn(
-        form,
-        "Place on scene",
-        () => {
-          if (!qty.reportValidity() || !qty.value) return;
-          dialog.close();
-          add(p, table.center, qty.valueAsNumber);
-        },
-        "accent",
-      );
     }
   }
   function close(key: string) {
@@ -419,18 +506,22 @@ export function entities(
   }
   function sync(remote = false) {
     for (const [key, win] of windows) {
+      if (win.token) {
+        const current = sheetInstance(board, win.page, win.token);
+        if (!current) {
+          close(key);
+          continue;
+        }
+        if (current !== win.token) {
+          win.token = current;
+          win.setOrigin(current);
+          win.draw();
+        }
+      } else if (remote) win.draw();
       panels.rename(
         "sheet:" + key,
         win.token ? "Encounter · " + win.token.name : win.page.title,
       );
-      if (remote && !win.token) win.draw();
-      if (
-        win.token &&
-        (!board.data.tokens.includes(win.token) ||
-          win.token.target?.objectId !== win.page.id ||
-          !win.token.instance)
-      )
-        close(key);
     }
   }
   function convert(t: Token) {
@@ -442,9 +533,9 @@ export function entities(
       if (isType(id, "core.pc")) select.add(new Option(t.label, id));
     ask(
       t.instance
-        ? "Promote to character"
+        ? "Create a page and relink this instance"
         : existing
-          ? "Convert linked note"
+          ? "Make linked note a character"
           : "Create character",
       (!t.instance && existing?.title) || t.name,
       (name) => {
@@ -499,20 +590,33 @@ export function entities(
     windows.get(t.instance?.id ?? p.id)?.draw();
   }
   function inspect(p: Page, t?: Token, restoring = false) {
-    if (!w.editable(p)) {
-      open(p, "document");
-      return;
-    }
+    if (w.pages.get(p.id) !== p || p.boardOnly) return;
     const spec = sheetFor(w, p.typeId);
     if (!spec) return;
+    let origin = t;
+    touch(p);
+    if (!t?.instance && spec.open && w.enabled(definition(p).packageId ?? "")) {
+      if (!restoring)
+        spec.open(
+          w,
+          p,
+          () => {
+            if (area.isConnected) {
+              list();
+              render();
+            }
+          },
+          origin,
+        );
+      return;
+    }
     if (!t?.instance) t = undefined;
     const key = t?.instance?.id ?? p.id;
-    touch(p);
     if (!restoring && area.clientWidth < 680) show(false);
     const previous = windows.get(key);
     if (previous) {
       panels.controls.get("sheet:" + key)?.(true);
-      previous.draw();
+      previous.setOrigin(origin);
       previous.node.focus();
       return;
     }
@@ -544,16 +648,120 @@ export function entities(
       );
       referenceDrag(handle, p.id);
     }
+    const draw=standardSheet(win,w,p,open,changed,inspect,{instance:()=>t,origin:()=>origin,board,commit,convert,render})
+    windows.set(key, {
+      node: win,
+      draw,
+      token: t,
+      page: p,
+      setOrigin: (token) => {
+        origin = token;
+        if (t?.instance) t = token;
+      },
+    });
+    draw();
+    if (!restoring) win.focus({ preventScroll: true });
+  }
+  function assign(t: Token) {
+    const choices = pages()
+      .filter((p) => placeable(w, p.typeId))
+      .map((p) => ({
+        id: "token.link." + p.id,
+        page: p,
+        label: p.title,
+        contextLabel: definition(p).label,
+        run: () => {
+          if (
+            !placeable(w, p.typeId) ||
+            board.find(t.id) !== t ||
+            !area.isConnected ||
+            w.pages.get(p.id) !== p
+          )
+            return;
+          bind(w, t, p);
+          t.name = p.title;
+          commit();
+        },
+      }));
+    if (!choices.length)
+      return notify("Create a character in the Entity Browser first");
+    if (choices.length === 1) choices[0].run();
+    else void pickAction("Link " + t.name + " to…", choices);
+  }
+  for (const p of pages()) {
+    const state = w.layout.panels?.[(w.scope ?? "local") + ":sheet:" + p.id];
+    if (state?.pinned && w.editable(p)) inspect(p, undefined, true);
+  }
+  for (const t of board.data.tokens) {
+    if (!t.instance || !w.referee) continue;
+    const state =
+      w.layout.panels?.[(w.scope ?? "local") + ":sheet:" + t.instance.id];
+    const p = w.pages.get(t.target?.objectId ?? "");
+    if (p && state?.pinned) inspect(p, t, true);
+  }
+  return {
+    panels,
+    selection,
+    inspect,
+    quick,
+    convert,
+    add,
+    sync,
+    assign,
+    show,
+  };
+}
+
+
+// Both mounted and off-board sheets edit the same document-backed fields.
+// Only the board can supply an instance, commit a token or promote it.
+function standardSheet(win:HTMLElement,w:Workspace,p:Page,
+ open:(page:Page,view?:"document"|"board")=>void,changed:(page:Page)=>void,
+ inspect:(page:Page)=>void,
+ scene?:{instance:()=>Token|undefined;origin:()=>Token|undefined;board:Board;commit:()=>void;convert:(t:Token)=>void;render:()=>void}){
     const body = el(win, "div", "", "sheetBody");
     function draw() {
+      const t=scene?.instance()
+      const origin=scene?.origin()
       const spec = sheetFor(w, p.typeId)!;
       const data = sheetData(w, p, t);
       const scroll = body.scrollTop;
       body.replaceChildren();
+      const editable = () =>
+        w.pages.get(p.id)===p && w.editable(p) && (!t || (w.referee && scene?.board.find(t.id) === t));
+      if (!editable()) {
+        const identity = el(body, "div", "", "entityLine");
+        identity.append(face(w, { page: p, token: t }));
+        el(identity, "strong", data.title);
+        el(body, "small", "View only");
+        for (const field of spec.fields) {
+          const value = data.properties[field.id];
+          if (value == null || value === "") continue;
+          const row = el(body, "div", "", "sheetFact");
+          el(row, "b", field.name);
+          el(
+            row,
+            "span",
+            Array.isArray(value)
+              ? value
+                  .map((v) =>
+                    field.kind === "relation"
+                      ? (w.pages.get(v)?.title ?? "Unavailable")
+                      : String(v),
+                  )
+                  .join(", ")
+              : String(value),
+          );
+        }
+        btn(body, "Open in Notebook", () => open(p, "document"));
+        body.scrollTop = scroll;
+        return;
+      }
       function save() {
+        if (!editable()) return;
         if (t) {
           saveInstance(t, data);
-          commit();
+          scene!.commit();
         } else {
           writeSheet(w, p, data);
           changed(p);
@@ -567,7 +775,7 @@ export function entities(
       const portrait = btn(hero, "", () =>
         pick(formats, async (f) => {
           const art = assetId(await readImage(f));
-          if (!shell.isConnected) return;
+          if (!win.isConnected || !editable()) return;
           if (spec.document) setImage(w, p, "Portrait", art);
           else p.cover = art;
           save();
@@ -578,9 +786,11 @@ export function entities(
       portrait.append(face(w, { page: p, token: t }));
       portrait.disabled = !!t;
       if (placeable(w, p.typeId))
-        btn(body, "Place on Board", () => beginPlacement(p.id));
-      if (hasActions(w, p, t))
-        btn(body, "Actions", () => sheetActions(w, p, t));
+        btn(body, t ? "Place another from definition" : "Place on board", () =>
+          beginPlacement(p.id),
+        );
+      if (hasActions(w, p, origin))
+        btn(body, "Actions", () => sheetActions(w, p, origin));
       const name = el(hero, "input");
       name.value = data.title;
       name.maxLength = 60;
@@ -641,21 +851,9 @@ export function entities(
         btn(row, "+", () => adjust(1));
         update();
       }
-      const pc = w.enabled(definition(p).packageId ?? "") && spec.open;
-      if (pc)
-        btn(
-          body,
-          "Open character sheet",
-          () =>
-            pc(w, p, () => {
-              changed(p);
-              draw();
-            }),
-          "folioOpen",
-        );
       if (w.enabled("five.revised") && p.typeId === "five.npc")
         void checks(w, body, data);
-      for (const f of pc ? [] : spec.fields) {
+      for (const f of spec.fields) {
         if (spec.health?.includes(f.id) || spec.inventory === f.id) continue;
         if (spec.document && !Object.hasOwn(data.properties, f.id)) continue;
         const label = el(
@@ -717,7 +915,7 @@ export function entities(
         }
       }
       const isItem = (id?: string) => isType(id ?? "", "core.item");
-      if (p.database?.explicitOnly && w.editable(p)) allowDrop(win, w, p, draw);
+      if (!t && p.database?.explicitOnly && w.editable(p)) allowDrop(win, w, p, draw);
       const inv = spec.inventory;
       if (!spec.document) {
         for (const node of w.docs.get(p.id)?.content ?? []) {
@@ -736,18 +934,19 @@ export function entities(
       if (inv && (!spec.document || Array.isArray(data.properties[inv]))) {
         const section = el(body, "div", "", "pack");
         el(section, "b", "Inventory");
-        const selector = el(section, "select");
-        selector.ariaLabel = "Add item";
-        selector.add(new Option("Add or drop an item…", ""));
-        for (const q of pages().filter((q) => isItem(q.typeId)))
-          selector.add(new Option(q.title, q.id));
+        btn(section,"Add item",()=>{
+          const choices=w.list.filter(q=>isItem(q.typeId)).map(q=>({page:q,label:q.title,run:()=>{if(editable()&&win.isConnected)change(q.id,1)}}))
+          if(!choices.length)return notify("Create an item first.")
+          if(choices.length===1)choices[0].run()
+          else void pickAction("Add item",choices)
+        })
         function change(id: string, n: number) {
           if (!isItem(w.pages.get(id)?.typeId) && n > 0) return;
           adjustItem(data, inv!, id, n);
           save();
           draw();
         }
-        selector.onchange = () => change(selector.value, 1);
+
         win.ondragover = (e) => {
           e.preventDefault();
           win.classList.add("receiving");
@@ -761,7 +960,7 @@ export function entities(
           if (ref) {
             if (!t && ref.give?.(w, p)) {
               draw();
-              render();
+              scene?.render();
               window.dispatchEvent(new Event("page-tree"));
             } else notify("This entry cannot be added to this sheet.");
             return;
@@ -803,7 +1002,7 @@ export function entities(
         const icon = btn(controls, "", () =>
           pick(formats, async (file) => {
             const art = assetId(await readImage(file));
-            if (!shell.isConnected) return;
+            if (!win.isConnected || !editable()) return;
             setImage(w, p, "Token", art);
             save();
             draw();
@@ -833,68 +1032,53 @@ export function entities(
         });
       }
       const links = el(body, "div", "", "entityLine links");
-      if (t) btn(links, "Promote to NPC", () => convert(t!));
-      else if (w.referee && spec.placeable)
-        btn(links, "Place", () => add(p), "accent");
+      if (t && w.referee)
+        btn(links, "Create page from instance", () => scene!.convert(t!));
       const notesId = findSection(
         w.docs.get(p.id)!,
         "Player Notes",
       )?.direct.find((n) => n.type === "databaseView")?.attrs?.objectId;
       const notes = w.pages.get(notesId);
       if (notes?.database) btn(links, "Player Notes", () => open(notes));
-      btn(links, t ? "Definition" : "Notebook", () => open(p, "document"));
+      btn(links, t ? "Open definition in Notebook" : "Open in Notebook", () =>
+        open(p, "document"),
+      );
       body.scrollTop = scroll;
     }
-    windows.set(key, { node: win, draw, token: t, page: p });
-    draw();
-    if (!restoring) win.focus({ preventScroll: true });
-  }
-  function assign(t: Token) {
-    modal(
-      "Assign existing entity",
-      '<select id="assignment" aria-label="Character"></select><button class="accent">Assign</button>',
-      () => {
-        const p = w.pages.get(select.value);
-        if (!p) return;
-        if (!portraitArt(w, p) && !portraitArt(w, p, "Token") && t.art) {
-          setImage(w, p, "Portrait", t.art);
-          w.commit(p);
-        }
-        bind(w, t, p);
-        t.name = p.title;
-        dialog.close();
-        commit();
-      },
-    );
-    const select = dialog.querySelector<HTMLSelectElement>("#assignment")!;
-    for (const p of pages())
-      if (sheetFor(w, p.typeId)?.placeable)
-        select.add(new Option(p.title, p.id));
-    if (!select.options.length) {
-      dialog.close();
-      notify("Create a character in Entities first");
-    }
-  }
-  for (const p of pages()) {
-    const state = w.layout.panels?.[(w.scope ?? "local") + ":sheet:" + p.id];
-    if (state?.pinned && w.editable(p)) inspect(p, undefined, true);
-  }
-  for (const t of board.data.tokens) {
-    if (!t.instance || !w.referee) continue;
-    const state =
-      w.layout.panels?.[(w.scope ?? "local") + ":sheet:" + t.instance.id];
-    const p = w.pages.get(t.target?.objectId ?? "");
-    if (p && state?.pinned) inspect(p, t, true);
-  }
-  return {
-    panels,
-    selection,
-    inspect,
-    quick,
-    convert,
-    add,
-    sync,
-    assign,
-    show,
-  };
+
+ return draw
+}
+
+export function openPageSheet(w:Workspace,p:Page,open:(page:Page,view?:"document"|"board")=>void,refresh:()=>void){
+ if(!w.list.includes(p)||p.boardOnly)return
+ const spec=sheetFor(w,p.typeId)
+ if(!spec)return open(p,"document")
+ if(spec.open&&w.enabled(definition(p).packageId??""))return spec.open(w,p,refresh)
+ const existing=Array.from(document.querySelectorAll<HTMLDialogElement>("dialog.standardSheet[open]")).find(d=>d.dataset.page===p.id)
+ if(existing){existing.focus();return}
+ const dialog=el(document.body,"dialog","","standardSheet")
+ dialog.dataset.page=p.id
+ dialog.ariaLabel=p.title+" · Sheet"
+ const head=el(dialog,"div","","heading")
+ el(head,"strong",p.title)
+ btn(head,"Close",()=>dialog.close())
+ const win=el(dialog,"div","","sheet")
+ let dirty=false
+ const draw=standardSheet(win,w,p,(page,view)=>{dialog.close();open(page,view)},page=>{
+   w.commit(page)
+   dirty=true
+   head.firstChild!.textContent=page.title
+ },page=>openPageSheet(w,page,open,()=>draw()))
+ const sync=()=>{
+   if(w.pages.get(p.id)!==p)dialog.close()
+   else if(dialog.open)draw()
+ }
+ window.addEventListener("property-update",sync)
+ dialog.onclose=()=>{
+   dialog.remove()
+   window.removeEventListener("property-update",sync)
+   if(dirty&&w.active===p)refresh()
+ }
+ draw()
+ dialog.showModal()
 }

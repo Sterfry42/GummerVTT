@@ -1,3 +1,4 @@
+import { searchField } from "./controls";
 import { statisticsDependOn } from "./statistics";
 import { dependsOn } from "./membership";
 import type { Workspace } from "./storage";
@@ -52,6 +53,7 @@ function button(
 }
 function popup(title: string) {
   const d = node(document.body, "dialog", "cardDialog");
+  d.ariaLabel = title;
   const row = node(d, "div", "cardRow");
   node(row, "strong", "", title);
   button(row, "Close", () => d.close(), "×");
@@ -93,19 +95,18 @@ export function mountCards(
   let refreshPicker: (() => void) | undefined;
   function picker() {
     const d = (dialog = popup("Add to Notecards"));
-    const input = node(d, "input");
-    input.type = "search";
-    input.placeholder = "Search pages and libraries";
-    input.ariaLabel = input.placeholder;
+    const input = searchField(d, "Search pages and libraries", search);
     const list = node(d, "div", "cardResults");
     function search() {
       list.replaceChildren();
       const q = input.value.trim().toLowerCase();
       function option(page: string, title: string) {
-        button(list, title, () => {
+        const item = button(list, title, () => {
           d.close();
           add({ page });
         });
+        const source = w.pages.get(page);
+        if (source) item.prepend(face(w, { page: source }));
       }
       const matches = new Set(
         searchPages(w, q)
@@ -123,7 +124,6 @@ export function mountCards(
       for (const e of lookup(w, q)) option(e.id, e.title + " · " + e.group);
       if (!list.childElementCount) list.textContent = "No matches";
     }
-    input.oninput = search;
     input.onkeydown = (e) => {
       if (e.key === "Enter") list.querySelector("button")?.click();
     };
@@ -318,13 +318,31 @@ export function mountCards(
         save(c);
       };
       contextMenu(e, [
+        {
+          id: "card.open",
+          label:
+            r?.page &&
+            w.layout.tabletop &&
+            !c.blockId &&
+            !c.heading &&
+            sheetFor(w, r.page.typeId)
+              ? "Open sheet"
+              : "Open reference",
+          visible: () => !!r,
+          run: open,
+        },
         ...(r
           ? [
-              { label: "Configure fields", run: () => configure(c) },
-              ...(r.library
+              {
+                id: "card.fields",
+                label: "Configure fields",
+                run: () => configure(c),
+              },
+              ...(r.library || !w.layout.tabletop
                 ? []
                 : [
                     {
+                      id: "card.notebook",
                       label: "Open in Notebook",
                       run: () => {
                         const now = resolveSource(w, c);
@@ -335,42 +353,70 @@ export function mountCards(
             ]
           : []),
         {
-          label: "Move earlier",
-          enabled: () => i > 0,
-          run: () => {
-            move(cards, c, i - 1);
-            save(c);
-          },
+          id: "card.move",
+          label: "Move",
+          run: () => {},
+          visible: () => cards.length > 1,
+          children: [
+            {
+              id: "card.earlier",
+              label: "Move earlier",
+              enabled: () => i > 0,
+              run: () => {
+                move(cards, c, i - 1);
+                save(c);
+              },
+            },
+            {
+              id: "card.later",
+              label: "Move later",
+              enabled: () => i < cards.length - 1,
+              run: () => {
+                move(cards, c, i + 1);
+                save(c);
+              },
+            },
+          ],
         },
         {
-          label: "Move later",
-          enabled: () => i < cards.length - 1,
-          run: () => {
-            move(cards, c, i + 1);
-            save(c);
-          },
+          id: "card.resize",
+          label: "Resize",
+          run: () => {},
+          children: [
+            {
+              id: "card.wider",
+              label: "Wider",
+              enabled: () => c.width < 3,
+              run: () => resize(1, 0),
+            },
+            {
+              id: "card.narrower",
+              label: "Narrower",
+              enabled: () => c.width > 1,
+              run: () => resize(-1, 0),
+            },
+            {
+              id: "card.taller",
+              label: "Taller",
+              enabled: () => c.height < 6,
+              run: () => resize(0, 1),
+            },
+            {
+              id: "card.shorter",
+              label: "Shorter",
+              enabled: () => c.height > 1,
+              run: () => resize(0, -1),
+            },
+          ],
         },
-        { label: "Wider", enabled: () => c.width < 3, run: () => resize(1, 0) },
         {
-          label: "Narrower",
-          enabled: () => c.width > 1,
-          run: () => resize(-1, 0),
-        },
-        {
-          label: "Taller",
-          enabled: () => c.height < 6,
-          run: () => resize(0, 1),
-        },
-        {
-          label: "Shorter",
-          enabled: () => c.height > 1,
-          run: () => resize(0, -1),
-        },
-        {
+          id: "card.duplicate",
           label: "Duplicate card",
           run: () => save(insert(cards, c, i + 1, c)),
         },
         {
+          id: "card.remove",
+          destructive: true,
           label: "Remove card",
           run: () => {
             remove(cards, c);

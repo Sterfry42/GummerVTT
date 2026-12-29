@@ -115,13 +115,13 @@ export function fiveActions(ctx: Context): PlayAction[] {
     r: Record5 | undefined,
     id: string,
     title: string,
-    group: string,
+    intent: NonNullable<PlayAction["intent"]>,
     available = true,
     description = "",
     entryId?: string,
   ) {
-    const spell = group === "Spells",
-      weapon = group === "Attacks",
+    const spell = intent === "cast",
+      weapon = intent === "attack",
       level = Number(r?.fields.level);
     const pool = slots(p);
     const levels =
@@ -149,7 +149,7 @@ export function fiveActions(ctx: Context): PlayAction[] {
         description ||
         r?.text ||
         "Resolve using the character sheet.";
-      const category = a?.attack && !spell ? "Attacks" : group;
+      const category = a?.attack && !spell ? "attack" : intent;
       const klass = composition(p)?.parts.filter(
         (c) => c.type === "five.class",
       );
@@ -210,7 +210,13 @@ export function fiveActions(ctx: Context): PlayAction[] {
         id: id + ":" + i,
         entryId,
         name,
-        group: category,
+        intent: category,
+        group: {
+          attack: "Attacks",
+          cast: "Spells",
+          use: "Items",
+          ability: "Abilities",
+        }[category],
         source: title,
         description: txt,
         detail: basic,
@@ -319,7 +325,7 @@ export function fiveActions(ctx: Context): PlayAction[] {
   }
   if (npc) {
     const r = byId.get(p.semanticKey ?? "");
-    if (r) add(r, "npc", p.title, "Abilities");
+    if (r) add(r, "npc", p.title, "ability");
   }
   const model = composition(p);
   if (model) {
@@ -352,7 +358,7 @@ export function fiveActions(ctx: Context): PlayAction[] {
           e.values["local.prepared"] === true ||
           c.properties["five.level"] === 0
         )
-          add(r, id, c.title, "Spells", true, text, e.id);
+          add(r, id, c.title, "cast", true, text, e.id);
       } else if (
         isType(c.type, "core.item") &&
         Number(e.values["local.quantity"] ?? 1) > 0
@@ -362,9 +368,9 @@ export function fiveActions(ctx: Context): PlayAction[] {
           c.type === "five.weapon" ||
           c.properties["five.category"] === "Weapon";
         if (!weapon || e.values["local.equipped"] === true)
-          add(r, id, c.title, weapon ? "Attacks" : "Items", true, text, e.id);
+          add(r, id, c.title, weapon ? "attack" : "use", true, text, e.id);
       } else if (c.type === "five.feat")
-        add(r, id, c.title, "Abilities", true, text, e.id);
+        add(r, id, c.title, "ability", true, text, e.id);
     }
   } else {
     for (const row of rowsOf(p)) {
@@ -379,7 +385,7 @@ export function fiveActions(ctx: Context): PlayAction[] {
         r,
         "item:" + item.id,
         item.title,
-        weapon ? "Attacks" : "Items",
+        weapon ? "attack" : "use",
         !weapon || row.equipped,
         String(
           item.properties["standard.description"] ||
@@ -393,12 +399,12 @@ export function fiveActions(ctx: Context): PlayAction[] {
       .map((s) => s.trim())
       .filter(Boolean)) {
       const r = spells.get(name.toLowerCase());
-      add(r, "spell:" + (r?.id ?? name), name, "Spells");
+      add(r, "spell:" + (r?.id ?? name), name, "cast");
     }
   }
   if (pc)
     for (const r of features(records, p))
-      add(r, "feature:" + r.id, r.name, "Abilities");
+      add(r, "feature:" + r.id, r.name, "ability");
   return result;
 }
 export function installHealth() {

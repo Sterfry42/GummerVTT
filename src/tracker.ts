@@ -1,4 +1,5 @@
-import { contextMenu, resolve } from "./commands";
+import {confirmAction} from "./popup";
+import { actionButton,pickAction,contextMenu, resolve } from "./commands";
 import type { boardPanels } from "./panels";
 import type { Action } from "./commands";
 import {
@@ -34,10 +35,10 @@ function button(
   run: () => void,
   title = label,
 ) {
-  const b = node(root, "button", label);
+  const b = actionButton(root,{label,run});
   b.title = title;
   b.ariaLabel = title;
-  b.onclick = run;
+
   return b;
 }
 export function tracker(
@@ -92,7 +93,7 @@ export function tracker(
       return gm
         ? [
             {
-              label: "Choose for combat",
+              id:"combat.start."+t.id,token:t,contextLabel:t.name, label:"Choose for combat",
               run: () => {
                 draft ??= new Set();
                 draft.add(t.id);
@@ -106,7 +107,7 @@ export function tracker(
       return gm
         ? [
             {
-              label: "Add to combat",
+              id:"combat.add."+t.id,token:t,contextLabel:t.name, label:"Add to combat",
               run: () => {
                 dispatch("add", t.id);
                 show(true);
@@ -116,21 +117,21 @@ export function tracker(
         : [];
     return [
       {
-        label: "Roll initiative",
+        id:"combat.roll."+t.id,token:t,contextLabel:t.name, label:"Roll initiative",
         visible: () => gm || (mine && p.score === undefined),
         run: () => dispatch("roll", t.id),
       },
       {
-        label: "End turn",
+        id:"combat.next."+t.id,token:t,contextLabel:t.name, label:"End turn",
         visible: () =>
           e.phase === "running" && t.id === e.current && (gm || mine),
         run: () => dispatch("next", t.id),
       },
       {
-        label: "Remove from combat",
+        id:"combat.remove."+t.id,token:t,contextLabel:t.name, label:"Remove from combat",
         visible: () => gm,
-        run: () => {
-          if (e.participants.length > 1 || confirm("End combat?"))
+        run: async () => {
+          if (e.participants.length > 1 || await confirmAction("End combat?"))
             dispatch("remove", t.id);
         },
       },
@@ -275,7 +276,7 @@ export function tracker(
       title + (setup ? "" : " · " + (current?.name ?? "GM turn")),
     );
     summary.role = "status";
-    if (current) button(top, "Locate", () => locate(current));
+    
     const changed = lastTurn !== e.id + e.round + e.current;
     if (mine(current) && running) {
       summary.textContent =
@@ -298,8 +299,7 @@ export function tracker(
       row.append(
         face(w, {
           token: t,
-          action: () => locate(t),
-          title: "Locate " + t.name,
+          
         }),
       );
       if (
@@ -318,7 +318,7 @@ export function tracker(
         "Locate " + t.name,
       );
       who.className = "turnName";
-      row.oncontextmenu = (ev) =>
+      const menu = (ev:MouseEvent) =>
         contextMenu(
           ev,
           resolve(w, { kind: "combatant", token: t }, [
@@ -338,6 +338,7 @@ export function tracker(
             },
           ]),
         );
+      row.oncontextmenu=menu
       if (gm) {
         const score = node(row, "input");
         score.type = "number";
@@ -357,28 +358,9 @@ export function tracker(
         score.onkeydown = (ev) => {
           if (ev.key === "Enter") score.blur();
         };
-        button(row, "Roll", () => send("roll", p.id), "Roll for " + t.name);
-        button(
-          row,
-          "↑",
-          () => send("up", p.id),
-          "Move " + t.name + " up",
-        ).disabled = i === 0;
-        button(
-          row,
-          "↓",
-          () => send("down", p.id),
-          "Move " + t.name + " down",
-        ).disabled = i === e.participants.length - 1;
-        button(
-          row,
-          "×",
-          () => {
-            if (e.participants.length > 1 || confirm("End combat?"))
-              send("remove", p.id);
-          },
-          "Remove " + t.name,
-        );
+        if(setup)button(row,"Roll",()=>send("roll",p.id),"Roll for "+t.name)
+        const overflow=button(row,"⋯",()=>{},"Actions for "+t.name)
+        overflow.onclick=menu
       } else if (mine(t) && p.score === undefined)
         button(row, "Roll initiative", () => send("roll", p.id));
       else node(row, "strong", String(p.score ?? "–"));
@@ -389,13 +371,7 @@ export function tracker(
       (t) => !e.participants.some((p) => p.id === t.id),
     );
     if (more.length) {
-      const add = node(panel, "select");
-      add.ariaLabel = "Add combatant";
-      add.add(new Option("+ Add combatant", ""));
-      for (const t of more) add.add(new Option(t.name, t.id));
-      add.onchange = () => {
-        if (add.value) send("add", add.value);
-      };
+      button(panel,"Add combatant",()=>more.length===1?send("add",more[0].id):void pickAction("Add combatant",more.map(t=>({label:t.name,run:()=>send("add",t.id)}))))
     }
     const tools = node(panel, "div");
     if (setup) {
@@ -405,10 +381,10 @@ export function tracker(
       button(tools, "Roll remaining (" + missing + ")", () =>
         send("fill"),
       ).disabled = !missing;
-      button(tools, "Begin", () => {
+      button(tools, "Begin", async () => {
         if (
           !missing ||
-          confirm("Begin with unrolled combatants in the current order?")
+          await confirmAction("Begin with unrolled combatants in the current order?")
         )
           send("begin");
       }).className = "accent";
@@ -421,8 +397,8 @@ export function tracker(
     button(
       tools,
       "End",
-      () => {
-        if (confirm("End combat and clear turn order?")) send("end");
+      async () => {
+        if (await confirmAction("End combat and clear turn order?")) send("end");
       },
       "End combat",
     );
@@ -431,13 +407,13 @@ export function tracker(
   return {
     draw,
     get,
-    group(add: boolean) {
+    async group(add: boolean) {
       const e = get();
       if (!gm || !table.selection.size) return;
       if (
         !add &&
         e?.participants.every((p) => table.selection.has(p.id)) &&
-        !confirm("End combat?")
+        !await confirmAction("End combat?")
       )
         return;
       draft = undefined;

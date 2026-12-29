@@ -16,6 +16,7 @@ import { prefs } from "./players";
 import { shift } from "./modifiers";
 export type Aim = {
   hint: string;
+  chosen?: Set<string>;
   valid?: (t: Token) => boolean;
   preview?: Token;
   radius?: number;
@@ -28,8 +29,8 @@ export class Table extends Phaser.Scene {
   private hovered = "";
   resolveArt = (t: Token) => t.art;
   activeTurn = "";
-  targets = new Set<string>();
-  owns = (_t: Token) => false;
+  acting = "";
+  actAs?: (t: Token) => void;
   onContext = (_e: MouseEvent, _p: Point, _t?: Token) => {};
   preview = (_token?: string, _point?: Point) => {};
   private ghost?: Token;
@@ -320,6 +321,10 @@ export class Table extends Phaser.Scene {
           d.add ? d.initial : [],
         );
       else if (!d.moved) {
+        if (!d.add && d.token && (e.ctrlKey || e.metaKey) && this.actAs) {
+          this.actAs(d.token);
+          return;
+        }
         if (d.add && d.token) {
           if (!this.selection.delete(d.token.id))
             this.selection.add(d.token.id);
@@ -428,6 +433,11 @@ export class Table extends Phaser.Scene {
     const now = performance.now();
     for (const [source, g] of this.shared)
       if (g.expires < now) this.receive(source);
+    const animate =
+      this.focused.size &&
+      prefs.motion &&
+      !matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (animate) this.invalidate();
     if (this.focused.size && now > this.focusUntil) {
       this.focused.clear();
       this.invalidate();
@@ -561,55 +571,86 @@ export class Table extends Phaser.Scene {
         c.fillText(t.name[0], 0, 0);
       }
       c.restore();
+      // Keep outlines and symbols at screen scale even when zoomed out.
+      c.scale(1 / z, 1 / z);
+      const radius = r * z;
+      const turn = !ghost && t.id === this.activeTurn;
+      if (!ghost && t.id === this.hovered) {
+        c.fillStyle = "#ffffff26";
+        c.fill();
+      }
       c.strokeStyle = "#10151b";
-      c.lineWidth = 7 / z;
+      c.lineWidth = 5;
       c.stroke();
-      c.strokeStyle = t.color;
-      c.lineWidth = 3 / z;
+      c.strokeStyle = turn ? "#ffce61" : t.color;
+      c.lineWidth = turn ? 4 : 2;
+      if (turn) {
+        c.shadowColor = "#ffbe43";
+        c.shadowBlur = 10;
+        c.shadowOffsetY = 0;
+      }
       c.stroke();
-      if (!ghost && this.targets.has(t.id)) {
-        c.save();
+      c.shadowColor = "transparent";
+      if (!ghost && this.selection.has(t.id)) {
         c.beginPath();
-        c.setLineDash([6 / z, 5 / z]);
-        c.arc(0, 0, r + 16 / z, 0, 2 * Math.PI);
-        c.strokeStyle = "#ff788f";
-        c.lineWidth = 3 / z;
+        c.arc(0, 0, radius + 4, 0, Math.PI * 2);
+        c.lineWidth = 4;
+        c.strokeStyle = "#0e151f";
+        c.stroke();
+        c.lineWidth = 2;
+        c.strokeStyle = "white";
+        c.stroke();
+      }
+      if (!ghost && this.focused.has(t.id)) {
+        const pulse = animate ? ((this.focusUntil - now) % 525) / 525 : 1;
+        c.save();
+        c.globalAlpha = pulse;
+        c.beginPath();
+        c.arc(0, 0, radius + 8 + (1 - pulse) * 18, 0, Math.PI * 2);
+        c.strokeStyle = "#fff2ad";
+        c.lineWidth = 3;
         c.stroke();
         c.restore();
       }
-      if (!ghost && this.owns(t)) {
+      if (!ghost && t.id === this.acting) {
         c.beginPath();
-        c.arc(0, 0, Math.max(0, r - 5 / z), 0.3 * Math.PI, 0.7 * Math.PI);
-        c.strokeStyle = "#75ffd4";
-        c.lineWidth = 4 / z;
+        c.moveTo(-8, -radius - 16);
+        c.lineTo(8, -radius - 16);
+        c.lineTo(0, -radius - 7);
+        c.closePath();
+        c.lineJoin = "round";
+        c.lineWidth = 3;
+        c.strokeStyle = "#102420";
         c.stroke();
+        c.fillStyle = "#8affdb";
+        c.fill();
       }
-      if (!ghost && t.id === this.hovered) {
+      const badge = (x: number, y: number, label: string, color: string) => {
         c.beginPath();
-        c.arc(0, 0, r + 3 / z, 0, 2 * Math.PI);
-        c.strokeStyle = "#a4deff";
-        c.lineWidth = 2 / z;
+        c.arc(x, y, 7, 0, Math.PI * 2);
+        c.strokeStyle = "#0e151f";
+        c.lineWidth = 2;
         c.stroke();
-      }
-      if (!ghost && t.id === this.activeTurn) {
+        c.fillStyle = color;
+        c.fill();
+        c.textAlign = "center";
+        c.textBaseline = "middle";
+        c.fillStyle = "#0e151f";
+        c.font = "bold 12px sans-serif";
+        c.fillText(label, x, y);
+      };
+      if (!ghost && t.properties?.status)
+        badge(-radius * 0.72, -radius * 0.72, "!", "#ffe19a");
+      if (!ghost && this.aim?.chosen?.has(t.id))
+        badge(radius * 0.72, -radius * 0.72, "✓", "#83ffd4");
+      else if (!ghost && this.aim?.valid?.(t)) {
         c.beginPath();
-        c.arc(0, 0, r + 11 / z, 0, Math.PI * 2);
-        c.lineWidth = 4 / z;
-        c.strokeStyle = "#ffc95e";
-        c.stroke();
-      }
-      if (!ghost && (this.focused.has(t.id) || this.aim?.valid?.(t))) {
-        c.beginPath();
-        c.arc(0, 0, r + 20 / z, 0, Math.PI * 2);
-        c.strokeStyle = this.focused.has(t.id) ? "#fff2ad" : "#75ffd4";
-        c.lineWidth = 3 / z;
-        c.stroke();
-      }
-      if (!ghost && this.selection.has(t.id)) {
-        c.beginPath();
-        c.arc(0, 0, r + 6 / z, 0, Math.PI * 2);
-        c.lineWidth = 2 / z;
-        c.strokeStyle = "white";
+        c.arc(0, 0, Math.max(0, radius - 4), 0, 2 * Math.PI);
+        c.fillStyle = "#78ffd339";
+        c.fill();
+        c.lineWidth = 2;
+        c.strokeStyle = "#83ffd4";
+        c.setLineDash([4, 4]);
         c.stroke();
       }
       c.restore();

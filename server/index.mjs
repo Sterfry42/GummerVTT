@@ -70,7 +70,6 @@ export async function server({
   function sync(r, client, ack) {
     const { ws, known } = client;
     const u = client.preview ?? client.u;
-    const snapshot = project(r.w, u);
     const connected = new Set([...r.clients.values()].map((c) => c.u.id));
     const people = db
       .prepare(
@@ -84,6 +83,7 @@ export async function server({
         online: connected.has(id),
         ...publicProfile(normalize(JSON.parse(body ?? "{}"))),
       }));
+    const snapshot = project(r.w, u, people);
     const needed = new Set();
     function image(key) {
       if (typeof key === "string" && /^asset:[a-f0-9-]{36}$/i.test(key))

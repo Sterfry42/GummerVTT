@@ -1,3 +1,4 @@
+import { inform } from "./popup";
 import { prefix, composition, roles } from "./packages/components";
 import { link } from "./membership";
 import { requestCard } from "./references";
@@ -202,7 +203,7 @@ export async function browse(
     "Adapted from Foundry dnd5e 6.1.2 · SRD 5.2 · CC BY 4.0 · ",
   );
   action(foot, "Attribution", () =>
-    alert(
+    inform(
       "This work includes material from the System Reference Document 5.2 (“SRD 5.2”) by Wizards of the Coast LLC, available at https://www.dndbeyond.com/srd. The SRD 5.2 is licensed under the Creative Commons Attribution 4.0 International License, available at https://creativecommons.org/licenses/by/4.0/legalcode. Formatting and mechanics adapted.",
     ),
   );

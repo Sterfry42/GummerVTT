@@ -1,3 +1,4 @@
+import { Acting, recipients, matchesIntent } from "../src/acting.ts";
 import { link } from "../src/membership.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -328,4 +329,75 @@ test("visible package descriptions contain no raw lookups or activity identifier
       /\[\[|lookup @|activity=|\[External reference\]/i,
       r.name,
     );
+});
+
+test("acting survives selection and a direct invocation overrides the selected recipient for one attack", () => {
+  const { a, b, c, context, request } = fixture();
+  const acting = new Acting();
+  const actor = () =>
+    acting.resolve(undefined, context.board.tokens, () => true);
+  assert.equal(actor(), undefined);
+  acting.toggle(a);
+  const selected = [b];
+  const attack = discover(context).find(
+    (action) => action.name === "Warhammer",
+  );
+  assert.ok(matchesIntent(attack, "attack"));
+  assert.equal(matchesIntent(attack, "cast"), false);
+  const intent = (subject) =>
+    recipients(attack.target, actor(), selected, subject);
+  assert.deepEqual(intent(), [b]);
+  const req = { ...request("Warhammer"), targets: intent(c).map((t) => t.id) };
+  const { card } = execute(context, req);
+  assert.equal(card.targets[0].instance, c.instance.id);
+  assert.deepEqual(intent(), [b]);
+  assert.deepEqual(selected, [b]);
+  assert.equal(actor(), a);
+  assert.deepEqual(recipients("single", actor(), selected, c, [a]), [a]);
+  assert.deepEqual(recipients("self", actor(), selected, c), [a]);
+  assert.deepEqual(recipients("none", actor(), selected, c), []);
+  assert.deepEqual(recipients("single", actor(), selected, a), [b]);
+  assert.deepEqual(recipients("single", actor(), [b, c]), []);
+  assert.deepEqual(recipients("multiple", actor(), [a, b, c]), [b, c]);
+  assert.deepEqual(recipients("area", actor(), selected), []);
+});
+
+test("automatic turns honor player ownership and token control, independent of side or NPC type", () => {
+  const { world, a, b, c, scene } = fixture();
+  const projection = () =>
+    project(world, gm, [player, gm, other]).boards[0][1].tokens;
+  const state = new Acting();
+  const event = { id: "rounds", phase: "running", round: 1, current: b.id };
+  const actor = () => state.resolve(event, projection(), () => true)?.id;
+  assert.equal(actor(), b.id);
+  state.toggle(c);
+  assert.equal(actor(), c.id);
+  state.toggle(c);
+  assert.equal(actor(), b.id);
+  state.toggle(c);
+  event.current = a.id;
+  assert.equal(actor(), undefined);
+  world.controls.push({ board: scene.boardId, token: a.id, user: "gm" });
+  assert.equal(actor(), a.id);
+  world.controls.push({ board: scene.boardId, token: b.id, user: player.id });
+  event.current = b.id;
+  assert.equal(actor(), undefined);
+  event.current = c.id;
+  assert.equal(actor(), c.id);
+  state.toggle(a);
+  assert.equal(
+    state.resolve(event, projection(), (t) => t.id !== a.id)?.id,
+    c.id,
+  );
+  state.toggle(a);
+  assert.equal(
+    state.resolve(undefined, projection(), () => true),
+    undefined,
+  );
+  assert.equal(state.override(), undefined);
+  assert.ok(
+    project(world, player, [player, gm]).boards[0][1].tokens.every(
+      (t) => !("playerControlled" in t),
+    ),
+  );
 });

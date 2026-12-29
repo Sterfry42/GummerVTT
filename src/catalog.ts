@@ -1,4 +1,4 @@
-import {blocks,statistics,normalize} from "./statistics.ts"
+import { blocks, statistics, normalize } from "./statistics.ts";
 import { upgrade, resolveSource, type Membership } from "./membership.ts";
 import { readSheet } from "./sections.ts";
 import { entry } from "./library.ts";
@@ -114,7 +114,10 @@ export function fresh(doc: Doc) {
     }
   });
   walk(d, (n) => {
-    if(n.type==="statistics")for(const s of n.attrs?.sources??[])if(s.block)s.block=keys.get(s.block)??s.block; if (n.attrs?.tableId)
+    if (n.type === "statistics")
+      for (const s of n.attrs?.sources ?? [])
+        if (s.block) s.block = keys.get(s.block) ?? s.block;
+    if (n.attrs?.tableId)
       n.attrs.tableId = keys.get(n.attrs.tableId) ?? n.attrs.tableId;
   });
   return d;
@@ -266,13 +269,20 @@ export function queryRows(w: Workspace, db: Page, v: SavedView) {
                 database: undefined,
               });
       const props = { ...page.properties };
- const requested=[...v.columns,v.sort,...v.rules.map(r=>r.key)].filter(k=>k.startsWith("stat."))
- if(original&&requested.length)for(const table of blocks(w.docs.get(page.id))){
- for(const [row,c] of statistics(w,table,page).results){
- const key=requested.find(k=>normalize(k.slice(5))===normalize(row.name))
- if(key&&!Object.hasOwn(props,key))props[key]=c.value
- }
- }
+      const requested = [
+        ...v.columns,
+        v.sort,
+        ...v.rules.map((r) => r.key),
+      ].filter((k) => k.startsWith("stat."));
+      if (original && requested.length)
+        for (const table of blocks(w.docs.get(page.id))) {
+          for (const [row, c] of statistics(w, table, page).results) {
+            const key = requested.find(
+              (k) => normalize(k.slice(5)) === normalize(row.name),
+            );
+            if (key && !Object.hasOwn(props, key)) props[key] = c.value;
+          }
+        }
       if (
         (preview || original) &&
         [...v.columns, v.sort, ...v.rules.map((r) => r.key)].some((k) =>
@@ -465,15 +475,44 @@ export function creationTypes(w: Workspace) {
       ((w.referee && w.tabletopEnabled) || id !== "table.scene"),
   );
 }
+export function viewType(view?: SavedView) {
+  return (
+    view?.rules.find((r) => r.key === "type" && r.op === "eq")?.value ??
+    (view?.collection === "inventory"
+      ? "core.item"
+      : view?.collection === "spells"
+        ? "five.spell"
+        : undefined)
+  );
+}
+
+// A filtered view can seed local checkboxes, never properties of a shared original.
+export function entryDefaults(db: Database, view?: SavedView, type?: string) {
+  return Object.fromEntries(
+    (view?.rules ?? [])
+      .filter(
+        (rule) =>
+          rule.op === "eq" &&
+          db.localFields?.some(
+            (f) =>
+              f.id === rule.key &&
+              f.kind === "check" &&
+              (!f.appliesTo || (type && isType(type, f.appliesTo))),
+          ),
+      )
+      .map((rule) => [rule.key, rule.value === "true"]),
+  );
+}
+
 export function defaultType(w: Workspace, db?: Page, view?: SavedView) {
-  const preferred =
-    db?.database?.defaultType ??
-    view?.rules.find((r) => r.key === "type" && r.op === "eq")?.value;
-  const replacement =
-    preferred &&
-    creationTypes(w).find(([, t]) => t.replaces === preferred)?.[0];
-  if (replacement) return replacement;
-  return preferred && creationTypes(w).some(([id]) => id === preferred)
-    ? preferred
-    : "core.page";
+  const filter = viewType(view);
+  const group = view?.collection;
+  const choices = creationTypes(w);
+  for (const id of [filter, db?.database?.defaultType]) {
+    if (!id) continue;
+    const preferred = choices.find(([, t]) => t.replaces === id)?.[0] ?? id;
+    if (group && groupFor(preferred) !== group) continue;
+    if (choices.some(([key]) => key === preferred)) return preferred;
+  }
+  return "core.page";
 }

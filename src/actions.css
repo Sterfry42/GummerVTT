@@ -1,29 +1,9 @@
-#actorHud.gmHud {
-  position: absolute;
-  z-index: 4;
-  top: 10px;
-  left: 50%;
-  transform: translateX(-50%);
-  max-width: calc(100% - 138px);
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  box-shadow: 0 5px 18px #0003;
-}
-#actorHud.gmHud b {
-  max-width: 175px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  flex: none;
-}
-.playfield:has(.aimStrip) #actorHud.gmHud {
-  display: none;
-}
 dialog.playPicker,
 .diceMini,
 .tabletop .aimStrip {
-  color: var(--ink);
-  background: var(--side);
-  border: 1px solid var(--line);
+  color: var(--ui-text);
+  background: var(--ui-inset);
+  border: 1px solid var(--ui-divider);
   box-shadow: 0 16px 50px #0004;
   border-radius: 12px;
   padding: 14px;
@@ -64,7 +44,7 @@ dialog.playPicker {
 .diceMini small,
 .playList small {
   display: block;
-  color: var(--dim);
+  color: var(--ui-secondary);
   font-weight: 500;
   line-height: 1.5;
 }
@@ -72,14 +52,18 @@ dialog.playPicker {
 .diceMini :is(button, input, select),
 .tabletop .aimStrip :is(button, select) {
   font: inherit;
-  color: var(--ink);
-  border-radius: 6px;
-  background: var(--paper);
-  border: 1px solid var(--line);
-  padding: 8px;
+  color: var(--ui-text);
+  border-radius: var(--radius);
+  background: var(--ui-bg);
+  border: 1px solid var(--ui-divider);
+  padding: var(--space-2);
+  min-height: var(--control);
   min-width: 0;
 }
-.playPicker section > p {
+.playPicker input[type="checkbox"] {
+  min-height: 0;
+}
+.playPicker section p {
   max-height: 20vh;
   overflow: auto;
   white-space: pre-wrap;
@@ -88,9 +72,9 @@ dialog.playPicker {
 .diceMini .accent,
 .playPicker button:hover,
 .playList .chosen {
-  background: var(--tint);
-  color: var(--mint);
-  border-color: var(--mint);
+  background: var(--ui-selection);
+  color: var(--ui-accent);
+  border-color: var(--ui-accent);
 }
 .playList {
   max-height: 49dvh;
@@ -126,9 +110,9 @@ dialog.playPicker {
 .actionCard {
   margin-top: 6px;
   border-radius: 9px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--ui-divider);
   padding: 10px;
-  background: var(--tint);
+  background: var(--ui-selection);
   display: grid;
   gap: 5px;
 }
@@ -149,7 +133,7 @@ dialog.playPicker {
 }
 .playPicker :focus-visible,
 .diceMini :focus-visible {
-  outline: 2px solid var(--mint);
+  outline: 2px solid var(--ui-accent);
 }
 .playPicker section label input {
   max-width: 95px;
@@ -169,7 +153,7 @@ dialog.playPicker {
   margin: 0;
 }
 .actionCard strong {
-  color: var(--mint);
+  color: var(--ui-accent);
 }
 .actionCard > div {
   flex-wrap: wrap;
@@ -192,5 +176,49 @@ dialog.playPicker {
 }
 .alternate .playPicker header b:after {
   content: " · Configure";
-  color: var(--mint);
+  color: var(--ui-accent);
+}
+
+.playRecipients,
+.playList > button {
+  display: flex;
+  gap: 7px;
+  flex-wrap: wrap;
+  align-items: center;
+  overflow-wrap: anywhere;
+}
+.playList > button {
+  width: 100%;
+  text-align: left;
+}
+.playRecipients > button:first-of-type {
+  margin-inline-start: auto;
+}
+.playPicker details > summary {
+  cursor: pointer;
+}
+.playPicker section > details[open] label {
+  margin-top: 6px;
+}
+.playPicker > section,
+.playPicker > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.playPicker section select {
+  max-width: 64%;
+}
+.playPicker section label {
+  flex-wrap: wrap;
+}
+.aimStrip > span:not(.identityFace) {
+  max-width: min(42vw, 30ch);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.tabletop .aimStrip {
+  overflow-wrap: anywhere;
+  max-height: 45%;
+  overflow-y: auto;
 }

@@ -1,6 +1,7 @@
-﻿import { contextMenu, copyText, reference, type Action } from "./commands";
+import { confirmAction } from "./popup";
+import { contextMenu, copyText, reference, type Action } from "./commands";
 import { link, removeEntry, setLocal, type Membership } from "./membership";
-import { rowMenu, saveEntries } from "./entryUI";
+import { entryButton, rowMenu, saveEntries } from "./entryUI";
 import { isType } from "./packages/policy";
 import type { Page } from "./packages/registry";
 import type { Workspace } from "./storage";
@@ -43,12 +44,17 @@ export function rowSelection() {
       nodes.set(id, el);
       el.tabIndex = 0;
       el.setAttribute("aria-selected", String(selected.has(id)));
-      const operations = rowMenu(root, w, db, item.row, draw, open);
-      root.oncontextmenu = null;
+      const operations = rowMenu(root, w, db, item.row, draw, open, false);
+      const menu = entryButton(root);
       el.addEventListener(
         "click",
         (e) => {
-          if ((e.target as Element).closest("input,textarea,select,a")) return;
+          if (
+            (e.target as Element).closest(
+              "input,textarea,select,a,.entryActions",
+            )
+          )
+            return;
           if (e.shiftKey || e.ctrlKey || e.metaKey) {
             e.preventDefault();
             e.stopPropagation();
@@ -58,13 +64,20 @@ export function rowSelection() {
         true,
       );
       function actions() {
-        const rows = items.filter((m) => selected.has(m.row.id));
+        const rows = selected.has(id)
+          ? items.filter((m) => selected.has(m.row.id))
+          : [item];
         const n = rows.length,
           list: Action[] = [];
         if (n === 1) {
-          list.push({ label: "Open original", run: () => visit(item) });
+          list.push({
+            id: "entry.open",
+            label: "Open original",
+            run: () => visit(item),
+          });
           if (item.original)
             list.push({
+              id: "entry.reference",
               label: "Copy reference",
               run: () => copyText(reference(item.original!)),
             });
@@ -72,6 +85,8 @@ export function rowSelection() {
         }
         const valid = () =>
           w.editable(db) &&
+          w.pages.get(db.id) === db &&
+          db.database === data &&
           n &&
           !rows.some(
             (m) =>
@@ -89,6 +104,7 @@ export function rowSelection() {
         if (n > 1)
           list.push(
             {
+              id: "entry.duplicate",
               label: "Duplicate " + n + " entries",
               run: () =>
                 apply(() =>
@@ -96,10 +112,12 @@ export function rowSelection() {
                 ),
             },
             {
+              id: "entry.remove",
+              destructive: true,
               label: "Remove " + n + " from collection",
-              run: () => {
+              run: async () => {
                 if (
-                  confirm(
+                  await confirmAction(
                     "Remove " +
                       n +
                       " entries and their local values? Original pages stay.",
@@ -119,34 +137,39 @@ export function rowSelection() {
             )
           )
             for (const value of [true, false])
-              list.push({
-                label:
-                  (f.id === "local.equipped"
-                    ? value
-                      ? "Equip"
-                      : "Unequip"
-                    : f.id === "local.prepared"
+              if (
+                rows.some(
+                  ({ row }) =>
+                    Boolean(row.values[f.id] ?? f.fallback) !== value,
+                )
+              )
+                list.push({
+                  id: "entry.set." + f.id + "." + value,
+                  priority: 1,
+                  label:
+                    (f.id === "local.equipped"
                       ? value
-                        ? "Prepare"
-                        : "Unprepare"
-                      : (value ? "Set " : "Clear ") + f.name) +
-                  " (" +
-                  n +
-                  ")",
-                run: () =>
-                  apply(() =>
-                    rows.forEach(({ row }) => setLocal(data, row, f, value)),
-                  ),
-              });
+                        ? "Equip"
+                        : "Unequip"
+                      : f.id === "local.prepared"
+                        ? value
+                          ? "Prepare"
+                          : "Unprepare"
+                        : (value ? "Set " : "Clear ") + f.name) +
+                    (n > 1 ? " (" + n + ")" : ""),
+                  run: () =>
+                    apply(() =>
+                      rows.forEach(({ row }) => setLocal(data, row, f, value)),
+                    ),
+                });
         return list;
       }
-      el.oncontextmenu = (e) => {
+      menu.onclick = el.oncontextmenu = (e) => {
         if (
           e.shiftKey ||
           (e.target as Element).closest("input,textarea,select,a")
         )
           return;
-        if (!selected.has(id)) select(id);
         contextMenu(e, actions());
       };
       el.onkeydown = (e) => {
@@ -164,7 +187,7 @@ export function rowSelection() {
           }
         } else if (e.key === "Delete")
           actions()
-            .find((a) => a.label.startsWith("Remove "))
+            .find((a) => a.id === "entry.remove")
             ?.run();
         else if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10"))
           el.dispatchEvent(

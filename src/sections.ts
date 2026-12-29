@@ -363,19 +363,22 @@ export function lostBinding(before: Doc, after: Doc, spec: Sheet) {
   }
 }
 
-export function allowCustomization(
+function customizationWarning(field: string) {
+  return (
+    "Unlock this page?\n\nThe sheet uses “" +
+    field +
+    "”. Changing this template may affect what the sheet displays. Unlocking also allows future edits on this page."
+  );
+}
+
+export async function allowCustomization(
   p: Page,
   field: string,
-  ask: (text: string) => boolean,
+  ask: (text: string, submit: string) => boolean | Promise<boolean>,
+  valid: () => boolean = () => true,
 ) {
-  if (p.templateUnlocked) return true;
-  if (
-    !ask(
-      "Unlock this page?\n\nThe entity sheet uses “" +
-        field +
-        "”. Changing the template may affect what the sheet displays. Confirm to allow this edit and future changes on this page.",
-    )
-  )
+  if (p.templateUnlocked) return valid();
+  if (!(await ask(customizationWarning(field), "Unlock")) || !valid())
     return false;
   p.templateUnlocked = true;
   return true;

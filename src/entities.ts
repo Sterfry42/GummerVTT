@@ -61,6 +61,17 @@ export function place(w: Workspace, board: Board, page: Page, point: Point) {
   bind(w, token, page);
   return token;
 }
+// A hosted board snapshot replaces token objects. A sheet may follow an
+// updated placement only if both the instance and its definition still match.
+export function sheetInstance(board: Board, page: Page, token: Token) {
+  const current = board.find(token.id);
+  if (
+    current?.instance &&
+    current.instance.id === token.instance?.id &&
+    current.target?.objectId === page.id
+  )
+    return current;
+}
 export function sheetData(w: Workspace, p: Page, t?: Token): Page {
   if (!t?.instance) return readSheet(w, p);
   return {

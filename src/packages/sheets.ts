@@ -21,6 +21,7 @@ export type Sheet = {
     w: import("../storage.ts").Workspace,
     page: Page,
     refresh: () => void,
+    token?: import("../model.ts").Token,
   ) => void;
   render?: (host: HTMLElement, page: Page, save: () => void) => void;
 };

@@ -46,7 +46,7 @@ article.databasePage {
 .propertyRow:last-child {
   margin-bottom: 16px;
 }
-.propertyRow > button:first-child {
+.propertyRow > span:first-child {
   width: 30%;
   max-width: 195px;
   overflow-wrap: anywhere;
@@ -108,7 +108,7 @@ article.databasePage {
 }
 .viewTabs button {
   flex: none;
-  padding: 13px 12px;
+  padding: var(--space-2) var(--space-3);
   border-radius: 0;
   border-bottom: 2px solid transparent;
   gap: 8px;
@@ -118,7 +118,7 @@ article.databasePage {
   color: var(--mint);
 }
 .dbTools {
-  margin: 20px 0 15px;
+  margin: var(--space-3) 0;
   flex-wrap: wrap;
   gap: 8px;
 }
@@ -134,7 +134,7 @@ article.databasePage {
 .dbTools button {
   border: 1px solid var(--line);
   color: var(--ink);
-  height: 37px;
+  min-height: var(--control);
   padding: 0 11px;
 }
 .dbTools button.mint,
@@ -173,7 +173,15 @@ article.databasePage {
   border-bottom: 1px solid var(--line);
 }
 .records td:first-child {
-  min-width: 160px;
+  min-width: 215px;
+  position: relative;
+  padding-right: 45px;
+}
+.records td:first-child button.entryActions {
+  position: absolute;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
 }
 .records tr:last-child td {
   border-bottom: none;
@@ -432,11 +440,28 @@ dialog:has(#results) {
 .entryChoice {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 6px;
   padding: 5px;
 }
 .entryChoice > :first-child {
-  flex: 1;
+  flex: 1 1 9rem;
+  overflow-wrap: anywhere;
+}
+.entryChoice .identityFace,
+.cardResults .identityFace,
+.pageInspector .identityFace {
+  margin-right: var(--space-2);
+}
+.pageInspector .propertyField input {
+  max-width: 100%;
+}
+.pageInspector .propertyRow {
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+}
+.pageInspector strong {
+  overflow-wrap: anywhere;
 }
 .entryActions {
   width: 36px;
@@ -454,8 +479,12 @@ dialog:has(#results) {
 .entryValue[multiple] {
   height: 65px;
 }
-.collection .dbTools {
-  flex-wrap: wrap;
+.collection .entryActions {
+  justify-content: center;
+  padding: 0;
+  min-height: var(--control);
+  background: transparent;
+  border: none;
 }
 
 .pageTags details {

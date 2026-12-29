@@ -17,6 +17,7 @@ export const standardActions: Provider = ({ actor, read }) => {
         name: item.title,
         description,
         group: "Items",
+        intent: "use" as const,
         target: "optional" as const,
         warning: "Manual resolution",
         detail: row.equipped ? "Equipped" : "Inventory",

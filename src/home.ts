@@ -13,7 +13,7 @@ import { url } from "./view";
 
 import { preferences } from "./preferences";
 import { prefs, saveProfile } from "./players";
-const themes = [
+export const themes = [
   ["studio", "Studio", "#272727", "#4e4e4e", "#90d7ff"],
   ["dark", "Dark", "#14161b", "#1b1e24", "#85efcd"],
   ["ocean", "Midnight blue", "#101c31", "#172a46", "#8bcafa"],

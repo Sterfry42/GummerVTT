@@ -1,8 +1,10 @@
+import { contextMenu, pickAction, type Action } from "./commands";
 import { groups, type Group } from "./packages/policy";
 import { Node } from "@tiptap/core";
 import { uid, type Page } from "./packages/registry";
 import {
-  statistics,normalize,
+  statistics,
+  normalize,
   blocks,
   type Stats,
   type StatRow,
@@ -36,10 +38,12 @@ export function structured(w: Workspace, page: Page, open: (p: Page) => void) {
           function draw() {
             const pos = getPos();
             if (pos === undefined) return;
-            const t = structuredClone(node.attrs) as Stats;const expanded=dom.querySelector("details")?.open;
+            const t = structuredClone(node.attrs) as Stats;
+            const expanded = dom.querySelector("details")?.open;
             const edit = w.editable(page);
             function save() {
-              const at = getPos();const settings=dom.querySelector("details")?.open;
+              const at = getPos();
+              const settings = dom.querySelector("details")?.open;
               if (
                 at === undefined ||
                 !w.editable(page) ||
@@ -48,7 +52,12 @@ export function structured(w: Workspace, page: Page, open: (p: Page) => void) {
                 return;
               editor.view.dispatch(
                 editor.state.tr.setNodeMarkup(at, undefined, t),
-              );if(settings){const next=editor.view.nodeDOM(at) as HTMLElement|null;const details=next?.querySelector("details");if(details)details.open=true}
+              );
+              if (settings) {
+                const next = editor.view.nodeDOM(at) as HTMLElement | null;
+                const details = next?.querySelector("details");
+                if (details) details.open = true;
+              }
             }
             dom.replaceChildren();
             function element<K extends keyof HTMLElementTagNameMap>(
@@ -174,27 +183,48 @@ export function structured(w: Workspace, page: Page, open: (p: Page) => void) {
                   }).title = "Show breakdown";
               }
               if (edit) {
-                const opts = element("select", line);
+                const opts = button(line, "⋯", () => {});
                 opts.ariaLabel = "Row options · " + r.name;
-                for (const v of [
-                  "⋯",
-                  "Move up",
-                  "Remove",
-                  "sum",
-                  "count",
-                  "average",
-                  "min",
-                  "max",
-                ])
-                  if(!r.metric||["⋯","Move up","Remove"].includes(v))opts.add(new Option(v));
-                opts.onchange = () => {
-                  if (opts.selectedIndex === 1 && i)
-                    t.rows.splice(i - 1, 0, ...t.rows.splice(i, 1));
-                  else if (opts.selectedIndex === 2) t.rows.splice(i, 1);
-                  else if (opts.selectedIndex >= 3)
-                    r.operation = opts.value as StatRow["operation"];
-                  save();
-                };
+                const actions: Action[] = [
+                  {
+                    id: "stat.moveUp",
+                    label: "Move up",
+                    visible: () => i > 0,
+                    run: () => {
+                      t.rows.splice(i - 1, 0, ...t.rows.splice(i, 1));
+                      save();
+                    },
+                  },
+                  {
+                    id: "stat.aggregate",
+                    label: "Calculate",
+                    visible: () => !r.metric,
+                    run: () => {},
+                    children: (
+                      ["sum", "count", "average", "min", "max"] as const
+                    ).map((op) => ({
+                      id: "stat.aggregate." + op,
+                      label: op[0].toUpperCase() + op.slice(1),
+                      hint:
+                        (r.operation ?? "sum") === op ? "Current" : undefined,
+                      run: () => {
+                        r.operation = op;
+                        save();
+                      },
+                    })),
+                  },
+                  {
+                    id: "stat.remove",
+                    label: "Remove statistic",
+                    destructive: true,
+                    run: () => {
+                      t.rows.splice(i, 1);
+                      save();
+                    },
+                  },
+                ];
+                opts.onclick = line.oncontextmenu = (e) =>
+                  contextMenu(e, actions);
               }
             }
             dom.append(detail);
@@ -204,13 +234,24 @@ export function structured(w: Workspace, page: Page, open: (p: Page) => void) {
               t.rows.push(blankStat());
               save();
             });
-            const missing=[...new Set(names.map(normalize))].filter(n=>!t.rows.some(r=>normalize(r.name)===n))
- if(missing.length)button(dom,"Add missing statistics ("+missing.length+")",()=>{
- for(const name of missing)t.rows.push(blankStat(names.find(s=>normalize(s)===name)))
- save()
- })
- const more = element("details");
-            more.open=!!expanded;element("summary", more, "Statistics settings");
+            const missing = [...new Set(names.map(normalize))].filter(
+              (n) => !t.rows.some((r) => normalize(r.name) === n),
+            );
+            if (missing.length)
+              button(
+                dom,
+                "Add missing statistics (" + missing.length + ")",
+                () => {
+                  for (const name of missing)
+                    t.rows.push(
+                      blankStat(names.find((s) => normalize(s) === name)),
+                    );
+                  save();
+                },
+              );
+            const more = element("details");
+            more.open = !!expanded;
+            element("summary", more, "Statistics settings");
             if (t.sources.length)
               button(more, t.hideBase ? "Show base" : "Hide base", () => {
                 t.hideBase = !t.hideBase;
@@ -250,13 +291,26 @@ export function structured(w: Workspace, page: Page, open: (p: Page) => void) {
                 save();
               });
             }
-            const select = element("select", more);
-            select.ariaLabel = "Add source";
-            select.add(new Option("Add source…", ""));
-            const option = (label: string, s: StatSource) =>
-              select.add(new Option(label, JSON.stringify(s)));
+            const sources: Action[] = [];
+            const option = (label: string, source: StatSource) =>
+              sources.push({
+                id:
+                  "stat.source." +
+                  source.page +
+                  "." +
+                  (source.block ?? source.collection ?? ""),
+                label,
+                run: () => {
+                  t.sources.push(source);
+                  save();
+                },
+              });
             for (const p of w.list) {
-              if (p.boardOnly||w.referencePages&&!w.referencePages.has(p.id)) continue;
+              if (
+                p.boardOnly ||
+                (w.referencePages && !w.referencePages.has(p.id))
+              )
+                continue;
               const tables = blocks(w.docs.get(p.id));
               if (p.typeId === "five.pc")
                 for (const collection of Object.keys(groups) as Group[])
@@ -273,14 +327,17 @@ export function structured(w: Workspace, page: Page, open: (p: Page) => void) {
                     block: b.id,
                   });
             }
-            select.onchange = () => {
-              if (select.value) {
-                t.sources.push(JSON.parse(select.value));
-                save();
-              }
-            };
+            if (sources.length)
+              button(more, "Add source…", () =>
+                pickAction("Add source", sources),
+              );
           }
-          const events = ["page-tree", "property-update", "art-change","structured-update"];
+          const events = [
+            "page-tree",
+            "property-update",
+            "art-change",
+            "structured-update",
+          ];
           const refresh = () => {
             if (dom.isConnected && !dom.contains(document.activeElement))
               draw();

@@ -127,34 +127,3 @@
 .chatRoll strong {
   font-size: 22px;
 }
-#actorHud {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 9px;
-  padding: 6px 12px;
-  background: var(--side);
-  border-top: 1px solid var(--line);
-  overflow: auto;
-  white-space: nowrap;
-  color: var(--ink);
-  font-size: 13px;
-}
-#actorHud:empty {
-  display: none;
-}
-#actorHud img {
-  width: 34px;
-  height: 34px;
-  object-fit: cover;
-  border-radius: 50%;
-}
-#actorHud button {
-  background: var(--tint);
-  color: var(--mint);
-  padding: 6px 10px;
-  border-radius: 6px;
-}
-#actorHud b {
-  margin-right: auto;
-}

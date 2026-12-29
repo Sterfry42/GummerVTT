@@ -9,6 +9,9 @@ button.folioOpen,
   font-weight: 700;
   margin: 8px 0;
 }
+dialog.folio:not([open]) {
+  display: none;
+}
 dialog.folio {
   --edge: #9bbac52e;
   --sky: #9ce7cf;
@@ -71,7 +74,8 @@ dialog.folio {
   align-items: center;
 }
 .folio .f-head {
-  padding: 20px 24px;
+  padding: 14px 18px;
+  flex-wrap: wrap;
   background: linear-gradient(110deg, #1e3940, #202938 65%, #242737);
 }
 .f-head > div,
@@ -235,6 +239,9 @@ dialog.folio {
   white-space: pre-wrap;
   line-height: 1.65;
 }
+.folio .f-result:empty {
+  display: none;
+}
 .folio .f-result {
   display: block;
   padding: 14px 24px;
@@ -254,6 +261,12 @@ dialog.folio {
   .folio .f-head,
   .folio .f-tabs {
     padding: 10px;
+  }
+  .folio .f-head > div {
+    flex-basis: calc(100% - 62px);
+  }
+  .folio .f-tabs {
+    overflow-x: auto;
   }
   .folio h2 {
     font-size: 20px;
@@ -277,19 +290,6 @@ dialog.folio {
   .folio .f-head small {
     font-size: 10px;
   }
-}
-body[data-theme] dialog.folio {
-  background: #151b24;
-  color: #edf3f9;
-  color-scheme: dark;
-}
-body[data-theme] dialog.folio :is(input, textarea, select) {
-  color: #edf3f9;
-  background: #111923;
-}
-body[data-theme] dialog.folio .f-tabs button[aria-pressed="true"] {
-  background: #87eacc20;
-  color: #9ce7cf;
 }
 .folio .f-head,
 .folio .f-result {

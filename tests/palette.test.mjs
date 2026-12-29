@@ -153,21 +153,30 @@ test("protection only prompts for lost bindings and unlock persists per page", a
     "Vitality";
   const lost = lostBinding(doc, candidate, spec);
   assert.match(lost, /Current Health/);
-  assert.equal(
-    allowCustomization(hero, lost, () => false),
-    false,
-  );
+  assert.equal(await allowCustomization(hero, lost, () => false), false);
   assert.ok(!hero.templateUnlocked);
   assert.equal(
-    allowCustomization(hero, lost, () => true),
-    true,
+    await allowCustomization(
+      hero,
+      lost,
+      async () => true,
+      () => false,
+    ),
+    false,
   );
+  assert.ok(
+    !hero.templateUnlocked,
+    "stale approval must not unlock a replaced document",
+  );
+  assert.equal(await allowCustomization(hero, lost, () => true), true);
   w.commit(hero);
   await w.flush();
   const restored = new Workspace();
   await restored.open();
   assert.equal(
-    allowCustomization(restored.pages.get(hero.id), lost, () => assert.fail()),
+    await allowCustomization(restored.pages.get(hero.id), lost, () =>
+      assert.fail(),
+    ),
     true,
   );
   const another = restored.create("core.pc", "McGummer", null);

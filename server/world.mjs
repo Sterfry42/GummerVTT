@@ -225,7 +225,32 @@ export function reconcileEvents(w) {
     return event.participants.length;
   });
 }
-export function project(w, u) {
+export function project(w, u, members) {
+  // Only actual player grants count. Explicit token control takes precedence
+  // over inherited page access, just as it does for movement.
+  const controlled = new Map();
+  function playerControls(id, token) {
+    const override = w.controls.find(
+      (c) => c.board === id && c.token === token.id,
+    );
+    if (override) return override.user !== "gm";
+    const key = token.target?.objectId;
+    if (!key) return false;
+    if (!members) return Object.values(w.activePC ?? {}).includes(key);
+    if (!controlled.has(key)) {
+      const page = w.pages.find((p) => p.id === key);
+      controlled.set(
+        key,
+        !!page &&
+          members.some(
+            (member) =>
+              member.role === "player" &&
+              ["control", "owner"].includes(access(w, member, page)),
+          ),
+      );
+    }
+    return controlled.get(key);
+  }
   const gm = u.role === "gm";
   const pages = w.pages.filter((p) => access(w, u, p) !== "none");
   const visible = new Set(pages.map((p) => p.id));
@@ -290,14 +315,7 @@ export function project(w, u) {
                   }),
               ...(gm
                 ? {
-                    playerControlled:
-                      w.controls.some(
-                        (c) =>
-                          c.board === id && c.token === t.id && c.user !== "gm",
-                      ) ||
-                      Object.values(w.activePC ?? {}).includes(
-                        t.target?.objectId,
-                      ),
+                    playerControlled: playerControls(id, t),
                   }
                 : {}),
               movable: canMove(w, u, id, t),

@@ -1,3 +1,4 @@
+import {executable,leaves,searchText} from "./commands.ts";
 import { creationTypes, search } from "./catalog.ts";
 import { sheetFor } from "./entities.ts";
 import { definition, type Page } from "./packages/registry.ts";
@@ -68,13 +69,13 @@ export function commandsFor(
   }
   const all: Command[] = [
     ...creationTypes(w).map(([id, t]) => ({
-      label: "Create New " + t.label,
+      id:"create."+id, label: "Create New " + t.label, keywords:["new",t.label],
       run: () => create(id),
     })),
     ...(canRoll
       ? [
           {
-            label: "Roll dice",
+            id:"dice.roll",label: "Roll dice", aliases:["throw"],
             hint: "Try 3d20 or Roll 2d6 + 3",
             run: () => roll(),
           },
@@ -82,19 +83,27 @@ export function commandsFor(
       : []),
     ...extra,
   ];
-  const words = term.toLowerCase().split(/\s+/);
-  const score = (cmd: Command) => {
-    const name = cmd.label.toLowerCase();
-    const target = name.replace(/^create new /, "");
-    if (target === term.toLowerCase()) return 0;
-    if (name.startsWith(words[0]) || target.startsWith(words[0])) return 1;
-    return 2;
-  };
-  return result.concat(
-    all
-      .filter((c) =>
-        words.every((word) => c.label.toLowerCase().includes(word)),
-      )
-      .sort((a, b) => score(a) - score(b)),
-  );
+  return result.concat(rankCommands(all,term))
+}
+export function rankCommands(actions:Command[],term:string){
+ const query=term.toLowerCase().trim()
+ const words=query.split(/\s+/)
+ const seen=new Set<string>()
+ const hits=leaves(actions).flatMap(cmd=>{
+ const label=cmd.label.toLowerCase()
+ const text=searchText(cmd)
+ const enabled=executable(cmd)
+ if(!enabled&&!cmd.disabled)return []
+ if(!query&&(cmd.warning||!enabled))return []
+ if(!words.every(word=>text.includes(word)))return []
+ const score=!query||label===query?0:label.startsWith(query)?1:label.includes(query)?2:words.every(word=>label.includes(word))?3:4
+ return [{cmd,score,enabled}]
+ })
+ return hits.filter(({cmd})=>{
+ if(!cmd.id)return true
+ const key=JSON.stringify([cmd.id,cmd.token?.id,cmd.page?.id])
+ if(seen.has(key))return false
+ seen.add(key)
+ return true
+ }).sort((a,b)=>a.score-b.score||Number(b.enabled)-Number(a.enabled)||(a.cmd.rank??4)-(b.cmd.rank??4)||(b.cmd.priority??0)-(a.cmd.priority??0)).map(({cmd})=>cmd)
 }

@@ -1,0 +1,87 @@
+/* Theme values are inherited from workspace and studio. */
+body {
+ --ui-bg:var(--paper); --ui-raised:var(--surface); --ui-inset:var(--side);
+ --ui-text:var(--ink); --ui-secondary:var(--dim); --ui-divider:var(--line);
+ --ui-accent:var(--mint); --ui-selection:var(--tint); --ui-focus:var(--mint);
+ --success:#8ae1b6; --warning:#ffce82; --danger:#ff9c9c;
+ --ui-font:14px/1.45 Manrope,sans-serif; --ui-small:12px;
+ --space-1:4px; --space-2:8px; --space-3:12px; --space-4:16px;
+ --icon-size:16px; --control:34px; --radius:7px; --panel-radius:12px;
+ --shadow:0 10px 32px #0004; --menu-layer:50;
+ --quick:130ms; --ease:ease-out; --popup-width:min(440px,94vw);
+}
+body.light{--danger:#a62232;--warning:#825000;--success:#006451}
+body :is(button,input,select,textarea,a,[tabindex]):focus-visible{
+ outline:2px solid var(--ui-focus); outline-offset:-2px;
+}
+body button{transition:background-color var(--quick) var(--ease)}
+body :is(input,select,textarea){font-family:inherit;accent-color:var(--ui-accent)}
+body :is(dialog,.panelMenu,.panel){border-radius:var(--panel-radius)}
+body :is(dialog,.panelMenu){box-shadow:var(--shadow)}
+body dialog.uiPopup{
+ font:var(--ui-font);width:var(--popup-width);max-height:90dvh;overflow:auto;
+ background:var(--ui-raised);color:var(--ui-text);border:1px solid var(--ui-divider);
+ padding:var(--space-4)
+}
+.uiPopup form,.actionPicker,.uiShowcase{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--space-3)}
+.uiPopup :is(h2,p),.uiShowcase :is(h2,p){margin:0;overflow-wrap:anywhere}
+.uiPopup h2,.uiShowcase h2{font-size:16px}
+.uiPopup footer,.uiShowcase nav{display:flex;flex-wrap:wrap;gap:var(--space-2)}
+.uiPopup footer{justify-content:flex-end}
+.uiPopup [role=alert]:empty{display:none}
+.uiPopup [role=alert],body .actionsMenu button.destructive,.uiShowcase [role=alert]{color:var(--danger)}
+.uiPopup footer button.danger{background:var(--danger);color:var(--ui-inset)}
+body :is(.uiPopup,.uiShowcase,.propertyField) :is(input,select,button){
+ border-radius:var(--radius);min-height:var(--control);color:inherit;
+}
+body :is(.uiPopup,.uiShowcase,.propertyField) :is(input,select){
+ background:var(--ui-bg);border:1px solid var(--ui-divider)
+}
+body :is(.uiPopup,.uiShowcase) button.accent{background:var(--ui-accent);color:var(--ui-bg)}
+.actionPicker>div{max-height:min(45dvh,410px);overflow:auto}
+body .actionPicker button,body .actionsMenu button{
+ width:100%;height:auto;min-height:var(--control);text-align:left;
+ justify-content:flex-start;white-space:normal;overflow-wrap:anywhere;padding:6px var(--space-2);
+ border:0;background:transparent;border-radius:var(--radius)
+}
+body .actionsMenu button.destructive{border-top:1px solid var(--ui-divider)}
+.actionPicker small{margin-left:auto;color:var(--ui-secondary);font-size:var(--ui-small);text-align:right}
+body :is(.actionPicker,.actionsMenu) button:is(:hover,:focus-visible,[aria-expanded=true]){background:var(--ui-selection);color:var(--ui-accent)}
+body .actionsMenu{min-width:min(200px,94vw);max-width:min(340px,96vw);max-height:96dvh;z-index:var(--menu-layer)}
+.propertyField{display:flex;gap:var(--space-2);min-width:0;align-items:center}
+.propertyField input{max-width:65%;min-width:0}
+body #suggestions button{height:auto;min-height:42px;text-align:left;padding-block:var(--space-1)}
+#suggestions button small{white-space:normal;text-align:right;overflow-wrap:anywhere}
+#suggestions .warning small{color:var(--warning)}
+#suggestions .identityFace{width:26px;height:26px;min-width:26px;margin-right:var(--space-1)}
+.turnTracker>div{flex-wrap:wrap}
+.turnTracker .turnRows>div{min-width:0}
+.turnTracker .turnRows .turnName{min-width:3em}
+.uiShowcase{margin:auto;padding:var(--space-4);overflow:auto;background:var(--ui-bg);color:var(--ui-text);width:min(680px,100%);max-height:100dvh}
+.uiShowcase.narrow{width:min(300px,100%)}
+.uiShowcase section{display:grid;gap:var(--space-2);border-top:1px solid var(--ui-divider);padding-top:var(--space-3)}
+@media(pointer:coarse){body{--control:44px}}
+@media(max-width:480px){
+ body{--space-4:12px}
+ #suggestions button{flex-wrap:wrap;gap:2px}
+ #suggestions button small{max-width:100%;text-align:left}
+ #palette>small{display:none}
+}
+@media(prefers-reduced-motion:reduce){
+ body{--quick:0ms}
+ body *,body *::before,body *::after{animation-duration:0.01ms!important;animation-iteration-count:1!important;transition-duration:0s!important;scroll-behavior:auto!important}
+}
+
+body:has(.myCharacter) #bar .ownCharacter { display:none }
+.uiShowcase .vitals{display:flex;align-items:center;gap:var(--space-2)}
+.uiShowcase .vitals input{width:64px;text-align:center}
+
+.uiShowcase nav {align-items:center;padding:0}
+.uiShowcase nav button{width:auto}
+body .uiPopup :is(input,select){max-width:100%}
+body .uiPopup .identityFace{vertical-align:middle}
+
+dialog.standardSheet{width:min(460px,95vw);padding:var(--space-3)}
+.standardSheet .heading{justify-content:space-between}
+.standardSheet .sheet{width:100%;max-width:100%;color:var(--ink);display:flex;flex-direction:column}
+.standardSheet .sheetBody{max-height:70dvh;overflow:auto}

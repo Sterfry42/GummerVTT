@@ -60,6 +60,11 @@ Read [Hosting and upgrades](HOSTING.md) before exposing the game to the internet
 
 ## Essential workspace interactions
 
+Players act as their active character. Click your portrait to open the sheet. As GM, right-click a token and choose **Act as**, then select a recipient. Use the command palette or right-click the recipient to choose an action. The small arrow marks your actor. A gold outline marks the current turn. During combat the GM automatically acts as the current GM-controlled combatant. **Stop acting as** releases a manual override.
+
+Use **Change target** while reviewing an action. Escape cancels a targeting step and restores the prior selection. Right-click a token, page, row or panel for commands. Use **More…** to search the remaining commands.
+
+
 - Type `/` for blocks, `@` for a page link or `[[` to find a page. Drag a block by its grip. Right-click a page or block grip to copy a reference.
 - Open **Panels** to dock, float or close tools. Drag an edge to resize, use the minus button to collapse a dock, or right-click a panel title to lock placement. Pin a sheet across scenes separately.
 - Choose **Add to Notecards** beside the page actions for a page or heading. You can also drag a page or the **Add to Notecards** handle on a floating sheet into **Panels → Notecards**. Use **+ Add** to search, drag cards to reorder, and use **⋯** to choose fields, resize, move, duplicate or remove a card. Closing the panel keeps your collection.
@@ -77,7 +82,8 @@ Read [Hosting and upgrades](HOSTING.md) before exposing the game to the internet
 | Ctrl/Cmd+B | Toggle the sidebar outside text fields |
 | Alt+/ | Open block actions in the editor |
 | V / H / M | Select, pan or measure on the board |
-| T / R | Open Entity Browser or toggle a target |
+| T | Open Entity Browser |
+| Ctrl / ⌘ + click | Act as a token (GM) |
 | [ / ] and G | Cycle tokens and frame the selection |
 | Escape | Dismiss or cancel |
 
@@ -93,6 +99,6 @@ Offline play has no multiplayer access controls. Notecards reference pages, sect
 
 ## Project guide and credits
 
-Read [Design](DESIGN.md) for product principles and [Architecture](ARCHITECTURE.md) for internals, tests, packages and artwork instructions.
+Read [Design](DESIGN.md) for product principles, [UI](UI.md) for interaction standards and the component showcase, and [Architecture](ARCHITECTURE.md) for internals, tests, packages and artwork instructions.
 
 Sample environments and portraits were generated for Gummer. The interface uses Lucide and Manrope. The bundled rules include material from Wizards of the Coast LLC’s [SRD 5.2](https://www.dndbeyond.com/srd) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). See [third-party notices and attribution](THIRD-PARTY.txt) for details.

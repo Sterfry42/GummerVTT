@@ -1,3 +1,6 @@
+import {actionButton} from "./commands";
+import {openPageSheet} from "./entityUI";
+import {confirmAction} from "./popup";
 import { face } from "./identity";
 import { isType } from "./packages/policy";
 import { appearance } from "./home";
@@ -50,10 +53,7 @@ function el<K extends keyof HTMLElementTagNameMap>(
   return n;
 }
 function button(h: HTMLElement, label: string, fn: () => void) {
-  const b = el(h, "button", label);
-  b.type = "button";
-  b.onclick = fn;
-  return b;
+  return actionButton(h,{label,run:fn});
 }
 function field(h: HTMLElement, label: string, type = "text") {
   const input = el(h, "input");
@@ -262,7 +262,7 @@ export async function lobby() {
         change({ op: "rename", world, title: name.value }),
       );
       action(edit, "Delete campaign", async () => {
-        if (confirm("Permanently delete " + c.title + "?"))
+        if (await confirmAction("Permanently delete " + c.title + "?"))
           await change({ op: "delete", world });
       });
       function membership(m?: Member & { account: string }) {
@@ -294,7 +294,7 @@ export async function lobby() {
         action(row, m ? "Save" : "Add member", () => save(r.value));
         if (m)
           action(row, "Remove", async () => {
-            if (confirm("Remove " + m.name + " from campaign?"))
+            if (await confirmAction("Remove " + m.name + " from campaign?"))
               await save("remove");
           });
       }
@@ -312,7 +312,7 @@ export async function lobby() {
       );
       if (!u.admin)
         action(row, "Delete user", async () => {
-          if (confirm("Delete " + u.name + " and remove all memberships?"))
+          if (await confirmAction("Delete " + u.name + " and remove all memberships?"))
             await change({ op: "deleteUser", account: u.id });
         });
     }
@@ -879,10 +879,13 @@ export function joinHosted(
     document.querySelectorAll("#bar .shortcut").forEach((n) => n.remove());
     if (me.role === "player") {
       const pc = w.pages.get(next.active!);
-      if (pc)
-        button(document.getElementById("bar")!, pc.title, () =>
-          openPage(pc, "document"),
-        ).className = "shortcut";
+      if(pc){
+        const own=face(w,{page:pc,title:"Open sheet · "+pc.title,action:()=>{
+          openPageSheet(w,pc,openPage,()=>refresh(true))
+        }})
+        own.classList.add("shortcut","ownCharacter")
+        document.getElementById("bar")!.append(own)
+      }
       if (scene)
         button(document.getElementById("bar")!, "Table", () =>
           openPage(w.pages.get(scene.id)!, "board"),
@@ -1072,9 +1075,9 @@ export function joinHosted(
       const row = el(d, "div");
       el(row, "span", member.name + " · " + member.role);
       if (member.role !== "gm")
-        button(row, "Revoke", () => {
+        button(row, "Revoke", async () => {
           if (
-            confirm("Disconnect " + member.name + " and remove membership?")
+            await confirmAction("Disconnect " + member.name + " and remove membership?")
           ) {
             send({ op: "revoke", user: member.id });
             d.close();

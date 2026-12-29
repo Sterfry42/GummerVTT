@@ -1,15 +1,18 @@
-import { pickEntry } from "./entryUI";
+import {openPageSheet} from "./entityUI";
+import { propertyField } from "./controls";
+import {confirmAction} from "./popup";
+import {pickEntry, movePage} from "./entryUI";
 import {
   pageSource,
   requestCard,
   hidePreview,
   parseReference,
-  pageSummary,
 } from "./references";
 import { boardPanels, workspacePanels } from "./panels";
 import {
   resolve,
   contextMenu,
+  pickAction,
   copyText,
   reference,
   dismiss,
@@ -27,8 +30,8 @@ import {
 import { builder, indexLibrary } from "./fiveUI";
 import { pkg } from "./packages/revised";
 import "./collections.css";
-import { collection, details, saveType } from "./collections";
-import { search, creationTypes, defaultType } from "./catalog";
+import { collection, details, propertyRows, saveType } from "./collections";
+import { search, creationTypes, defaultType,viewType,type SavedView } from "./catalog";
 import { matchesFor, commandsFor, type Command } from "./palette";
 import { sheetFor } from "./entities";
 import "./palette.css";
@@ -39,6 +42,8 @@ import "./play.css";
 import "./studio.css";
 import "./finish.css";
 import "./shell.css";
+import "./ui.css";
+import {executable} from "./commands";
 import { landing, appearance, chooseTheme } from "./home";
 import { mountCards } from "./notecardUI";
 import { words, readSheet } from "./sections";
@@ -230,6 +235,8 @@ function scenePicker() {
   search.focus();
 }
 function chooseCard(p: Page = ws.active) {
+  const headings = ws.docs.get(p.id)?.content?.filter(n=>n.type==="heading" && words(n).trim()) ?? [];
+  if (!headings.length) return requestCard(p.id);
   modal(
     "Add to Notecards",
     '<select id="sectionChoice" aria-label="Page or section"></select><button class="accent">Add</button>',
@@ -242,8 +249,7 @@ function chooseCard(p: Page = ws.active) {
   );
   const select = $("sectionChoice") as HTMLSelectElement;
   select.add(new Option("Entire page", ""));
-  for (const n of ws.docs.get(p.id)?.content ?? [])
-    if (n.type === "heading" && words(n).trim()) {
+  for (const n of headings) {
       const choice = new Option(words(n), words(n));
       if (n.attrs?.id) choice.dataset.block = n.attrs.id;
       select.add(choice);
@@ -256,6 +262,7 @@ function home() {
   }
   hidePreview();
   dismiss();
+  refreshInspector = () => {};
   workspacePanels?.dispose();
   dispose();
   dispose = () => {};
@@ -302,7 +309,7 @@ function button(
   host: HTMLElement,
   title: string,
   icon: string,
-  fn: () => void,
+  fn: (event: MouseEvent) => void,
   label = "",
 ) {
   const el = document.createElement("button");
@@ -386,14 +393,12 @@ function closeTab(p: Page) {
     chromeUI();
   }
 }
-function parentSelect(selected: string | null, exclude?: Page) {
+function parentSelect(selected: string | null) {
   const el = $("parent") as HTMLSelectElement;
   if (ws.referee && !ws.scope) el.add(new Option("Workspace", ""));
-  const skip = exclude ? descendants(ws.list, exclude.id) : [];
   for (const page of ws.list)
     if (
       ws.editable(page) &&
-      !skip.includes(page) &&
       (ws.referee || ws.personalParent(page.id))
     )
       el.add(new Option(page.title, page.id));
@@ -464,7 +469,7 @@ function manage(p: Page) {
   }
   modal(
     "Page settings",
-    '<input id="ptitle" aria-label="Page title" maxlength="60" required><label>Move to<select id="parent"></select></label><button class="accent">Save changes</button><button type="button" id="asType">Save as page type</button><button type="button" id="child">Add child page</button><button type="button" id="copyPage">Duplicate with children</button><button type="button" class="danger" id="removePage">Delete page</button>',
+    '<input id="ptitle" aria-label="Page title" maxlength="60" required><button class="accent">Save changes</button><button type="button" id="asType">Save as page type</button><button type="button" class="danger" id="removePage">Delete page</button>',
     () => {
       const title = input("ptitle").value.trim();
       if (!title) return;
@@ -473,21 +478,19 @@ function manage(p: Page) {
       if (type && type !== p.typeId) {
         ws.applyType(p, type);
       }
-      if (p.id !== ws.scope) p.parentId = input("parent").value || null;
       ws.commit(p);
       open(p);
     },
   );
   input("ptitle").value = p.title;
-  parentSelect(p.parentId, p);
   if (p.id === ws.scope) {
     const add = button(
       dialog.querySelector("form")!,
       "Add campaign outline",
       "",
-      () => {
+      async () => {
         if (
-          !confirm(
+          !await confirmAction(
             "Append Summary and three new databases to this campaign? Existing pages will stay where they are.",
           )
         )
@@ -499,8 +502,7 @@ function manage(p: Page) {
       "Add campaign outline",
     );
     add.type = "button";
-    $("parent").parentElement!.style.display = "none";
-    $("removePage").hidden = $("copyPage").hidden = true;
+    $("removePage").hidden = true;
   }
   if (p.id !== ws.scope && !p.boardId && !p.database) {
     const wrap = document.createElement("label");
@@ -532,8 +534,6 @@ function manage(p: Page) {
     protect.type = "button";
   }
   click("asType", () => saveType(ws, p));
-  click("child", () => create(p.id));
-  click("copyPage", () => open(ws.duplicate(p)));
   click("removePage", () => {
     const n = descendants(ws.list, p.id).length;
     modal(
@@ -587,51 +587,46 @@ function revealEntity(p: Page) {
     shell.dispatchEvent(new CustomEvent("open-entity", { detail: p }));
     return;
   }
-  open(p);
+  if(sheetFor(ws,p.typeId))openPageSheet(ws,p,open,render);else open(p);
 }
 
 function workspaceCommands() {
   const extra: Command[] = [
-    { label: "Go to Campaigns", run: home },
-    { label: "Change appearance", run: () => chooseTheme(ws) },
-    { label: "Toggle sidebar", run: toggleSidebar, shortcut: "Mod+B" },
-    { label: "Call McGummer", run: () => $("summon").click() },
-    { label: "Search workspace", run: find, shortcut: "Mod+K" },
+    { id:"workspace.home", label: "Go to Campaigns", run: home },
+    { id:"workspace.appearance", label: "Change appearance", run: () => chooseTheme(ws) },
+    { id:"workspace.sidebar", label: "Toggle sidebar", run: toggleSidebar, shortcut: "Mod+B" },
+    { id:"workspace.summon", label: "Call McGummer", run: () => $("summon").click() },
+    { id:"workspace.search", label: "Search workspace", run: find, shortcut: "Mod+K" },
   ];
   if (!ws.remote)
     extra.push({
-      label: "Create New Campaign",
+      id:"workspace.create", label: "Create New Campaign",
       run: () => {
         home();
         $("newCampaign").click();
       },
     });
   extra.push(
-    ...pageActions(ws.active).filter(
-      (a) =>
-        !["Open in Notebook", "Open in Tabletop", "Add inside"].includes(
-          a.label,
-        ),
+    ...pageActions(ws.active).map(a=>({rank:3,page:ws.active,contextLabel:ws.active.title,...a})).filter(
+      (a) => a.id!=="page.notebook" && a.id!=="page.tabletop",
     ),
   );
   if (ws.enabled(pkg)) {
     if (ws.referee)
       extra.push({
-        label: "Build 5e character",
+        id:"five.build", label: "Build 5e character",
         run: () => void builder(ws, revealEntity),
       });
   }
   if (ws.tabletopEnabled) {
     extra.push({
-      label: ws.layout.tabletop ? "Switch to Notebook" : "Switch to Tabletop",
+      id:"workspace.switch", label: ws.layout.tabletop ? "Switch to Notebook" : "Switch to Tabletop",
       run: () => switchMode(!ws.layout.tabletop),
     });
     if (ws.layout.tabletop && ws.active.boardId) {
-      extra.push({ label: "Switch scene", run: scenePicker });
+      extra.push({ id:"workspace.scene", label: "Switch scene", run: scenePicker });
     }
   }
-  if (!ws.active.boardOnly)
-    extra.push({ label: "Add to Notecards", run: () => chooseCard() });
   extra.push(...(workspacePanels?.commands() ?? []));
 
   return resolve(ws, { kind: "workspace", page: ws.active }, extra);
@@ -645,7 +640,7 @@ function palette(commands = false) {
   })[] = [];
   const run = (index: number, alternate = false) => {
     const action = options[index];
-    if (action) {
+    if (action && executable(action)) {
       dialog.close();
       if (alternate && action.placeKey) beginPlacement(action.placeKey);
       else action.run();
@@ -734,7 +729,7 @@ function palette(commands = false) {
               hint: "Token · Current scene",
               run: () =>
                 shell?.dispatchEvent(
-                  new CustomEvent("locate-token", { detail: t.id }),
+                  new CustomEvent(sheetFor(ws,ws.pages.get(t.target?.objectId??"")?.typeId??"")?"open-token":"locate-token", { detail: t.id }),
                 ),
             })),
         );
@@ -768,13 +763,18 @@ function palette(commands = false) {
         run: () =>
           follow(ws.pages.get(ref.objectId)!, ref.blockId ?? undefined),
       });
-    options = options.filter((a) => a.enabled?.() !== false);
+    if (!cmd) options=options.filter(executable);
     if (!options.length) list.textContent = "No matches";
-    options.forEach(({ label, hint, portraitPage, portraitToken }, i) => {
+    options.forEach((option,i) => {
+ const {label,portraitPage=option.page,portraitToken=option.token}=option
+ const hint=[option.contextLabel,option.disabled||option.warning||option.hint].filter(Boolean).join(" · ")
       const el = document.createElement("button");
       el.type = "button";
       el.tabIndex = -1;
       el.id = "suggestion-" + i;
+ el.disabled=!executable(option)
+ if(hint)el.title=hint
+ if(option.warning)el.classList.add('warning')
       el.setAttribute("role", "option");
       const title = document.createElement("span");
       if (portraitPage || portraitToken)
@@ -916,8 +916,24 @@ function mode(p: Page) {
     ? (ws.layout.views[p.id] ?? definition(p).defaultView)
     : "document";
 }
+function moveTo(p: Page) {
+  const skip = new Set(descendants(ws.list,p.id));
+  const destinations = ws.list.filter(page => page.id !== p.parentId && !skip.has(page) && ws.editable(page));
+  const actions = destinations.map(page => ({
+    id:"page.move." + page.id,
+    label:page.title,
+    page,
+    contextLabel:ws.pages.get(page.parentId ?? "")?.title,
+    run:()=>void movePage(ws,p.id,page),
+  }));
+  pickAction("Move “" + p.title + "” to…", [
+    ...(!ws.scope && p.parentId ? [{id:"page.move.root",label:"Workspace",run:()=>void movePage(ws,p.id,null)}] : []),
+    ...actions
+  ]);
+}
 function pageActions(p: Page) {
-  const createEntry = (base: string, type: string) =>
+  const view=p.database?.views.find(v=>v.id===ws.layout.selected?.[p.id])??p.database?.views[0];
+  const createEntry = (base: string, type: string, target?:SavedView) =>
     pickEntry(
       ws,
       p,
@@ -925,76 +941,76 @@ function pageActions(p: Page) {
       undefined,
       base,
       open,
-      type,
+      type, target,
     );
   return resolve(ws, { kind: "page", page: p }, [
     {
-      label: "Add item",
+      id:"page.item", label: "Add item",
       visible: () => p.typeId === "five.pc" && !!p.database && ws.editable(p),
       run: () => createEntry("core.item", "five.item"),
     },
     {
-      label: "Add spell",
+      id:"page.spell", label: "Add spell",
       visible: () => p.typeId === "five.pc" && !!p.database && ws.editable(p),
       run: () => createEntry("five.spell", "five.spell"),
     },
     {
-      label: "Add existing",
+      id:"page.link", label: "Add existing",
       visible: () =>
         p.typeId === "core.database" &&
         !!p.database?.explicitOnly &&
         ws.editable(p),
-      run: () => createEntry("", "core.page"),
+      run: () => createEntry(viewType(view)??"",defaultType(ws,p,view),view),
     },
     {
-      label: "Move to…",
+      id:"page.move", label: "Move to…",
       visible: () => p.id !== ws.scope && ws.referee && !p.boardOnly,
-      run: () => {
-        manage(p);
-        input("parent").focus();
-      },
+      run: () => moveTo(p),
     },
     {
-      label: "Duplicate with children",
+      id:"page.duplicate",priority:-1, label: "Duplicate…",
       visible: () => p.id !== ws.scope && ws.referee && !p.boardOnly,
-      run: () => {
+      run: async () => {
+        const count=descendants(ws.list,p.id).length-1;
+        if(count && !await confirmAction("Duplicate “"+p.title+"” and "+count+" nested page"+(count===1?"":"s")+" as independent copies?", "Duplicate")) return;
+        if(!ws.editable(p) || !ws.list.includes(p))return;
         const copy = ws.duplicate(p);
         ws.commit(copy);
         open(copy);
       },
     },
     {
-      label: "Place on Board",
+      id:"page.place", label: "Place on board",
       visible: () => placeable(ws, p.typeId),
       run: () => beginPlacement(p.id),
     },
     {
-      label: "Open in Notebook",
-      visible: () => !p.boardOnly,
+      id:"page.notebook", priority:2, label: "Open in Notebook",
+      visible: () => !p.boardOnly && (ws.active!==p || mode(p)!=="document"),
       run: () => open(p, "document"),
     },
     {
-      label: "Open in Tabletop",
-      visible: () => !!p.boardId && ws.tabletopEnabled,
+      id:"page.tabletop", priority:2,label: "Open in Tabletop",
+      visible: () => !!p.boardId && ws.tabletopEnabled && (ws.active!==p || mode(p)!=="board"),
       run: () => open(p, "board"),
     },
     {
-      label: "Open sheet",
-      visible: () => !!sheetFor(ws, p.typeId) && !!ws.layout.tabletop,
+      id:"page.sheet",priority:3, label: "Open sheet",
+      visible: () => !!sheetFor(ws,p.typeId) && !p.boardOnly,
       run: () => revealEntity(p),
     },
-    { label: "Copy reference", run: () => copyText(reference(p)) },
+    { id:"page.reference", label: "Copy reference", run: () => copyText(reference(p)) },
     {
-      label: "Add to Notecards",
+      id:"page.card", label: "Add to Notecards",
       visible: () => !p.boardOnly,
       run: () => chooseCard(p),
     },
     {
-      label: "Add inside",
-      visible: () => ws.referee || !!ws.personalParent(p.id),
+      id:"page.child",priority:1, label: ws.layout.tabletop ? "Add scene" : "Add subpage",
+      visible: () => !p.boardOnly && (ws.referee || (!ws.layout.tabletop && !!ws.personalParent(p.id))),
       run: () => create(p.id),
     },
-    { label: "Page settings", visible: () => ws.referee, run: () => manage(p) },
+    { id:"page.settings",priority:1, label: "Page settings", visible: () => ws.referee, run: () => manage(p) },
   ]);
 }
 function bindPage(el: HTMLElement, p: Page) {
@@ -1008,7 +1024,9 @@ function bindPage(el: HTMLElement, p: Page) {
     }
   });
 }
+let refreshInspector = () => {};
 function chromeUI() {
+  refreshInspector();
   const l = ws.layout,
     active = ws.active;
   const table = !!l.tabletop;
@@ -1082,12 +1100,11 @@ function chromeUI() {
       );
       bindPage(link, p);
       if (p === active) link.setAttribute("aria-current", "page");
-      if (ws.referee)
-        button(row, "Page actions for " + p.title, "ellipsis", () => manage(p));
+      button(row, "Page actions for " + p.title, "ellipsis", (e) => contextMenu(e,pageActions(p)));
       if (ws.referee || (!table && ws.personalParent(p.id)))
         button(
           row,
-          (table ? "New scene in " : "Add inside ") + p.title,
+          (table ? "New scene in " : "Add subpage ") + p.title,
           "plus",
           () => create(p.id),
         );
@@ -1260,10 +1277,10 @@ function libraryDatabase(
     if (placeable(ws, p.typeId))
       button(
         detail,
-        "Place on Board",
+        "Place on board",
         "map",
         () => beginPlacement(entry.id),
-        "Place on Board",
+        "Place on board",
       );
     button(
       detail,
@@ -1309,6 +1326,7 @@ function libraryDatabase(
   icons();
 }
 function render() {
+  refreshInspector = () => {};
   hidePreview();
   dismiss();
   workspacePanels?.dispose();
@@ -1325,24 +1343,35 @@ function render() {
   pane.classList.toggle("full", mode(p) === "board");
   if (mode(p) !== "board" || !p.boardId) {
     const inspector = document.createElement("div");
-    inspector.className = "inspector";
-    const summary = document.createElement("p");
-    summary.textContent = pageSummary(ws, p);
-    const title = document.createElement("strong");
-    title.textContent = p.title;
-    inspector.append(
-      face(ws, {
-        page: p,
-        action: () => revealEntity(p),
-        title: "Open " + p.title,
-      }),
-      title,
-      summary,
-    );
-    for (const a of pageActions(p).filter(
-      (a) => a.label !== "Open in Notebook",
-    ))
-      button(inspector, a.label, "", a.run, a.label);
+    inspector.className = "inspector pageInspector";
+    refreshInspector=()=>{
+      if(ws.active!==p || inspector.contains(document.activeElement))return;
+      inspector.replaceChildren();
+      const identity=document.createElement("strong");
+      identity.append(face(ws,{page:p}),definition(p).label);
+      inspector.append(identity);
+      const name = propertyField(inspector, "Title", p.title, value=>{
+        if(!ws.editable(p) || ws.active!==p)return;
+        name.value = p.title = value.trim() || p.title;
+        const title = input("pageTitle");
+        if(title)title.value = p.title;
+        ws.commit(p);
+        chromeUI();
+      });
+      name.maxLength=60;
+      name.readOnly=!ws.editable(p);
+      if(p.id!==ws.scope && !p.boardOnly){
+        const home=document.createElement("div");
+        home.className="propertyField";
+        const parent=ws.pages.get(p.parentId??"")?.title??"Workspace";
+        home.append("Inside");
+        if(ws.referee)button(home,"Move to…","",()=>moveTo(p),parent);
+        else home.append(parent);
+        inspector.append(home);
+      }
+      propertyRows(inspector,ws,p,follow,refreshInspector);
+    };
+    refreshInspector();
     boardPanels($("desk"), ws, [
       {
         id: "page-inspector",
@@ -1474,10 +1503,10 @@ function render() {
   if (placeable(ws, p.typeId))
     button(
       extra,
-      "Place on Board",
+      "Place on board",
       "map",
       () => beginPlacement(p.id),
-      "Place on Board",
+      "Place on board",
     ).className = "folioOpen placeAction";
   if (hasActions(ws, p))
     button(
@@ -1487,22 +1516,24 @@ function render() {
       () => sheetActions(ws, p),
       "Actions",
     ).className = "folioOpen playAction";
-  const presentation = kind.sheet?.open;
-  if (presentation && ws.enabled(kind.packageId ?? "")) {
+  if (sheetFor(ws,p.typeId) && ws.enabled(kind.packageId ?? "")) {
     const trigger = document.createElement("button");
     trigger.className = "folioOpen";
-    trigger.textContent = "Open character sheet";
-    trigger.onclick = () => presentation(ws, p, render);
+    trigger.textContent = "Open sheet";
+    trigger.onclick = () => revealEntity(p);
     extra.prepend(trigger);
   }
-  details(host, ws, p, follow);
+  const refreshDetails=()=>details(host, ws, p, follow);
+  refreshDetails();
   try {
     const closeEditor = editDocument($("editor"), ws, p, open, (q) =>
       open(q, "board"),
     );
+    window.addEventListener("property-update",refreshDetails);
     window.addEventListener("property-update", refreshTags);
     if (kind.composition) window.addEventListener("art-change", refreshTags);
     dispose = () => {
+      window.removeEventListener("property-update",refreshDetails);
       window.removeEventListener("property-update", refreshTags);
       window.removeEventListener("art-change", refreshTags);
       closeEditor();
@@ -1626,7 +1657,7 @@ async function start() {
   );
   click("plusPage", () => create());
   click("newroot", () => create(null));
-  click("more", () => manage(ws.active));
+  $("more").onclick = (e) => contextMenu(e,pageActions(ws.active));
 
   click("theme", () => chooseTheme(ws));
   click("campaigns", home);
@@ -1636,7 +1667,7 @@ async function start() {
   window.addEventListener(
     "keydown",
     (e) => {
-      if (!$("home").hidden || document.querySelector("dialog.folio[open]"))
+      if (!$("home").hidden || document.querySelector("dialog.folio[open],dialog.uiPopup[open],.actionsMenu:popover-open"))
         return;
       if (e.key === "Escape") hidePreview();
       if (
@@ -1697,6 +1728,7 @@ async function start() {
     const { page, id } = (e as CustomEvent).detail;
     follow(page, id);
   });
+  window.addEventListener("property-update",()=>refreshInspector());
   window.addEventListener("page-tree", chromeUI);
   window.addEventListener("layout-reset", () => {
     shown = "";
@@ -1704,7 +1736,7 @@ async function start() {
   });
   window.addEventListener("refresh-page", render);
   matchMedia("(max-width:759px)").addEventListener("change", (e) => {
-    if (!$("home").hidden || document.querySelector("dialog.folio[open]"))
+    if (!$("home").hidden || document.querySelector("dialog.folio[open],dialog.uiPopup[open],.actionsMenu:popover-open"))
       return;
     if (e.matches && !ws.layout.collapsed) toggleSidebar();
     else $("desk").inert = false;
@@ -1724,4 +1756,6 @@ async function start() {
     home();
   }
 }
-start();
+if(import.meta.env.DEV&&new URLSearchParams(location.search).has("showcase")){
+ void import("./showcase").then(({showcase})=>showcase(ws))
+}else start();

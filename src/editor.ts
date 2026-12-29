@@ -1,11 +1,19 @@
+import { ask, confirmAction } from "./popup";
 import { structured, blankStat } from "./structured";
 import {
   pageSource,
+  requestCard,
   pageDrag,
   parseReference,
   referenceDrag,
 } from "./references";
-import { contextMenu, copyText, reference, resolve } from "./commands";
+import {
+  contextMenu,
+  pickAction,
+  copyText,
+  reference,
+  resolve,
+} from "./commands";
 import { url } from "./view";
 import { campaign } from "./entities";
 import { lostBinding, allowCustomization, type Entry } from "./sections";
@@ -105,10 +113,12 @@ const picture = Image.extend({
       const text = document.createElement("span");
       text.textContent = node.attrs.src ? "Replace image" : "＋ Add " + alt;
       button.append(text);
+      button.ariaLabel = text.textContent;
       const change = (src: string) => {
-        if (editor.isDestroyed || !dom.isConnected) return;
+        if (editor.isDestroyed || !editor.isEditable || !dom.isConnected)
+          return;
         const pos = getPos();
-        if (pos != null)
+        if (pos != null && editor.state.doc.nodeAt(pos) === node)
           editor.view.dispatch(
             editor.state.tr.setNodeMarkup(pos, undefined, {
               ...node.attrs,
@@ -124,11 +134,25 @@ const picture = Image.extend({
         pick(formats, async (file) => change(assetId(await readImage(file))));
       dom.append(button);
       if (node.attrs.src) {
-        const clear = document.createElement("button");
-        clear.type = "button";
-        clear.textContent = "Clear";
-        clear.onclick = () => change("");
-        dom.append(clear);
+        const more = document.createElement("button");
+        more.type = "button";
+        more.textContent = "⋯";
+        more.ariaLabel = "Image actions";
+        more.onclick = dom.oncontextmenu = (e) =>
+          contextMenu(e, [
+            {
+              id: "image.replace",
+              label: "Replace image",
+              run: () => button.click(),
+            },
+            {
+              id: "image.clear",
+              label: "Clear image",
+              destructive: true,
+              run: () => change(""),
+            },
+          ]);
+        dom.append(more);
       }
       return { dom, stopEvent: () => true, ignoreMutation: () => true };
     };
@@ -266,23 +290,45 @@ export function editDocument(
           };
           line.insertCell().append(remove);
         }
-        const add = document.createElement("select");
-        add.ariaLabel = "Add item";
-        add.add(new Option("＋ Add item…", ""));
-        for (const p of ws.list)
-          if (
-            isType(p.typeId, "core.item") &&
-            (!campaign(ws, p) || campaign(ws, p) === campaign(ws, page))
-          )
-            add.add(new Option(p.title, p.id));
-        add.onchange = () => {
-          if (!add.value) return;
-          const row = rows.find((r) => r.id === add.value);
-          if (row) row.quantity++;
-          else rows.push({ id: add.value, quantity: 1, equipped: false });
-          commit();
-        };
-        dom.append(add);
+        if (ws.editable(page)) {
+          const add = document.createElement("button");
+          add.textContent = "＋ Add item…";
+          add.type = "button";
+          add.onclick = () =>
+            pickAction(
+              "Add item",
+              ws.list
+                .filter(
+                  (p) =>
+                    isType(p.typeId, "core.item") &&
+                    (!campaign(ws, p) ||
+                      campaign(ws, p) === campaign(ws, page)),
+                )
+                .map((p) => ({
+                  id: "inventory.add." + p.id,
+                  label: p.title,
+                  hint: ws.pages.get(p.parentId ?? "")?.title,
+                  run: () => {
+                    if (
+                      !dom.isConnected ||
+                      !ws.editable(page) ||
+                      ws.pages.get(p.id) !== p
+                    )
+                      return;
+                    const row = rows.find((r) => r.id === p.id);
+                    if (row) row.quantity++;
+                    else rows.push({ id: p.id, quantity: 1, equipped: false });
+                    commit();
+                  },
+                })),
+            );
+          dom.append(add);
+        } else {
+          for (const field of dom.querySelectorAll<
+            HTMLInputElement | HTMLButtonElement
+          >("input, td:last-child button"))
+            field.disabled = true;
+        }
         return { dom, stopEvent: () => true, ignoreMutation: () => true };
       },
   });
@@ -422,13 +468,49 @@ export function editDocument(
           pageSource(dom, ws, p, node.attrs.blockId);
           dom.oncontextmenu = (e) =>
             contextMenu(e, [
-              { label: "Open original", run: () => dom.click() },
               {
+                id: "reference.open",
+                label: "Open original",
+                run: () => dom.click(),
+              },
+              {
+                id: "reference.card",
+                label: "Add to Notecards",
+                visible: () => !p.boardOnly,
+                run: () => {
+                  const heading = ws.docs
+                    .get(p.id)
+                    ?.content?.find(
+                      (n) =>
+                        n.type === "heading" &&
+                        n.attrs?.id &&
+                        n.attrs.id === node.attrs.blockId,
+                    );
+                  requestCard(p.id, undefined, heading?.attrs?.id);
+                },
+              },
+              {
+                id: "reference.copy",
                 label: "Copy reference",
                 run: () => copyText(reference(p, node.attrs.blockId)),
               },
             ]);
-        } else if (ref) referenceDrag(dom, ref.id);
+        } else if (ref) {
+          referenceDrag(dom, ref.id);
+          dom.oncontextmenu = (e) =>
+            contextMenu(e, [
+              {
+                id: "reference.open",
+                label: "Open original",
+                run: () => dom.click(),
+              },
+              {
+                id: "reference.card",
+                label: "Add to Notecards",
+                run: () => requestCard(ref.id),
+              },
+            ]);
+        }
         dom.onclick = () => {
           if (p && node.attrs.blockId)
             window.dispatchEvent(
@@ -669,6 +751,7 @@ export function editDocument(
     place(menu, at.left, at.bottom + 6);
     menu.scrollTop = 0;
   }
+  let unlocking = false;
   ed = new Editor({
     editable: ws.editable(page),
     element: root,
@@ -689,12 +772,29 @@ export function editDocument(
                   tr.doc.toJSON(),
                   spec,
                 );
-                return (
-                  !lost ||
-                  allowCustomization(page, lost, (message) =>
-                    window.confirm(message),
-                  )
-                );
+                if (!lost) return true;
+                // ProseMirror filters are synchronous. Reject now and replay the
+                // exact edit only while its document and access are still valid.
+                if (!unlocking) {
+                  unlocking = true;
+                  const valid = () =>
+                    !ed.isDestroyed &&
+                    ws.editable(page) &&
+                    ws.pages.get(page.id) === page &&
+                    ed.state.doc === state.doc;
+                  void allowCustomization(
+                    page,
+                    lost,
+                    confirmAction,
+                    valid,
+                  ).then((approved) => {
+                    unlocking = false;
+                    if (!approved || !valid()) return;
+                    ed.view.dispatch(tr);
+                    ed.view.focus();
+                  });
+                }
+                return false;
               },
             }),
           ];
@@ -877,12 +977,12 @@ export function editDocument(
     action(parent, "U", "Underline", () => chain().toggleUnderline().run());
     action(parent, "S", "Strikethrough", () => chain().toggleStrike().run());
     action(parent, "<>", "Inline code", () => chain().toggleCode().run());
-    action(parent, "↗", "Link", () => {
-      const href = prompt(
+    action(parent, "↗", "Link", async () => {
+      const href = await ask(
         "Enter URL or clear to remove",
         ed.getAttributes("link").href ?? "https://",
       );
-      if (href !== null)
+      if (href != null && !ed.isDestroyed && ws.editable(page))
         href
           ? chain().extendMarkRange("link").setLink({ href }).run()
           : chain().unsetLink().run();
@@ -950,11 +1050,13 @@ export function editDocument(
       e,
       resolve(ws, { kind: "block", page, id: src.attrs.id }, [
         {
+          id: "block.reference",
           label: "Copy block reference",
           enabled: () => !!src.attrs.id,
           run: () => copyText(reference(page, src.attrs.id)),
         },
         {
+          id: "block.create",
           label: "Turn into page",
           visible: () =>
             src.type.name === "paragraph" &&
@@ -980,6 +1082,7 @@ export function editDocument(
           },
         },
         {
+          id: "block.insert",
           label: "Insert paragraph below",
           run: () => {
             if (valid())
@@ -989,13 +1092,21 @@ export function editDocument(
                 .run();
           },
         },
-        { label: "Move up", enabled: () => i > 0, run: () => move(-1) },
         {
+          id: "block.up",
+          label: "Move up",
+          enabled: () => i > 0,
+          run: () => move(-1),
+        },
+        {
+          id: "block.down",
           label: "Move down",
           enabled: () => i < doc.childCount - 1,
           run: () => move(1),
         },
         {
+          id: "block.remove",
+          destructive: true,
           label: ["databaseView", "subpages", "contentsList"].includes(
             src.type.name,
           )

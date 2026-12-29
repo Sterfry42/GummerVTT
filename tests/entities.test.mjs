@@ -9,6 +9,7 @@ import {
   place,
   adjustItem,
   sheetData,
+  sheetInstance,
   promote,
   sheetFor,
   bind,
@@ -342,4 +343,21 @@ test("an authored table survives conversion and equipment lives in its inventory
     { id: item.id, quantity: 2, equipped: true },
   ]);
   assert.equal(note.properties["standard.inventory"], undefined);
+});
+
+test("instance sheets follow a new snapshot without crossing into another instance or definition", async () => {
+  const { w, scene, board } = await setup();
+  const source = w.create("core.generic", "Bandit", scene.parentId);
+  const a = place(w, board, source, point);
+  const b = place(w, board, source, point);
+  const snapshot = new Board(structuredClone(board.data));
+  const next = snapshot.find(a.id);
+  next.instance.properties["standard.hp"] = 1;
+  assert.equal(sheetInstance(snapshot, source, a), next);
+  assert.notEqual(sheetInstance(snapshot, source, b), next);
+  assert.equal(sheetInstance(snapshot, scene, a), undefined);
+  bind(w, next, source);
+  assert.equal(sheetInstance(snapshot, source, a), undefined);
+  snapshot.remove(b.id);
+  assert.equal(sheetInstance(snapshot, source, b), undefined);
 });

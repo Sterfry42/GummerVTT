@@ -1,4 +1,7 @@
-import { contextMenu } from "./commands";
+import { searchField } from "./controls";
+import { ask, confirmAction } from "./popup";
+import { face } from "./identity";
+import { contextMenu, pickAction } from "./commands";
 import { rowSelection } from "./rowSelection";
 import {
   allowDrop,
@@ -14,6 +17,8 @@ import { referenceDrag } from "./references";
 import { allowCustomization, captureSheet } from "./sections";
 import {
   defaultType,
+  entryDefaults,
+  viewType,
   creationTypes,
   quantity,
   backlinks,
@@ -354,15 +359,18 @@ function editValue(w: Workspace, p: Page, f: Field, refresh: () => void) {
             ? control.valueAsNumber
             : control.value;
   }
-  btn(root, "Remove from page", () => {
+  btn(root, "Remove from page", async () => {
     const required =
       definition(p).sheet?.fields.some((field) => field.id === f.id) ||
       w.schema.templates.find((t) => t.id === p.typeId)?.fields.includes(f.id);
+    const valid = () =>
+      w.editable(p) && w.pages.get(p.id) === p && root.isConnected;
     if (
       required &&
-      !allowCustomization(p, f.name, (message) => window.confirm(message))
+      !(await allowCustomization(p, f.name, confirmAction, valid))
     )
       return;
+    if (!valid()) return;
     delete p.properties[f.id];
     if (p.quantities) delete p.quantities[f.id];
     done();
@@ -442,11 +450,12 @@ function propertyCell(
 }
 export function details(root: HTMLElement, w: Workspace, p: Page, open: Open) {
   const draw = () => {
+    const expanded = root.querySelector(".inbound:not([hidden])");
     root.replaceChildren();
     const bar = el(root, "div", "infoBar");
     const hits = backlinks(w, p.id);
     const links = el(root, "div", "inbound");
-    links.hidden = true;
+    links.hidden = !expanded;
     if (w.editable(p) && (w.referee || w.schema.fields.length))
       btn(
         bar,
@@ -502,15 +511,24 @@ export function details(root: HTMLElement, w: Workspace, p: Page, open: Open) {
       const row = btn(links, hit.page.title, () => open(hit.page, hit.blockId));
       el(row, "small", "", hit.label + " · " + hit.context);
     }
-    for (const f of w.schema.fields)
-      if (f.id in p.properties) {
-        const row = el(root, "div", "propertyRow");
-        if (w.editable(p)) btn(row, f.name, () => editValue(w, p, f, draw));
-        else el(row, "span", "", f.name);
-        propertyCell(w, row, p, f, open, draw);
-      }
+    propertyRows(root, w, p, open, draw);
   };
   draw();
+}
+
+export function propertyRows(
+  root: HTMLElement,
+  w: Workspace,
+  p: Page,
+  open: Open,
+  draw: () => void,
+) {
+  for (const f of w.schema.fields) {
+    if (!(f.id in p.properties)) continue;
+    const row = el(root, "div", "propertyRow");
+    el(row, "span", "", f.name);
+    propertyCell(w, row, p, f, open, draw);
+  }
 }
 export function saveType(w: Workspace, page: Page) {
   const root = box(
@@ -745,8 +763,16 @@ function viewSettings(
         : draft.columns.filter((id) => id !== f.id));
   }
   if (views.length > 1)
-    btn(root, "Delete view only", () => {
-      if (!confirm("Remove this view? Its pages will stay in the workspace."))
+    btn(root, "Delete view only", async () => {
+      if (
+        !(await confirmAction(
+          "Remove this view? Its pages will stay in the workspace.",
+        )) ||
+        !w.editable(db) ||
+        w.pages.get(db.id) !== db ||
+        !views.includes(v) ||
+        views.length < 2
+      )
         return;
       views.splice(views.indexOf(v), 1);
       saveEntries(w, db);
@@ -780,8 +806,22 @@ export function collection(
   const field = (id: string) =>
     data.localFields?.find((f) => f.id === id) ??
     w.field(id) ??
-    (id.startsWith("stat.")?{name:id.slice(5),id,kind:"number" as const,options:[]} as Field:calculated().find((f) => f.id === id));
-  if (w.editable(db)) allowDrop(host, w, db, draw);
+    (id.startsWith("stat.")
+      ? ({
+          name: id.slice(5),
+          id,
+          kind: "number" as const,
+          options: [],
+        } as Field)
+      : calculated().find((f) => f.id === id));
+  if (w.editable(db))
+    allowDrop(
+      host,
+      w,
+      db,
+      draw,
+      () => data.views.find((v) => v.id === current) ?? data.views[0],
+    );
   let current = pinned ?? w.layout.selected?.[db.id],
     query = "";
   function choose(v: SavedView) {
@@ -796,6 +836,10 @@ export function collection(
     host.querySelector<HTMLButtonElement>(".viewTabs .picked")?.focus();
   }
   function draw() {
+    const scrollLeft = host.querySelector(".resultRows")?.scrollLeft ?? 0;
+    const tabScroll = host.querySelector(".viewTabs")?.scrollLeft ?? 0;
+    const focusSearch =
+      host.querySelector(".dbTools input") === document.activeElement;
     host.replaceChildren();
     data = db.database!;
     upgrade(data);
@@ -857,9 +901,10 @@ export function collection(
         "",
       );
     const tools = el(host, "div", "dbTools");
-    const search = el(tools, "input");
-    search.placeholder = "Search rows";
-    search.setAttribute("aria-label", "Search rows");
+    const search = searchField(tools, "Search rows", (value) => {
+      query = value;
+      update();
+    });
     search.value = query;
     if (manage)
       btn(
@@ -882,8 +927,7 @@ export function collection(
         "",
       );
     if (w.editable(db)) {
-      const base =
-        v.rules.find((r) => r.key === "type" && r.op === "eq")?.value ?? "";
+      const base = viewType(v) ?? "";
       const verb = !data.explicitOnly
         ? "Move here"
         : base === "core.item"
@@ -904,6 +948,7 @@ export function collection(
               base,
               open,
               defaultType(w, db, v),
+              v,
             ),
           "Plus",
           verb,
@@ -938,17 +983,22 @@ export function collection(
                 makeField(w, show, undefined, data.localFields);
               },
             );
-            btn(root,"Statistic from each page",()=>{
- const name=prompt("Statistic name (first matching row on each page)")?.trim()
- if(name)show(field("stat."+name)!)
- })
-            const calc = options(root, "Calculated property", [
-              ["", "Calculated · read only"],
-              ...calculated().map((f) => [f.id, f.name]),
-            ]);
-            calc.onchange = () => {
-              if (calc.value) show(field(calc.value)!);
-            };
+            btn(root, "Statistic from each page", async () => {
+              const name = (
+                await ask("Statistic name (first matching row on each page)")
+              )?.trim();
+              if (name) show(field("stat." + name)!);
+            });
+            btn(root, "Calculated property · read only", () =>
+              pickAction(
+                "Calculated property",
+                calculated().map((f) => ({
+                  id: "column." + f.id,
+                  label: f.name,
+                  run: () => show(f),
+                })),
+              ),
+            );
             for (const f of data.localFields!) {
               const line = el(root, "div", "entryChoice");
               btn(line, f.name, () => show(f));
@@ -957,11 +1007,19 @@ export function collection(
                 makeField(w, save, f, data.localFields, data);
               });
               if (!f.reserved)
-                btn(line, "Remove", () => {
+                btn(line, "Remove", async () => {
                   if (
                     !data.entries!.some((e) => Object.hasOwn(e.values, f.id)) ||
-                    confirm("Remove " + f.name + " and all its entry values?")
+                    (await confirmAction(
+                      "Remove " + f.name + " and all its entry values?",
+                    ))
                   ) {
+                    if (
+                      !w.editable(db) ||
+                      w.pages.get(db.id) !== db ||
+                      !data.localFields?.includes(f)
+                    )
+                      return;
                     dropField(data, f.id);
                     save();
                   }
@@ -1013,18 +1071,7 @@ export function collection(
                           : r.value;
                 }
               if (data.explicitOnly) {
-                const values = Object.fromEntries(
-                  v.rules
-                    .filter(
-                      (r) =>
-                        r.op === "eq" &&
-                        data.localFields?.some(
-                          (f) => f.id === r.key && f.kind === "check",
-                        ),
-                    )
-                    .map((r) => [r.key, r.value === "true"]),
-                );
-                addEntry(data, p.id, values);
+                addEntry(data, p.id, entryDefaults(data, v, p.typeId));
                 saveEntries(w, db);
               } else w.commit(p);
               dialog.close();
@@ -1080,7 +1127,11 @@ export function collection(
         if (f.appliesTo && !isType(item.page.typeId, f.appliesTo)) return;
         if (data.localFields!.includes(f))
           editLocal(root, w, db, item.row, f, item.page.title, draw);
-        else if (f.id.startsWith("stat.")||f.id.startsWith("calc.") || !item.original)
+        else if (
+          f.id.startsWith("stat.") ||
+          f.id.startsWith("calc.") ||
+          !item.original
+        )
           el(root, "span", "cell", display(w, item.projected, f.id));
         else propertyCell(w, root, item.page, f, open, draw);
       }
@@ -1171,12 +1222,7 @@ export function collection(
           const link = btn(el(tr, "td"), p.title, () => visit(item));
           bindRow(link, p);
           bind(tr, item, link.parentElement!);
-          const image = item.original ? cover(w, p) : "";
-          if (image) {
-            const img = document.createElement("img");
-            img.src = image;
-            link.prepend(img);
-          }
+          link.prepend(face(w, { page: p }));
           for (const f of fields) cell(el(tr, "td"), item, f);
         }
       }
@@ -1192,11 +1238,10 @@ export function collection(
               : "Create a page or move one here.",
         );
     }
-    search.oninput = () => {
-      query = search.value;
-      update();
-    };
     update();
+    tabs.scrollLeft = tabScroll;
+    boxRows.scrollLeft = scrollLeft;
+    if (focusSearch) search.focus({ preventScroll: true });
   }
   draw();
   if (inline) window.addEventListener("property-update", draw);

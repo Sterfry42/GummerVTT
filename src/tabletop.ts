@@ -1,3 +1,5 @@
+import {giveActions} from "./entryUI";
+import { healthEditor } from "./health";
 import {
   actionButton,
   contextMenu,
@@ -6,7 +8,7 @@ import {
   dismiss,
   type Action,
 } from "./commands";
-import { slots } from "./packages/pc";
+import { ask, confirmAction } from "./popup";
 import { face } from "./identity";
 import { prefs, people } from "./players";
 import { placements } from "./placement";
@@ -202,7 +204,7 @@ export function mountBoard(
   shell.setAttribute(
     "aria-label",
     page.title +
-      " board. Use brackets to select a token, arrows to move, Enter to edit, Escape to deselect.",
+      " board. Use brackets to select a token, arrows to move, Enter to open the sheet, Escape to deselect.",
   );
   const live = document.createElement("span");
   live.className = "sr";
@@ -264,8 +266,6 @@ export function mountBoard(
     table.resetPreviews();
     board.data = structuredClone(ws.boards.get(id)!);
     library?.sync(true);
-    for (const key of table.targets)
-      if (!board.find(key)) table.targets.delete(key);
     last = structuredClone(board.data);
     render();
   }
@@ -280,6 +280,10 @@ export function mountBoard(
   shell.addEventListener("locate-token", (e) => {
     const t = board.find((e as CustomEvent).detail);
     if (t) locate(t);
+  });
+  shell.addEventListener("open-token", (e) => {
+    const t = board.find((e as CustomEvent<string>).detail);
+    if (t) inspect(t);
   });
   type GroupMove = {
     from: { id: string; x: number; y: number }[];
@@ -412,29 +416,31 @@ export function mountBoard(
   function inspect(t: Token) {
     if (!ws.referee && !ws.pages.has(t.target?.objectId ?? "")) return;
     const linked = ws.pages.get(t.target?.objectId ?? "");
-    if (library && linked && sheetFor(ws, linked.typeId))
-      library.inspect(linked, t);
-    else if (ws.referee) editor(t);
+    if (linked && sheetFor(ws, linked.typeId)) {
+      if (library) library.inspect(linked, t);
+      else {
+        // Embedded boards share the same full sheet service as Tabletop.
+        open(page, "board");
+        if (ws.active?.id === page.id)
+          document
+            .querySelector("#content.full .tabletop:not(.inline)")
+            ?.dispatchEvent(new CustomEvent("open-token", { detail: t.id }));
+      }
+    } else if (ws.referee) editor(t);
     else if (linked) open(linked, "document");
   }
-  const hud = document.createElement("div");
-  hud.id = "actorHud";
-  if (!inline) {
-    if (ws.referee) {
-      hud.classList.add("gmHud");
-      shell.querySelector(".playfield")!.append(hud);
-    } else host.after(hud);
-  }
-  let collapsed = localStorage.getItem("gummer.hud") === "compact";
-  function actorHud() {
+  const presence = document.createElement("div");
+  presence.className = "presenceStrip";
+  presence.ariaLabel = "Connected players";
+  const mySheet = document.createElement("div");
+  mySheet.className = "myCharacter";
+  if (!inline) $("undo").before(presence, mySheet);
+  function players() {
     if (inline) return;
-    hud.replaceChildren();
-    if (prefs.presence && people.length) {
-      const strip = document.createElement("span");
-      strip.className = "presenceStrip";
-      strip.ariaLabel = "Connected players";
+    presence.replaceChildren();
+    if (prefs.presence)
       for (const player of people)
-        strip.append(
+        presence.append(
           face(ws, {
             player,
             title:
@@ -444,90 +450,39 @@ export function mountBoard(
               " online",
           }),
         );
-      hud.append(strip);
-    }
-    const context = play?.actor();
-    const token = context?.token;
-    controlled = token?.id ?? "";
-    const actor = ws.pages.get(context?.actor.id ?? "");
-    if (!actor || !ws.editable(actor)) return;
-    const spec = sheetFor(ws, actor.typeId);
-    if (!spec) return;
-    const data = token?.instance ?? readSheet(ws, actor);
-    function sheet() {
-      if (spec?.open && !token?.instance) spec.open(ws, actor!, render);
-      else library?.inspect(actor!, token);
-    }
-    hud.append(
-      face(ws, { page: actor, action: sheet, title: "Open " + actor.title }),
-    );
-    add(collapsed ? "Expand" : "Collapse", () => {
-      collapsed = !collapsed;
-      localStorage.setItem("gummer.hud", collapsed ? "compact" : "full");
-      actorHud();
-    });
-    const action = play?.menu().find((a) => a.label === "Actions");
-    if (action) add(action.label, action.run);
-    if (token && !ws.referee)
-      for (const a of turns?.actions(token) ?? [])
-        if (a.visible?.()) add(a.label, a.run);
-    if (collapsed) return;
-    const identity = document.createElement("b");
-    identity.textContent = token?.instance ? token.name : actor.title;
-    hud.append(identity);
-    const [hp, max] = spec.health?.map((k) => data.properties[k]) ?? [];
-    const ac = data.properties["standard.ac"];
-    if (typeof hp === "number") hud.append(hp + "/" + (max ?? "–") + " HP");
-    if (typeof ac === "number") hud.append(" · AC " + ac);
-    function add(label: string, fn: () => void) {
-      const b = document.createElement("button");
-      b.textContent = label;
-      b.onclick = fn;
-      hud.append(b);
-    }
-    if (data.properties["five.slots"] && ws.enabled("five.revised")) {
-      const counts = slots({ ...actor, properties: data.properties }).counts;
-      const total = counts.reduce((n, p) => n + p[1], 0);
-      if (total)
-        hud.append(
-          " · Slots " + counts.reduce((n, p) => n + p[0], 0) + "/" + total,
-        );
-    }
-    const temp = data.properties["standard.temp"];
-    if (typeof temp === "number" && temp > 0)
-      hud.append(" · +" + temp + " temporary HP");
-    for (const value of [
-      data.properties["standard.conditions"],
-      token?.properties?.status,
-      data.properties["five.resources"],
-    ]) {
-      if (typeof value === "string" && value.trim()) {
-        const chip = document.createElement("span");
-        chip.className = "hudChip";
-        chip.textContent = chip.title = value;
-        hud.append(chip);
-      }
-    }
-    if (table.targets.size)
-      add("Targets · " + table.targets.size, () => {
-        table.targets.clear();
-        render();
+    mySheet.replaceChildren();
+    if (ws.referee) return;
+    const pc = ws.pages.get(ws.activePC ?? "");
+    if (pc && sheetFor(ws, pc.typeId)) {
+      const portrait = face(ws, {
+        page: pc,
+        action: () => library?.inspect(pc),
+        title: "Open sheet · " + pc.title,
       });
-    add("Sheet", sheet);
-    if (token) add("Locate", () => locate(token));
-    if (!ws.preview)
-      add("Roll", () =>
-        diceTray(undefined, {
-          id: actor.id,
-          title: token?.name ?? actor.title,
-          token: token?.id,
-          board: id,
-        }),
-      );
-    if (!ws.referee && ws.remote?.choose && !ws.preview)
-      add("Switch", ws.remote.choose);
+      mySheet.append(portrait);
+      portrait.oncontextmenu = (e) =>
+        contextMenu(e, [
+          {
+            id: "character.open",
+            label: "Open sheet",
+            run: () => library?.inspect(pc),
+          },
+          ...switchCharacter(),
+        ]);
+    } else for (const a of switchCharacter()) actionButton(mySheet, a);
   }
-  window.addEventListener("players-update", actorHud);
+  function switchCharacter(): Action[] {
+    return !ws.referee && !ws.preview && ws.remote?.choose
+      ? [
+          {
+            id: "character.switch",
+            label: "Switch character",
+            run: ws.remote.choose,
+          },
+        ]
+      : [];
+  }
+  window.addEventListener("players-update", players);
   window.addEventListener("property-update", render);
   const turns = inline
     ? undefined
@@ -541,18 +496,36 @@ export function mountBoard(
         commit,
         render,
       });
-  let controlled = "";
-  table.owns = (t) => controlled === t.id;
+  if (play && ws.referee && !ws.preview) table.actAs = (t) => play.actAs(t);
+  function interaction(subject?: Token) {
+    const active = play?.actor();
+    const selection = table.group;
+    return {
+      selection,
+      actor: active?.actor,
+      actingToken: active?.token,
+      recipients:
+        subject && subject.id !== active?.token?.id
+          ? [subject]
+          : selection.filter((t) => t.id !== active?.token?.id),
+      event: turns?.get(),
+    };
+  }
   function groupActions(): Action[] {
     const group = table.group,
       gm = () => ws.referee,
       ids = group.map((t) => t.id);
     const combat = turns?.get();
-    function affect(condition: boolean) {
-      const value = prompt(
+    async function affect(condition: boolean) {
+      const value = await ask(
         condition ? "Condition to add" : "Damage (negative heals)",
+        "",
+        condition ? "text" : "number",
       );
       if (
+        disposed ||
+        !ws.referee ||
+        group.some((t) => board.find(t.id) !== t) ||
         !value?.trim() ||
         (!condition && !Number.isSafeInteger(Number(value)))
       )
@@ -604,14 +577,16 @@ export function mountBoard(
       }
       commit();
     }
-    return resolve(ws, { kind: "board", page }, [
+    return resolve(ws, { kind: "board", page, ...interaction() }, [
       {
+        id: "selection.focus",
         label: "Focus selection",
         primary: true,
         shortcut: "G",
         run: () => table.focusTokens(group),
       },
       {
+        id: "selection.join",
         label: "Add to combat",
         visible: () =>
           gm() &&
@@ -621,14 +596,26 @@ export function mountBoard(
         run: () => turns?.group(true),
       },
       {
+        id: "selection.leave",
         label: "Remove from combat",
         visible: () =>
           gm() && !!combat?.participants.some((p) => ids.includes(p.id)),
         run: () => turns?.group(false),
       },
-      { label: "Apply damage", visible: gm, run: () => affect(false) },
-      { label: "Add condition", visible: gm, run: () => affect(true) },
+      {
+        id: "selection.damage",
+        label: "Apply damage",
+        visible: gm,
+        run: () => affect(false),
+      },
+      {
+        id: "selection.condition",
+        label: "Add condition",
+        visible: gm,
+        run: () => affect(true),
+      },
       ...[true, false].map((hidden) => ({
+        id: hidden ? "selection.hide" : "selection.reveal",
         label: hidden ? "Hide selection" : "Reveal selection",
         visible: gm,
         run: () => {
@@ -637,6 +624,7 @@ export function mountBoard(
         },
       })),
       {
+        id: "selection.duplicate",
         label: "Duplicate selection",
         visible: gm,
         shortcut: "Mod+D",
@@ -654,157 +642,161 @@ export function mountBoard(
         },
       },
       {
+        id: "selection.remove",
         label: "Delete selection",
         visible: gm,
         shortcut: "Delete",
-        run: () => {
-          if (confirm("Delete " + ids.length + " tokens?")) {
+        destructive: true,
+        run: async () => {
+          if (
+            (await confirmAction(
+              "Delete " +
+                ids.length +
+                " tokens and their encounter state? Linked pages will remain.",
+            )) &&
+            !disposed &&
+            ws.referee &&
+            group.every((t) => board.find(t.id) === t)
+          ) {
             ids.forEach((k) => board.remove(k));
             table.selected = "";
             commit();
           }
         },
       },
-    ]);
+    ]).map((a) => ({
+      rank: 1,
+      contextLabel: group.length + " selected",
+      ...a,
+    }));
   }
-  function tokenActions(t: Token) {
-    if (table.selection.size > 1 && table.selection.has(t.id))
+  function tokenActions(t: Token, direct = false) {
+    if (!direct && table.selection.size > 1 && table.selection.has(t.id))
       return groupActions();
     const linked = ws.pages.get(t.target?.objectId ?? "");
     const spec = linked && sheetFor(ws, linked.typeId);
+    const acting=play?.actor()
+    const source=ws.pages.get(acting?.actor.id??"")
+    const transfers=t.instance||acting?.token?.instance?[]:giveActions(ws,source,linked,
+      ()=>!disposed&&board.find(t.id)===t&&t.target?.objectId===linked?.id&&play?.actor()?.actor.id===source?.id&&play?.actor()?.token?.id===acting?.token?.id,
+      render)
     const gm = () => ws.referee;
-    const targeted = table.targets.has(t.id);
-    return resolve(ws, { kind: "token", token: t, page: linked }, [
-      ...(play?.menu(t) ?? []),
-      {
-        label: spec ? "Sheet" : "Edit",
-        visible: () => !!spec || gm(),
-        primary: true,
-        shortcut: "Enter",
-        run: () => inspect(t),
-      },
-      {
-        label: targeted ? "Untarget" : "Target",
-        primary: true,
-        shortcut: "R",
-        run: () => {
-          if (targeted) table.targets.delete(t.id);
-          else table.targets.add(t.id);
-          notify(
-            (targeted ? "Removed " : "Targeted ") +
-              t.name +
-              " · " +
-              table.targets.size +
-              " selected",
-          );
-          render();
+    return resolve(
+      ws,
+      { kind: "token", token: t, page: linked, ...interaction(t) },
+      [
+        ...(play?.menu(t) ?? []),...transfers,
+        {
+          priority: 2,
+          id: spec ? "token.openSheet" : "token.edit",
+          label: spec ? "Open sheet" : "Edit token",
+          visible: () => !!spec || gm(),
+          primary: true,
+          shortcut: "Enter",
+          run: () => inspect(t),
         },
-      },
-      {
-        label: "Inspect",
-        visible: () => !!library,
-        primary: true,
-        run: () => {
-          library?.selection(t, tokenActions(t), resource(t));
-          library?.panels.controls.get("inspector")!(true);
+        {
+          id: "token.inspect",
+          label: "Inspect",
+          visible: () => !!library,
+          run: () => {
+            table.selected = t.id;
+            render();
+            library?.panels.controls.get("inspector")!(true);
+          },
         },
-      },
-      ...(turns?.actions(t) ?? []),
-      {
-        label: "Set allegiance",
-        visible: gm,
-        run: () => {
-          modal(
-            "Token allegiance",
-            '<label>Side<select id="side"><option value="">Automatic</option><option value="party">Party</option><option value="hostile">Hostile</option><option value="neutral">Neutral</option></select></label><button class="accent">Save</button>',
-            () => {
-              const side = document.getElementById("side") as HTMLSelectElement;
-              if (side.value) (t.properties ??= {}).side = side.value;
-              else if (t.properties) delete t.properties.side;
-              dialog.close();
-              commit();
-            },
-          );
-          (document.getElementById("side") as HTMLSelectElement).value = String(
-            t.properties?.side ?? "",
-          );
+        ...(turns?.actions(t) ?? []),
+        {
+          id: "token.locate",
+          label: "Locate",
+          shortcut: "G",
+          run: () => locate(t),
         },
-      },
-      { label: "Locate", shortcut: "G", run: () => locate(t) },
-      {
-        label: "Roll dice",
-        visible: () => ws.referee && !!spec,
-        run: () =>
-          diceTray(
-            undefined,
-            linked && { id: linked.id, title: t.name, token: t.id, board: id },
-          ),
-      },
-      {
-        label: "Character sheet",
-        visible: () =>
-          !!spec?.open && !t.instance && !!linked && ws.editable(linked),
-        run: () => spec?.open?.(ws, linked!, render),
-      },
-      {
-        label: "Open notes",
-        visible: () => !!linked,
-        run: () => open(linked!, "document"),
-      },
-      {
-        label: "Flip",
-        visible: () => table.canMove(t),
-        shortcut: "F",
-        run: () => flip(t),
-      },
-      {
-        label: t.hidden ? "Reveal" : "Hide",
-        visible: gm,
-        run: () => {
-          t.hidden = !t.hidden;
-          commit();
+        {
+          id: "token.roll",
+          label: "Roll dice",
+          visible: () => ws.referee && !!spec,
+          run: () =>
+            diceTray(
+              undefined,
+              linked && {
+                id: linked.id,
+                title: t.name,
+                token: t.id,
+                board: id,
+              },
+            ),
         },
-      },
-      {
-        label: "Assign control",
-        visible: () => gm() && !!ws.remote,
-        run: () => ws.remote!.control(id, t.id),
-      },
-      {
-        label: "Placement settings",
-        visible: () => gm() && !!spec,
-        run: () => editor(t),
-      },
-      {
-        label: t.instance
-          ? "Promote"
-          : linked
-            ? "Convert note"
-            : "Create character",
-        visible: () =>
-          gm() &&
-          !!library &&
-          !!(t.instance || !linked || linked.typeId === "core.page"),
-        run: () => library!.convert(t),
-      },
-      {
-        label: "Assign entity",
-        visible: () => gm() && !!library && !linked,
-        run: () => library!.assign(t),
-      },
-      {
-        label: "Duplicate",
-        visible: gm,
-        shortcut: "Mod+D",
-        run: () => duplicate(t),
-      },
-      {
-        label: "Delete",
-        visible: gm,
-        shortcut: "Delete",
-        run: () => remove(t),
-      },
-    ]);
+        {
+          id: "token.notebook",
+          label: "Open in Notebook",
+          visible: () => !!linked,
+          run: () => open(linked!, "document"),
+        },
+        {
+          id: "token.flip",
+          label: "Flip",
+          visible: () => table.canMove(t),
+          shortcut: "F",
+          run: () => flip(t),
+        },
+        {
+          id: t.hidden ? "token.reveal" : "token.hide",
+          label: t.hidden ? "Reveal" : "Hide",
+          visible: gm,
+          run: () => {
+            t.hidden = !t.hidden;
+            commit();
+          },
+        },
+        {
+          id: "token.control",
+          label: "Assign control",
+          visible: () => gm() && !!ws.remote,
+          run: () => ws.remote!.control(id, t.id),
+        },
+        {
+          id: "token.edit",
+          label: "Edit token",
+          visible: () => gm() && !!spec,
+          run: () => editor(t),
+        },
+        {
+          id: "token.createPage",
+          label: t.instance
+            ? "Create page from instance"
+            : linked
+              ? "Make character"
+              : "Create character",
+          visible: () =>
+            gm() &&
+            !!library &&
+            !!(t.instance || !linked || linked.typeId === "core.page"),
+          run: () => library!.convert(t),
+        },
+        {
+          id: "token.link",
+          label: "Link character",
+          visible: () => gm() && !!library && !linked,
+          run: () => library!.assign(t),
+        },
+        {
+          id: "token.duplicate",
+          label: "Duplicate",
+          visible: gm,
+          shortcut: "Mod+D",
+          run: () => duplicate(t),
+        },
+        {
+          id: "token.delete",
+          label: "Delete",
+          destructive: true,
+          visible: gm,
+          shortcut: "Delete",
+          run: () => remove(t),
+        },
+      ],
+    ).map((a) => ({ rank: 1, token: t, contextLabel: t.name, ...a }));
   }
   function resource(t: Token) {
     const linked = ws.pages.get(t.target?.objectId ?? "");
@@ -820,95 +812,89 @@ export function mountBoard(
     const data = t.instance ?? readSheet(ws, linked);
     const hp = data.properties[pair[0]];
     if (typeof hp !== "number") return;
-    const row = document.createElement("div");
-    row.className = "entityLine vitals";
-    actionButton(row, {
-      label: "−",
-      run: () => library.quick(t, -1),
-    }).ariaLabel = "Lose health";
-    const field = document.createElement("input");
-    field.ariaLabel = "Health for " + t.name;
-    field.value = String(hp);
-    field.title = "Enter health or an adjustment such as +5 or -3";
-    field.onfocus = () => field.select();
-    field.onkeydown = (e) => {
-      if (e.key === "Enter") field.blur();
-      if (e.key === "Escape") {
-        field.value = String(hp);
-        field.blur();
-        shell.focus();
-      }
-    };
-    field.onchange = () => {
-      const text = field.value.trim();
-      if (!/^[+-]?\d+$/.test(text) || !Number.isSafeInteger(Number(text))) {
-        field.value = String(hp);
-        notify("Enter a number, +5 or -3");
-        return;
-      }
-      if (!disposed && board.find(t.id) === t) {
-        library.quick(t, Number(text), !/^[+-]/.test(text));
-        if (document.activeElement === document.body)
-          shell.focus({ preventScroll: true });
-      }
-    };
-    row.append(field, "HP");
-    actionButton(row, {
-      label: "+",
-      run: () => library.quick(t, 1),
-    }).ariaLabel = "Gain health";
-    return row;
+    return healthEditor(
+      t.name,
+      hp,
+      (amount, absolute) => {
+        if (!disposed && board.find(t.id) === t) {
+          library.quick(t, amount, absolute);
+          if (document.activeElement === document.body)
+            shell.focus({ preventScroll: true });
+        }
+      },
+      notify,
+      () => shell.focus(),
+    );
   }
-  function boardActions(point = table.center) {
-    return resolve(ws, { kind: "board", page }, [
+  function boardActions(point?: { x: number; y: number }) {
+    return resolve(ws, { kind: "board", page, ...interaction() }, [
       {
-        label: "Place on Board",
+        id: "board.place",
+        label: point ? "Place here" : "Place on board",
         visible: () => !!placement && ws.referee && !ws.preview,
-        run: () => placement?.choose(),
+        run: () => placement?.choose(point),
       },
       {
+        id: "board.marker",
         label: "New marker",
         visible: () => ws.referee && !inline,
         run: () => editor(undefined, "", point),
       },
       {
+        id: "board.settings",
         label: "Scene settings",
         visible: () => ws.referee,
         run: () => $("sceneSettings").click(),
       },
-      { label: "Recenter board", shortcut: "Shift+F", run: () => table.fit() },
       {
+        id: "board.recenter",
+        label: "Recenter board",
+        shortcut: "Shift+F",
+        run: () => table.fit(),
+      },
+      {
+        id: "board.entities",
         label: "Entity Browser",
         visible: () => !!library,
         shortcut: "T",
         run: () => library?.show(true),
       },
-      { label: "Measure", shortcut: "M", run: () => select("measure") },
-      { label: "Pan", shortcut: "H", run: () => select("hand") },
-      { label: "Select", shortcut: "V", run: () => select("select") },
       {
+        id: "board.measure",
+        label: "Measure",
+        shortcut: "M",
+        run: () => select("measure"),
+      },
+      {
+        id: "board.pan",
+        label: "Pan",
+        shortcut: "H",
+        run: () => select("hand"),
+      },
+      {
+        id: "board.select",
+        label: "Select",
+        shortcut: "V",
+        run: () => select("select"),
+      },
+      {
+        id: "board.snap",
         label: "Toggle snapping",
         visible: () => ws.referee,
         shortcut: "S",
         run: () => $("snap").click(),
       },
+      ...switchCharacter(),
       {
-        label: "Clear targets",
-        visible: () => !!table.targets.size,
-        run: () => {
-          table.targets.clear();
-          render();
-        },
-      },
-      {
+        id: "board.notes",
         label: "Scene notes",
         visible: () => !page.boardOnly,
         run: () => open(page, "document"),
       },
-    ]);
+    ]).map((a) => ({ rank: 3, contextLabel: page.title, ...a }));
   }
   table.onContext = (e, p, t) => {
-    contextMenu(e, t ? tokenActions(t) : boardActions(p));
+    contextMenu(e, t ? tokenActions(t, true) : boardActions(p));
   };
   shell.addEventListener("get-commands", (e) => {
     const t = board.find(table.selected);
@@ -922,7 +908,8 @@ export function mountBoard(
     for (const k of table.selection)
       if (!board.find(k)) table.selection.delete(k);
     turns?.draw();
-    actorHud();
+    table.acting = play?.actor()?.token?.id ?? "";
+    players();
     library?.sync();
     const b = board.data;
     actions.replaceChildren();
@@ -937,19 +924,12 @@ export function mountBoard(
       actions.append(
         face(ws, {
           token: selected,
-          action: () => inspect(selected),
-          title: "Inspect " + selected.name,
+          title: selected.name,
         }),
         name,
       );
       for (const a of available.filter((a) => a.primary)) {
-        const button = actionButton(actions, a);
-        if (a.shortcut === "R") {
-          button.ariaPressed = String(table.targets.has(selected.id));
-          button.title =
-            [...table.targets].map((id) => board.find(id)?.name).join(", ") ||
-            "Target " + selected.name;
-        }
+        actionButton(actions, a);
       }
       const hp = table.selection.size === 1 && resource(selected);
       if (hp) actions.append(hp);
@@ -967,7 +947,6 @@ export function mountBoard(
     }
     library?.selection(
       selected,
-      available,
       selected && table.selection.size === 1 ? resource(selected) : undefined,
     );
     $("name").textContent = page.title;
@@ -989,24 +968,23 @@ export function mountBoard(
     for (const t of b.tokens) {
       const row = document.createElement("div");
       row.className = "token" + (table.selection.has(t.id) ? " selected" : "");
-      row.innerHTML =
-        '<button title="Edit token"><span class="avatar"></span><b></b></button><button title="Locate token"><i data-lucide="crosshair"></i></button>';
-      row.querySelector("b")!.textContent =
-        (t.hidden ? "Hidden · " : "") + t.name;
-      avatar(row.querySelector("span")!, t);
-      const [edit, focus] = row.querySelectorAll("button");
-      edit.onclick = () => inspect(t);
-      if (!ws.referee) {
-        edit.title = "Locate token";
-        edit.onclick = () => locate(t);
-      }
-      edit.setAttribute("aria-label", edit.title + " " + t.name);
-      focus.setAttribute("aria-label", "Locate token " + t.name);
-      focus.setAttribute("aria-pressed", String(t.id === table.selected));
-      focus.onclick = () => locate(t);
-      row.oncontextmenu = (e) => {
-        contextMenu(e, tokenActions(t));
+      const focus = document.createElement("button");
+      focus.title = "Locate " + t.name + " · Double-click to open";
+      focus.ariaLabel = "Locate " + t.name;
+      const title = document.createElement("b");
+      title.textContent = (t.hidden ? "Hidden · " : "") + t.name;
+      focus.append(face(ws, { token: t }), title);
+      focus.onclick = () => {
+        table.focusTokens([t]);
+        announce(t);
       };
+      focus.ondblclick = () => inspect(t);
+      row.append(focus);
+      const menu = (e: MouseEvent) => contextMenu(e, tokenActions(t, true));
+      const more = actionButton(row, { label: "⋯", run: () => {} });
+      more.ariaLabel = "Actions for " + t.name;
+      more.onclick = menu;
+      row.oncontextmenu = menu;
       $("items").append(row);
     }
     icons(shell);
@@ -1022,7 +1000,7 @@ export function mountBoard(
   }
   function remove(t: Token) {
     board.remove(t.id);
-    table.selected = "";
+    table.selection.delete(t.id);
     commit();
   }
   function editor(t?: Token, art = "", point = { ...table.center }) {
@@ -1031,7 +1009,7 @@ export function mountBoard(
       : new Board({ ...board.data, tokens: [...board.data.tokens] }).add(point);
     if (art) draft.art = art;
     modal(
-      t ? "Placement settings" : "New marker",
+      t ? "Edit token" : "New marker",
       '<div class="row"><span class="avatar" id="preview"></span><button type="button" id="portrait">Upload portrait</button></div><input id="title" aria-label="Token name" maxlength="60" required pattern=".*\\S.*"><label>Status<input id="status" maxlength="100" placeholder="e.g. Asleep"></label><label>Ring color<input type="color" id="color"></label><label>Size in squares<input type="number" id="size" min="1" max="6" required></label>' +
         (t
           ? '<div class="row"><button type="button" id="duplicate">Duplicate</button><button type="button" id="delete" class="danger">Delete</button></div>'
@@ -1218,7 +1196,7 @@ export function mountBoard(
   click("help", () =>
     modal(
       "Controls",
-      "<label>Cycle tokens<b>[ / ]</b></label><label>Move token<b>Drag or arrows</b></label><label>Edit / deselect<b>Enter / Esc</b></label><label>Pan without selection<b>Arrows</b></label><label>Zoom<b>+ / −</b></label><label>Open sheet<b>Double-click or Enter</b></label><label>Edit token<b>Selection or Scene Contents</b></label><label>Pan<b>Right / middle drag or Space + drag</b></label><label>Select group<b>Drag empty space · Shift adds</b></label><label>Focus selection<b>G · Shift + G keeps zoom</b></label><label>Attack in combat<b>Drag onto enemy · Shift moves</b></label><label>Place again<b>Shift + click</b></label><label>Configure rolls<b>Hold Shift</b></label><label>Zoom<b>Scroll or pinch</b></label><label>Select / Pan / Measure<b>V / H / M</b></label><label>Entity Browser<b>T</b></label><label>Duplicate<b>Ctrl / ⌘ D</b></label><label>Delete selected<b>Delete</b></label><label>Toggle snap<b>S</b></label><label>Ignore snap<b>Alt + drag</b></label><label>Flip token<b>F</b></label><label>Target / untarget<b>R</b></label><label>Context menu<b>Shift + F10</b></label><label>Back / forward<b>Alt + ← / →</b></label><label>Cancel movement<b>Esc</b></label><label>Rings<b>White selected · Pink target · Gold turn · Mint owned</b></label><label>Recenter<b>Shift + F</b></label><label>Board files<b>Scene menu & settings</b></label>",
+      "<label>Cycle tokens<b>[ / ]</b></label><label>Move token<b>Drag or arrows</b></label><label>Deselect<b>Esc</b></label><label>Pan without selection<b>Arrows</b></label><label>Zoom<b>+ / −</b></label><label>Open sheet<b>Double-click or Enter</b></label><label>Edit token<b>Selection or Scene Contents</b></label><label>Pan<b>Right / middle drag or Space + drag</b></label><label>Select group<b>Drag empty space · Shift adds</b></label><label>Focus selection<b>G · Shift + G keeps zoom</b></label><label>Attack in combat<b>Drag onto enemy · Shift moves</b></label><label>Place again<b>Shift + click</b></label><label>Configure rolls<b>Hold Shift</b></label><label>Zoom<b>Scroll or pinch</b></label><label>Select / Pan / Measure<b>V / H / M</b></label><label>Entity Browser<b>T</b></label><label>Duplicate<b>Ctrl / ⌘ D</b></label><label>Delete selected<b>Delete</b></label><label>Toggle snap<b>S</b></label><label>Ignore snap<b>Alt + drag</b></label><label>Flip token<b>F</b></label><label>Act as (GM)<b>Ctrl / ⌘ + click</b></label><label>Context menu<b>Shift + F10</b></label><label>Back / forward<b>Alt + ← / →</b></label><label>Cancel movement<b>Esc</b></label><label>Rings<b>White selected · Gold turn · Arrow above actor</b></label><label>Recenter<b>Shift + F</b></label><label>Board files<b>Scene menu & settings</b></label>",
     ),
   );
   const tools = shell.querySelectorAll<HTMLButtonElement>("[data-tool]");
@@ -1270,10 +1248,26 @@ export function mountBoard(
   };
   window.addEventListener("keyup", release);
   shell.onkeydown = (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "p") return;
+    if (
+      table.aim &&
+      e.key === "Escape" &&
+      !e.defaultPrevented &&
+      (e.target === shell || (e.target as Element).closest(".aimStrip"))
+    ) {
+      e.preventDefault();
+      e.stopPropagation();
+      table.stopAim();
+      return;
+    }
+    if (table.aim && e.target === shell && e.code !== "Space") return;
+    if (e.target !== shell && (e.target as Element).closest(".entityDrawer"))
+      return;
     if (
       e.defaultPrevented ||
+      (e.target as HTMLElement).isContentEditable ||
       (e.target as Element).closest(
-        ".entityDrawer,.sheet,.turnTracker,input,select,textarea,[contenteditable=true]",
+        ".entityDrawer,.sheet,.turnTracker,input,select,textarea",
       )
     )
       return;
@@ -1503,12 +1497,11 @@ export function mountBoard(
   return () => {
     toolsByScene.set(key, { tool: table.tool, selected: table.selected });
     window.removeEventListener("art-change", render);
-    window.removeEventListener("players-update", actorHud);
+    window.removeEventListener("players-update", players);
     window.removeEventListener("keyup", release);
     window.removeEventListener("keydown", holdSpace);
     table.stopAim();
     table.cancel();
-    hud.remove();
     window.removeEventListener("property-update", render);
     play?.dispose();
     turns?.dispose();

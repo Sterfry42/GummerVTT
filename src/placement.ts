@@ -6,6 +6,8 @@ import type { Page } from "./packages/registry";
 import type { Point } from "./model";
 import type { Table } from "./view";
 import { notify } from "./tabletop";
+import { suspendForBoard } from "./boardWorkflow";
+import { face } from "./identity";
 import { localArt } from "./localArt";
 export function placeable(w: Workspace, type: string) {
   return (
@@ -16,9 +18,6 @@ export function placeable(w: Workspace, type: string) {
   );
 }
 export function beginPlacement(key: string) {
-  document
-    .querySelectorAll<HTMLDialogElement>("dialog[open]")
-    .forEach((d) => d.close());
   window.dispatchEvent(new Event("action-board"));
   const shell = document.querySelector("#content.full .tabletop");
   if (!shell) {
@@ -62,6 +61,7 @@ export function placements(
     const name = page?.title ?? ref!.title;
     table.stopAim();
     table.cancel();
+    const restore = suspendForBoard();
     const strip = document.createElement("div");
     strip.className = "aimStrip panel";
     strip.append("Place " + name);
@@ -79,7 +79,10 @@ export function placements(
     shell.querySelector(".playfield")!.append(strip);
     table.aim = {
       hint: "Click to place · Shift repeats",
-      cancel: () => strip.remove(),
+      cancel: () => {
+        strip.remove();
+        restore();
+      },
       preview: {
         id: "",
         name,
@@ -102,16 +105,27 @@ export function placements(
   shell.addEventListener("place-entity", (e) =>
     begin((e as CustomEvent).detail),
   );
-  function choose() {
+  function choose(point?: Point) {
     const d = document.createElement("dialog");
     d.className = "playPicker";
     document.body.append(d);
     d.onclose = () => d.remove();
+    d.ariaLabel = "Place on board";
     const input = document.createElement("input");
+    input.type = "search";
+    input.ariaLabel = "Find a character or creature";
     input.placeholder = "Find a character or creature…";
     const list = document.createElement("div");
     list.className = "playList";
-    d.append("Place on Board", input, list);
+    const header = document.createElement("header");
+    const title = document.createElement("b");
+    title.textContent = point ? "Place here" : "Place on board";
+    const close = document.createElement("button");
+    close.textContent = "×";
+    close.ariaLabel = "Close";
+    close.onclick = () => d.close();
+    header.append(title, close);
+    d.append(header, input, list);
     const draw = () => {
       list.replaceChildren();
       const q = input.value.trim().toLowerCase();
@@ -121,10 +135,11 @@ export function placements(
       ].filter((e) => placeable(w, e.typeId));
       for (const e of entries.slice(0, 50)) {
         const b = document.createElement("button");
-        b.textContent = e.title;
+        b.append(face(w, { page: w.pages.get(e.id), title: e.title }), e.title);
         b.onclick = () => {
           d.close();
-          begin(e.id);
+          if (point) drop(e.id, point);
+          else begin(e.id);
         };
         list.append(b);
       }

@@ -1,3 +1,7 @@
+import { searchField } from "./controls";
+import { confirmAction } from "./popup";
+import { Acting, recipients, matchesIntent } from "./acting";
+import { suspendForBoard } from "./boardWorkflow";
 import {
   discover,
   execute,
@@ -30,7 +34,7 @@ type Scene = {
   commit: () => void;
   render: () => void;
 };
-const scenes = new WeakMap<Workspace, Scene>();
+const scenes = new WeakMap<Workspace, Scene & { acting: Acting }>();
 export function canAct(w: Workspace, p?: Page) {
   return (
     !!p &&
@@ -50,30 +54,31 @@ function context(
     table = scene?.table,
     board = table?.board.data,
     event = scene?.combat();
-  const selected = table?.group;
   let token = origin && table?.board.find(origin.id);
-  if (!page && !token && w.referee) {
-    if (selected && selected.length > 1) return;
-    const current = table?.board.find(table.activeTurn);
-    token =
-      selected?.[0] ??
-      (current &&
-      !(current as Token & { playerControlled?: boolean }).playerControlled
-        ? current
-        : undefined);
-  }
+  if (origin && (!token || token.instance?.id !== origin.instance?.id)) return;
+  const acting =
+    w.referee && scene && board
+      ? scene.acting.resolve(event, board.tokens, (t) =>
+          canAct(w, w.pages.get(t.target?.objectId ?? "")),
+        )
+      : undefined;
+  if (!page && !token && w.referee) token = acting;
   const actor =
-    page ?? w.pages.get(token?.target?.objectId ?? w.activePC ?? "");
+    page ??
+    w.pages.get(
+      token?.target?.objectId ?? (!w.referee ? w.activePC : undefined) ?? "",
+    );
   if (!actor || !canAct(w, actor)) return;
   if (!token) {
+    // A definition sheet must never pick a random instance of its source.
     const possible =
-      board?.tokens.filter((t) => t.target?.objectId === actor.id) ?? [];
+      board?.tokens.filter(
+        (t) => !t.instance && t.target?.objectId === actor.id,
+      ) ?? [];
     token =
-      possible.find((t) => t.id === table?.selected) ??
+      possible.find((t) => t.id === acting?.id) ??
       possible.find((t) => t.id === event?.current) ??
-      (possible.length === 1 && !possible[0].instance
-        ? possible[0]
-        : undefined);
+      (possible.length === 1 ? possible[0] : undefined);
   }
   if (token && token.target?.objectId !== actor.id) return;
   return {
@@ -107,6 +112,8 @@ function button(host: HTMLElement, text: string, run: () => void) {
 function modal(w: Workspace, c: Context, title: string) {
   const d = el(document.body, "dialog");
   d.className = "playPicker";
+  d.ariaLabel = title;
+  d.onkeydown = (event) => event.stopPropagation();
   d.onclose = () => d.remove();
   const header = el(d, "header");
   header.append(face(w, { page: c.actor, token: c.token }));
@@ -138,7 +145,7 @@ function outOfRange(c: Context, a: PlayAction, t?: Token) {
     distance(c.board, c.token, t) > a.range
   );
 }
-function perform(w: Workspace, req: RequestAction) {
+function perform(w: Workspace, req: RequestAction, report = notify) {
   try {
     const scene = scenes.get(w),
       p = w.pages.get(req.actor),
@@ -152,6 +159,8 @@ function perform(w: Workspace, req: RequestAction) {
       throw Error("Open the original scene and character to use this action.");
     const c = context(w, p, t || undefined)!;
     if (!c) throw Error("Actor changed");
+    if (req.targets.some((id) => !scene?.table.board.find(id)))
+      throw Error("Recipient unavailable. Change the target.");
     submitAction(
       req,
       () => {
@@ -168,18 +177,26 @@ function perform(w: Workspace, req: RequestAction) {
       },
       c.token?.name ?? p.title,
     );
-    const s = settings(w, c);
-    s.recent = [req.action, ...s.recent.filter((k) => k !== req.action)].slice(
-      0,
-      6,
-    );
-    save(w, c, s);
+    // Do not make an already submitted action retryable when only the
+    // personal history write failed (for example, a full browser quota).
+    try {
+      const s = settings(w, c);
+      s.recent = [
+        req.action,
+        ...s.recent.filter((k) => k !== req.action),
+      ].slice(0, 6);
+      save(w, c, s);
+    } catch {
+      notify("Action submitted. Recent actions could not be saved.");
+    }
+    return true;
   } catch (e) {
-    notify((e as Error).message);
+    report((e as Error).message);
+    return false;
   }
 }
 export function setupActions(w: Workspace) {
-  window.addEventListener("action-follow", (event) => {
+  window.addEventListener("action-follow", async (event) => {
     const { entry, target, half, response } = (
       event as CustomEvent<{
         entry: Entry;
@@ -193,7 +210,11 @@ export function setupActions(w: Workspace) {
       if (entry.card.request) {
         if (
           entry.audience !== "public" &&
-          !confirm("Roll again for " + rollAudience() + "?")
+          !(await confirmAction(
+            "Roll again for " +
+              rollAudience() +
+              "? This spends any required resources again.",
+          ))
         )
           return;
         perform(w, entry.card.request);
@@ -215,7 +236,7 @@ export function setupActions(w: Workspace) {
     if (!w.referee) return;
     if (
       entry.card.targets.find((t) => t.id === target)?.verdict === "Miss" &&
-      !confirm("Apply this missed attack anyway?")
+      !(await confirmAction("Apply this missed attack anyway?"))
     )
       return;
     try {
@@ -248,26 +269,59 @@ function configure(
 ) {
   const d = modal(w, c, a.name);
   const body = el(d, "section");
-  el(body, "strong", targets.map((t) => t.name).join(", ") || "No target");
-  el(
-    body,
-    "small",
-    [
-      a.detail,
-      a.warning,
-      targets.some((t) => outOfRange(c, a, t)) ? "Outside listed range" : "",
-      rollAudience(),
-    ]
+  const summary = el(body, "div");
+  summary.className = "playRecipients";
+  const detail = el(body, "small");
+  let reviewedRange: string | undefined;
+  function refreshRecipients() {
+    summary.replaceChildren();
+    for (const token of targets) {
+      summary.append(face(w, { token }));
+      el(summary, "strong", token.name);
+    }
+    if (!["none", "self"].includes(a.target)) {
+      button(
+        summary,
+        a.target === "area"
+          ? "Move area"
+          : targets.length
+            ? "Change target"
+            : "Choose target",
+        () => {
+          aim(w, c, a, targets, (next, pt) => {
+            targets = next;
+            point = pt;
+            refreshRecipients();
+            update();
+          });
+        },
+      );
+      if (a.target === "optional" && targets.length)
+        button(summary, "Remove", () => {
+          targets = [];
+          refreshRecipients();
+          update();
+        });
+    }
+    reviewedRange = rangeWarning(c, a, targets);
+    detail.textContent = [a.detail, a.warning, reviewedRange, rollAudience()]
       .filter(Boolean)
-      .join(" · "),
-  );
-  if (a.description) el(body, "p", a.description);
+      .join(" · ");
+  }
+  refreshRecipients();
+  if (a.description) {
+    const description = el(body, "details");
+    el(description, "summary", "Description");
+    el(description, "p", a.description);
+  }
   function choose(name: string, options: [string, string][]) {
     const label = el(body, "label", name),
       select = el(label, "select");
     for (const [value, text] of options) select.add(new Option(text, value));
     return select;
   }
+  const extra = el(body, "details");
+  el(extra, "summary", "Roll options");
   const mode = choose("Roll", [
     ["0", "Normal"],
     ["1", "Advantage"],
@@ -301,7 +355,11 @@ function configure(
         ["no", "Untrained"],
       ])
     : undefined;
+  extra.append(mode.parentElement!, modifier.parentElement!);
+  if (trained) extra.append(trained.parentElement!);
+  body.append(extra);
   const info = el(body, "small");
+  info.setAttribute("aria-live", "polite");
   const options = (): Config => ({
     mode: Number(mode.value),
     modifier: Number(modifier.value),
@@ -309,13 +367,72 @@ function configure(
     level: slot ? Number(slot.value) : undefined,
     untrained: trained?.value === "no",
   });
-  const run = button(body, "Execute", () => {
-    if (!run.disabled) {
-      d.close();
-      perform(w, request(c, a, targets, options(), point));
+  function submit(config: Config) {
+    if (!d.open) return;
+    const scene = scenes.get(w);
+    const current = c.token && scene?.table.board.find(c.token.id);
+    if (
+      c.token &&
+      (!current || c.token.instance?.id !== current.instance?.id)
+    ) {
+      info.textContent = "Actor changed. Reopen the action.";
+      return;
     }
+    if (
+      a.target !== "self" &&
+      targets.some((t) => {
+        const current = scene?.table.board.find(t.id);
+        return (
+          !current ||
+          current.target?.objectId !== t.target?.objectId ||
+          current.instance?.id !== t.instance?.id
+        );
+      })
+    ) {
+      info.textContent = "Recipient changed. Choose a new target.";
+      return;
+    }
+    const board = scene?.table.board.data;
+    if (board && c.board?.id === board.id && targets.length) {
+      const fresh =
+        a.target === "area" && point
+          ? inArea(board, point, a.radius!)
+          : targets.map((t) => scene!.table.board.find(t.id)!);
+      if (!fresh.length) {
+        info.textContent = "The area is empty. Move it before continuing.";
+        return;
+      }
+      if (
+        fresh.length !== targets.length ||
+        fresh.some((t, i) => t.id !== targets[i].id) ||
+        rangeWarning({ ...c, token: current, board }, a, fresh) !==
+          reviewedRange
+      ) {
+        c = { ...c, token: current, board };
+        targets = fresh;
+        refreshRecipients();
+        info.textContent =
+          "Positions changed. Review recipients and range before continuing.";
+        return;
+      }
+    }
+    if (
+      perform(w, request(c, a, targets, config, point), (message) => {
+        info.textContent = message;
+      })
+    )
+      d.close();
+  }
+  const run = button(body, actionLabel(a), () => {
+    if (!run.disabled) submit(options());
   });
   run.className = "accent";
+  modifier.onkeydown = (event) => {
+    if (event.key === "Enter" && !event.isComposing) {
+      event.preventDefault();
+      run.click();
+    }
+  };
   function update() {
     try {
       const plan = a.plan(options());
@@ -336,8 +453,7 @@ function configure(
   body.oninput = update;
   update();
   button(body, "Post for manual resolution · no cost", () => {
-    d.close();
-    perform(w, request(c, a, targets, { manual: true }, point));
+    submit({ manual: true });
   });
 }
 function request(
@@ -357,18 +473,28 @@ function request(
     point,
   };
 }
+function rangeWarning(c: Context, a: PlayAction, targets: Token[]) {
+  const out = targets.find((t) => outOfRange(c, a, t));
+  if (!out || !c.board || !c.token) return;
+  return (
+    "Outside range · " +
+    Number(distance(c.board, c.token, out).toFixed(1)) +
+    " squares away · Range " +
+    a.range
+  );
+}
 function start(
   w: Workspace,
   c: Context,
   a: PlayAction,
   target?: Token,
   force = shift,
+  onReady?: () => void,
+  explicit?: Token[],
 ) {
-  if (a.unavailable) {
-    notify(a.unavailable);
-    return;
-  }
+  if (a.unavailable) return notify(a.unavailable);
   const finish = (ts: Token[], point?: Point) => {
+    onReady?.();
     if (
       force ||
       shift ||
@@ -376,88 +502,123 @@ function start(
       a.weapon ||
       a.abilities ||
       a.warning ||
-      ts.some((t) => outOfRange(c, a, t))
+      (a.target !== "self" && ts.length)
     )
       configure(w, c, a, ts, point);
     else perform(w, request(c, a, ts, {}, point));
   };
-  if (a.target === "self") return finish(c.token ? [c.token] : []);
-  if (a.target === "optional") return finish(target ? [target] : []);
-  if (a.target === "single" && target) return finish([target]);
-  if (!scenes.has(w)) {
-    document
-      .querySelectorAll<HTMLDialogElement>("dialog[open]")
-      .forEach((d) => d.close());
+  const seeds = recipients(
+    a.target,
+    c.token,
+    scenes.get(w)?.table.group ?? [],
+    target,
+    explicit,
+  );
+  if (
+    a.target !== "multiple" &&
+    a.target !== "area" &&
+    (a.target !== "single" || seeds.length)
+  )
+    return finish(seeds);
+  aim(w, c, a, seeds, finish);
+}
+
+function aim(
+  w: Workspace,
+  c: Context,
+  a: PlayAction,
+  seeds: Token[],
+  finish: (ts: Token[], point?: Point) => void,
+) {
+  if (!c.board && !scenes.has(w))
     window.dispatchEvent(new Event("action-board"));
-    const next = context(w, w.pages.get(c.actor.id));
-    if (next?.board) c = next;
-  }
   const scene = scenes.get(w);
-  if (!scene || !c.board) {
-    notify("Open a scene to choose targets.");
-    return;
+  if (!scene || (c.board && c.board.id !== scene.table.board.data.id))
+    return notify("Open the original scene to choose recipients.");
+  if (!c.board) {
+    const next = context(w, w.pages.get(c.actor.id));
+    if (!next?.board) return notify("Character unavailable.");
+    Object.assign(c, next);
   }
   const { table, shell } = scene;
-  document
-    .querySelectorAll<HTMLDialogElement>("dialog[open]")
-    .forEach((d) => d.close());
   table.stopAim();
   table.cancel();
-  const prior = new Set(table.targets);
-  table.targets.clear();
-  if (target) table.targets.add(target.id);
-  else if (a.target === "multiple")
-    for (const id of prior) table.targets.add(id);
+  const restore = suspendForBoard();
+  const selection = new Set(table.selection);
+  const chosen = new Set(seeds.map((t) => t.id));
+  const multi = a.target === "multiple";
+  const area = a.target === "area";
   const strip = el(shell.querySelector<HTMLElement>(".playfield")!, "div");
   strip.className = "aimStrip panel";
-  const status = el(
-    strip,
-    "b",
-    a.name + " · " + (a.target === "area" ? "Choose center" : "Select target"),
-  );
+  strip.append(face(w, { token: c.token, page: c.actor }));
+  el(strip, "strong", (c.token?.name ?? c.actor.title) + " · " + a.name);
+  const status = el(strip, "span");
+  status.setAttribute("aria-live", "polite");
   const list = el(strip, "select");
-  list.ariaLabel = "Select target";
-  list.add(new Option("Choose token…", ""));
-  for (const t of c.board.tokens) list.add(new Option(t.name, t.id));
-  const done = () => {
-    const ts = table.board.data.tokens.filter((t) => table.targets.has(t.id));
-    if (!ts.length) {
-      notify("Choose at least one target");
-      return;
-    }
-    table.stopAim();
-    finish(ts);
-  };
-  if (a.target === "multiple") button(strip, "Continue", done);
+  list.ariaLabel = area ? "Center on token" : "Choose target";
+  function draw() {
+    const tokens = table.board.data.tokens;
+    list.replaceChildren(new Option(area ? "Center on…" : "Choose token…", ""));
+    for (const t of tokens)
+      list.add(
+        new Option((multi && chosen.has(t.id) ? "✓ " : "") + t.name, t.id),
+      );
+    status.textContent =
+      multi && chosen.size
+        ? tokens
+            .filter((t) => chosen.has(t.id))
+            .map((t) => t.name)
+            .join(", ")
+        : area
+          ? "Choose center"
+          : "Select " + (multi ? "recipients" : "recipient");
+    status.title = status.textContent;
+    table.invalidate();
+  }
+  if (multi)
+    button(strip, "Continue", () => {
+      const ts = table.board.data.tokens.filter((t) => chosen.has(t.id));
+      if (!ts.length) return notify("Choose at least one recipient.");
+      if (ts.length !== chosen.size) {
+        for (const id of chosen) if (!table.board.find(id)) chosen.delete(id);
+        draw();
+        return notify("Recipients changed. Review your choices.");
+      }
+      table.stopAim();
+      finish(ts);
+    });
   button(strip, "Cancel", () => table.stopAim());
-  const hint = a.name + (a.range ? " · " + a.range + " squares" : "");
   table.aim = {
-    hint,
+    chosen,
     radius: a.radius,
-    valid: (t) => !outOfRange(c, a, t),
+    hint: a.name + (a.range ? " · " + a.range + " squares" : ""),
+    valid: (t) =>
+      area
+        ? !!table.pointer &&
+          Math.hypot(t.x - table.pointer.x, t.y - table.pointer.y) <=
+            a.radius! * table.board.data.grid.step
+        : !outOfRange(c, a, t),
     cancel: () => {
       strip.remove();
-      table.targets = prior;
+      table.selection = new Set(
+        [...selection].filter((id) => table.board.find(id)),
+      );
+      restore();
     },
-    click: (p, t) => {
-      if (a.target === "area") {
-        const ts = inArea(c.board!, p, a.radius!);
-        if (!ts.length) {
-          notify("No targets in area");
-          return;
+    click: (point, t) => {
+      if (area) {
+        const ts = inArea(table.board.data, point, a.radius!);
+        if (!ts.length) return notify("No recipients in area.");
+        table.stopAim();
+        finish(ts, point);
+      } else if (t) {
+        if (multi) {
+          if (!chosen.delete(t.id)) chosen.add(t.id);
+          draw();
+        } else {
+          table.stopAim();
+          finish([t]);
         }
-        table.stopAim();
-        finish(ts, p);
-        return;
-      }
-      if (!t) return;
-      if (a.target === "multiple") {
-        if (!table.targets.delete(t.id)) table.targets.add(t.id);
-        status.textContent = a.name + " · " + table.targets.size + " chosen";
-        table.invalidate();
-      } else {
-        table.stopAim();
-        finish([t]);
       }
     },
   };
@@ -467,53 +628,74 @@ function start(
     list.value = "";
   };
   shell.focus();
-  table.invalidate();
+  draw();
+}
+const verbs = {
+  attack: "Attack",
+  cast: "Cast spell",
+  use: "Use item",
+  ability: "Abilities",
+};
+function actionLabel(a: PlayAction) {
+  const title = {
+    attack: "Attack with ",
+    cast: "Cast ",
+    use: "Use ",
+    ability: "",
+  };
+  return (a.intent ? title[a.intent] : "") + a.name;
 }
 function picker(
   w: Workspace,
   c: Context,
   target?: Token,
   filter = "",
-  group = "",
+  intent?: PlayAction["intent"],
   entryId?: string,
 ) {
-  const all = discover(c).filter((a) => !entryId || a.entryId === entryId);
+  const all = discover(c).filter((a) => matchesIntent(a, intent, entryId));
   if (!all.length) {
     notify("No actions available for this character.");
     return;
   }
-  const data = settings(w, c),
-    d = modal(w, c, target ? "Actions → " + target.name : "Actions");
-  const search = el(d, "input");
-  search.type = "search";
-  search.placeholder = "Search attacks, spells, items and abilities";
+  const data = settings(w, c);
+  const label = intent ? verbs[intent] : "Actions";
+  const d = modal(w, c, label);
+  const inferred = recipients(
+    "single",
+    c.token,
+    scenes.get(w)?.table.group ?? [],
+    target,
+  )[0];
+  if (inferred) {
+    const line = el(d, "div");
+    line.className = "playRecipients";
+    line.append(
+      face(w, { token: inferred }),
+      "Directed actions → " + inferred.name,
+    );
+  }
+  const search = searchField(d, "Search " + label.toLowerCase(), draw);
   search.value = filter;
   const option = el(d, "label", "Configure before use");
   const configureFirst = el(option, "input");
   configureFirst.type = "checkbox";
   const list = el(d, "div");
   list.className = "playList";
-  el(
-    d,
-    "small",
-    "↑ ↓ Navigate · Enter choose · Shift configures · ★ Favorite · ◎ Default melee",
-  );
   let index = 0,
     buttons: HTMLButtonElement[] = [];
   const sort = (a: PlayAction) =>
     a.unavailable
       ? 100
-      : target && outOfRange(c, a, target)
+      : inferred && a.target !== "self" && outOfRange(c, a, inferred)
         ? 50
-        : a.group === group
-          ? -10
-          : data.favorite.includes(a.id)
-            ? 0
-            : data.recent.includes(a.id)
-              ? 1 + data.recent.indexOf(a.id) * 0.1
-              : target && a.target === "self"
-                ? 10
-                : 4;
+        : data.favorite.includes(a.id)
+          ? 0
+          : data.recent.includes(a.id)
+            ? 1 + data.recent.indexOf(a.id) * 0.1
+            : inferred && a.target === "self"
+              ? 10
+              : 4;
   function draw() {
     list.replaceChildren();
     buttons = [];
@@ -533,14 +715,11 @@ function picker(
           )
       )
         continue;
-      const key =
-        a.group === group
-          ? group
-          : data.favorite.includes(a.id)
-            ? "Favorites"
-            : data.recent.includes(a.id)
-              ? "Recent"
-              : a.group;
+      const key = data.favorite.includes(a.id)
+        ? "Favorites"
+        : data.recent.includes(a.id)
+          ? "Recent"
+          : a.group;
       if (!groups.has(key)) {
         const details = el(list, "details");
         details.open = true;
@@ -549,8 +728,9 @@ function picker(
       }
       const row = el(groups.get(key)!, "div");
       const b = button(row, a.name, () => {
-        d.close();
-        start(w, c, a, target, configureFirst.checked || shift);
+        start(w, c, a, target, configureFirst.checked || shift, () =>
+          d.close(),
+        );
       });
       b.disabled = !!a.unavailable;
       b.title = a.description || a.name;
@@ -560,7 +740,10 @@ function picker(
         [
           a.detail,
           a.unavailable || a.warning,
-          outOfRange(c, a, target) ? "Outside range" : "",
+          inferred &&
+            a.target !== "self" &&
+            a.target !== "area" &&
+            rangeWarning(c, a, [inferred]),
         ]
           .filter(Boolean)
           .join(" · "),
@@ -594,7 +777,7 @@ function picker(
     buttons.forEach((b, i) => b.classList.toggle("chosen", i === index));
     buttons[index]?.scrollIntoView({ block: "nearest" });
   }
-  search.oninput = draw;
+
   search.onkeydown = (e) => {
     highlight();
     if (e.key === "Enter") {
@@ -633,10 +816,11 @@ export function sheetActions(
       ? discover(c).filter((a) => a.name === filter || a.source === filter)
       : [];
   if (exact.length === 1 && !exact[0].unavailable) start(w, c, exact[0]);
-  else picker(w, c, undefined, entryId ? "" : filter, "", entryId);
+  else picker(w, c, undefined, entryId ? "" : filter, undefined, entryId);
 }
 export function installActions(w: Workspace, scene: Scene) {
-  scenes.set(w, scene);
+  const acting = new Acting();
+  scenes.set(w, { ...scene, acting });
   const { table } = scene;
   const actor = () => context(w);
   table.attackPreview = (t, point) => {
@@ -693,54 +877,163 @@ export function installActions(w: Workspace, scene: Scene) {
       },
     };
   };
-  function menu(t?: Token): Action[] {
-    if (table.selection.size > 1 && w.referee) return [];
-    const c = actor() ?? (t ? context(w, undefined, t) : undefined);
-    if (!c) return [];
-    const target = t && t !== c.token ? t : undefined;
-    const all = discover(c);
-    if (!all.length) return [];
-    const entries: Action[] = [
-      { label: "Actions", primary: true, run: () => picker(w, c, target) },
-    ];
-    for (const [name, group] of [
-      ["Attack", "Attacks"],
-      ["Cast spell", "Spells"],
-      ["Use item", "Items"],
-      ["Abilities", "Abilities"],
-    ]) {
-      if (all.some((a) => a.group === group))
-        entries.push({
-          label: name,
-          run: () => picker(w, c, target, "", group),
-        });
-    }
-    if (
-      target &&
+  function eligible(token: Token) {
+    const current = table.board.find(token.id);
+    return (
       w.referee &&
-      canAct(w, w.pages.get(t?.target?.objectId ?? ""))
-    )
-      entries.push({
-        label: "Act as " + target.name,
-        run: () =>
-          sheetActions(w, w.pages.get(target.target!.objectId)!, target),
-      });
+      !!current &&
+      current.instance?.id === token.instance?.id &&
+      current.target?.objectId === token.target?.objectId &&
+      canAct(w, w.pages.get(current.target?.objectId ?? ""))
+    );
+  }
+  function actAs(token: Token) {
+    if (!eligible(token)) return;
+    if (actor()?.token?.id === token.id && !acting.override()) return;
+    acting.toggle(token);
+    scene.render();
+    table.invalidate();
+  }
+  function switchActor(t: Token): Action[] {
+    if (!eligible(t) || (!acting.override() && table.acting === t.id))
+      return [];
+    const release = acting.override() === t.id;
+    return [
+      {
+        id: "play." + (release ? "release" : "act") + "." + t.id,
+        label: (release ? "Stop acting as " : "Act as ") + t.name,
+        keywords: ["actor", "assume", "play as"],
+        contextLabel: t.name,
+        rank: table.selection.has(t.id) ? 1 : release ? 2 : 3,
+        priority: 2,
+        token: t,
+        permitted: () =>
+          eligible(t) && (acting.override() === t.id) === release,
+        run: () => actAs(t),
+      },
+    ];
+  }
+
+  function operation(
+    c: Context,
+    a: PlayAction,
+    data: ReturnType<typeof settings>,
+    subject?: Token,
+  ): Action {
+    const targets = recipients(a.target, c.token, table.group, subject);
+    const directed = targets.length > 0 && a.target !== "self";
+    const who = c.token?.name ?? c.actor.title;
+    const order = data.recent.indexOf(a.id);
+    const warning =
+      rangeWarning(c, a, targets) ??
+      (a.levels?.length && !a.levels.some((level) => level.remaining)
+        ? "No spell slots remaining"
+        : undefined);
+    return {
+      id: JSON.stringify([
+        "play",
+        c.actor.id,
+        c.token?.id,
+        a.id,
+        ...targets.map((t) => t.id),
+      ]),
+      label: actionLabel(a),
+      keywords: [a.group, a.source ?? "", a.intent ? verbs[a.intent] : ""],
+      contextLabel:
+        who + (directed ? " → " + targets.map((t) => t.name).join(", ") : ""),
+      hint: [a.detail, a.warning].filter(Boolean).join(" · "),
+      disabled: a.unavailable,
+      warning,
+      priority:
+        (data.favorite.includes(a.id) ? 20 : 0) +
+        (order >= 0 ? 10 - order : 0) +
+        (a.id === data.default ? 1 : 0),
+      rank: directed ? 0 : 2,
+      token: c.token,
+      page: c.actor,
+      run: () => start(w, c, a, subject, shift, undefined, targets),
+    };
+  }
+
+  function menu(t?: Token): Action[] {
+    const c = actor() ?? (t ? context(w, undefined, t) : undefined);
+    const entries = t ? switchActor(t) : [];
+    if (!c) return entries;
+    const subject = t && t.id !== c.token?.id ? t : undefined;
+    const all = discover(c);
+    if (!all.length) return entries;
+    const data = settings(w, c);
+    const label = c.token?.name ?? c.actor.title;
+    for (const intent of Object.keys(verbs) as (keyof typeof verbs)[]) {
+      const matching = all.filter((a) => matchesIntent(a, intent));
+      if (!matching.length) continue;
+      const choices = matching
+        .map((a) => operation(c, a, data, subject))
+        .filter((cmd) => !cmd.disabled && !cmd.warning)
+        .sort(
+          (a, b) =>
+            (a.rank ?? 0) - (b.rank ?? 0) ||
+            (b.priority ?? 0) - (a.priority ?? 0),
+        );
+      const browse: Action = {
+        id: JSON.stringify([
+          "catalog",
+          c.token?.id ?? c.actor.id,
+          intent,
+          subject?.id,
+        ]),
+        label: verbs[intent],
+        contextLabel: label,
+        priority: choices.length && intent !== "ability" ? 3 : -1,
+        rank: 2,
+        run: () => picker(w, c, subject, "", intent),
+      };
+      if (choices.length === 1 && matching.length === 1) {
+        entries.push({
+          ...choices[0],
+          priority: browse.priority,
+        });
+      } else {
+        if (choices.length)
+          browse.children = [
+            ...choices
+              .slice(0, 5)
+              .map((choice, i) => ({ ...choice, priority: 6 - i })),
+            {
+              ...browse,
+              label: "All " + matching[0].group.toLowerCase() + "…",
+              priority: 0,
+            },
+          ];
+        entries.push(browse);
+      }
+    }
+    entries.push({
+      id: JSON.stringify(["catalog", c.token?.id ?? c.actor.id, subject?.id]),
+      label: "Actions",
+      primary: true,
+      contextLabel: label,
+      rank: 2,
+      run: () => picker(w, c, subject),
+    });
     return entries;
   }
   return {
     actor,
+    actAs,
     menu,
-    commands: () => {
+    commands: (): Action[] => {
       const c = actor();
-      if (!c) return [];
-      return discover(c).map((a) => ({
-        label: a.group + " · " + a.name,
-        hint: a.unavailable || a.detail,
-        run: () => start(w, c, a),
-      }));
+      const commands = table.board.data.tokens.flatMap(switchActor);
+      if (c) {
+        const data = settings(w, c);
+        commands.push(...discover(c).map((a) => operation(c, a, data)));
+        if (table.selection.size !== 1) commands.push(...menu());
+      }
+      return commands;
     },
     dispose: () => {
-      if (scenes.get(w) === scene) scenes.delete(w);
+      if (scenes.get(w)?.acting === acting) scenes.delete(w);
     },
   };
 }

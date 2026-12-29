@@ -99,8 +99,6 @@
   padding-inline: 10px;
 }
 body:is([data-role="player"], [data-role="spectator"])
-  :is(#more, .branch button:nth-child(n + 3)),
-body:is([data-role="player"], [data-role="spectator"])
   .playing
   :is(#plusPage, #newroot, #new),
 body[data-role="spectator"]
@@ -108,8 +106,6 @@ body[data-role="spectator"]
 .readOnly .format,
 .readOnly .tableTools,
 .readOnly .inventoryDB :is(select, input, button:not(:first-child)),
-.readOnlyDb .dbTools button,
-.readOnlyDb .viewTabs button:last-child,
 .readOnly .prose [data-id] > button[title="Replace image"] {
   display: none;
 }
