@@ -32,7 +32,7 @@ Right-click a row for **Convert to instance**, **Duplicate entry**, **Copy entry
 
 Open **Scene Objects** on a scene in Notebook to inspect placements, edit X and Y in world pixels or hide a token. On Tabletop, placement defaults to links for PCs and instances for reusable creatures. Override the choice while placing. Use **Copy token** and **Paste token** to copy a customized creature. Promoting it keeps its position, visibility and encounter identity. Standalone markers still work.
 
-Use **/Table** for freeform writing or **/Statistics** for named numbers. In **Statistics settings**, add sources and choose which entries count. Click a total for the breakdown. See [Workflows](WORKFLOWS.md) for controls, permissions and recovery.
+Use **/Table** for freeform writing or **/Statistics** for named numbers. In **Statistics settings**, add sources and choose which entries count. Click a total for the breakdown. See [User journeys](JOURNEYS.md) for examples of how GMs and players prepare and run a game.
 
 With 5e Revised enabled, run **Build 5e character** in the command palette. Alternatively, create a **5e · Player Character** page and link classes, equipment, spells and features in **All components**. Set levels in **Classes**, check **Equipped** in **Inventory** and check **Prepared** in **Spellbook**. The **Database** tab opens the full collection. Click AC or Level above the document to inspect the calculation.
 
