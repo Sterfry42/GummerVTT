@@ -8,7 +8,9 @@ export const skills: Record<string, string[]> = {
   wis: ["Animal Handling", "Insight", "Medicine", "Perception", "Survival"],
   cha: ["Deception", "Intimidation", "Performance", "Persuasion"],
 };
-export const trained = (p: Page, group: string) =>
+// Derived training never gets written back into the player's manual list.
+export const grantedTraining = new WeakMap<Page, Map<string, Set<string>>>();
+export const manualTraining = (p: Page, group: string) =>
   new Set(
     String(p.properties[key(group)] ?? "")
       .toLowerCase()
@@ -16,6 +18,14 @@ export const trained = (p: Page, group: string) =>
       .map((s) => s.trim())
       .filter(Boolean),
   );
+export function trained(p: Page, group: string) {
+  const list = manualTraining(p, group);
+  for (const name of grantedTraining.get(p)?.keys() ?? []) {
+    if (group === "saves" && name.startsWith("saves:")) list.add(name.slice(6));
+    if (group === "skills" && !name.includes(":")) list.add(name);
+  }
+  return list;
+}
 export function bonus(p: Page, ability: string, skill?: string) {
   const prof =
     skill &&

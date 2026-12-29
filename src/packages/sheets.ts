@@ -9,6 +9,7 @@ export type Sheet = {
     extra?: import("../notecards.ts").Detail[];
   };
   document?: boolean;
+  ruleSections?: string[];
   fields: (Field & { initial?: unknown; section?: string })[];
   placeable?: boolean;
   reusable?: boolean;

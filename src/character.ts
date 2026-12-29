@@ -1,5 +1,10 @@
 import { contextMenu, resolve } from "./commands";
-import { composition, prefix, roles } from "./packages/components";
+import {
+  composition,
+  prefix,
+  roles,
+  trainingChoices,
+} from "./packages/components";
 import { entry } from "./library";
 import { editLocal, pickEntry, rowMenu, allowDrop } from "./entryUI";
 import { readBase } from "./sections";
@@ -12,7 +17,14 @@ import { isType } from "./packages/policy";
 import type { Workspace } from "./storage";
 import type { Page } from "./packages/registry";
 import { abilities, key, features, proficiency } from "./packages/revised";
-import { bonus, healthChange, skills, slots, trained } from "./packages/pc";
+import {
+  bonus,
+  healthChange,
+  skills,
+  slots,
+  trained,
+  manualTraining,
+} from "./packages/pc";
 import { readSheet, writeSheet, section, words } from "./sections";
 
 import { face } from "./identity";
@@ -206,8 +218,15 @@ export function characterSheet(
       box.type = "checkbox";
       box.ariaLabel =
         "Proficient in " + id + (group === "saves" ? " save" : "");
-      const list = trained(pc, group);
-      box.checked = list.has(id.toLowerCase());
+      const list = manualTraining(pc, group);
+      const sources = model?.rules.training.get(
+        (group === "saves" ? "saves:" : "") + id.toLowerCase(),
+      );
+      box.checked = trained(pc, group).has(id.toLowerCase());
+      if (sources) {
+        box.disabled = true;
+        box.title = "Granted by " + [...sources].join(", ");
+      }
       box.onchange = () => {
         if (box.checked) list.add(id.toLowerCase());
         else list.delete(id.toLowerCase());
@@ -565,13 +584,27 @@ export function characterSheet(
     }
     if (tab === "Features") {
       entries(group("Feats"), "five.feat", ["notes"]);
+      if (model) {
+        const choices = trainingChoices(pc);
+        if (choices.length) {
+          const panel = group("Training options");
+          for (const c of choices) {
+            node(
+              panel,
+              "strong",
+              c.source + " · " + c.name + " (" + c.count + ")",
+            );
+            node(panel, "p", c.eligible.join(", ") || "No eligible options");
+          }
+        }
+        for (const message of model.rules.warnings) node(body, "p", message);
+      }
       const list = group("Granted features");
       void library().then((rows) => {
         for (const r of features(rows, pc)) {
           source(list, prefix + r.id, r.name);
-          for (const part of model?.parts ?? [])
-            if (part.record?.grants.some(([, id]) => id === r.id))
-              node(list, "small", "From " + part.title);
+          for (const label of model?.rules.origins.get(r.id) ?? [])
+            node(list, "small", "From " + label);
           reference(list, r.name, r.text);
         }
         if (!list.querySelector("details"))

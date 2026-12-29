@@ -14,7 +14,26 @@ import {
 } from "./revised.ts";
 import { bonus, slots, healthChange } from "./pc.ts";
 import { types } from "./registry.ts";
+import { fromPage } from "./ruleTables.ts";
 export type Activity = {
+  units?: string;
+  width?: string;
+  height?: string;
+  angle?: string;
+  sizeFormula?: string;
+  length?: string;
+  radius?: string;
+  rangeUnits?: string;
+  rangeValue?: string;
+  origin?: string;
+  affects?: string;
+  count?: string;
+  special?: string;
+  useSpellRange?: boolean;
+  spellId?: string;
+  castLevel?: number;
+  cost?: string;
+  recovery?: string;
   name: string;
   text?: string;
   kind: string;
@@ -154,6 +173,9 @@ export function fiveActions(ctx: Context): PlayAction[] {
         (c) => c.type === "five.class",
       );
       const casting =
+        (klass?.length === 1
+          ? klass[0].record?.tables?.["Class rules"]?.[0]?.Casting
+          : undefined) ??
         spellAbility[
           klass
             ? klass.length === 1
@@ -180,7 +202,9 @@ export function fiveActions(ctx: Context): PlayAction[] {
           : undefined;
       const range = a?.distance ? Math.ceil(a.distance / 5) : undefined;
       const radius =
-        a?.size && ["sphere", "radius", "cylinder"].includes(a.shape ?? "")
+        a?.size &&
+        (!a.units || a.units === "ft") &&
+        ["sphere", "radius", "cylinder"].includes(a.shape ?? "")
           ? a.size / 5
           : undefined;
       const auto =
@@ -195,13 +219,18 @@ export function fiveActions(ctx: Context): PlayAction[] {
       const basic = [
         Number.isFinite(attackMod) ? "d20" + signed(attackMod) : "",
         a?.distance ? a.distance + " ft" : r?.fields.range,
-        a?.shape ? [a.size, "ft", a.shape].join(" ") : "",
+        a?.shape
+          ? [a.size ?? a.sizeFormula, a.units || "ft", a.shape].join(" ")
+          : "",
         spell && Number.isFinite(level)
           ? level
             ? "Level " + level
             : "Cantrip"
           : "",
         r?.fields.casting || a?.timing,
+        a?.castLevel ? "Cast at level " + a.castLevel : "",
+        a?.cost?.replaceAll("itemUses", "uses"),
+        a?.recovery,
         levels?.map((s) => "L" + s.value + " × " + s.remaining).join(" / "),
       ]
         .filter(Boolean)
@@ -324,7 +353,7 @@ export function fiveActions(ctx: Context): PlayAction[] {
     });
   }
   if (npc) {
-    const r = byId.get(p.semanticKey ?? "");
+    const r = fromPage(p, byId.get(p.semanticKey ?? ""));
     if (r) add(r, "npc", p.title, "ability");
   }
   const model = composition(p);
@@ -337,6 +366,7 @@ export function fiveActions(ctx: Context): PlayAction[] {
       // Preserve the local description and offer manual resolution in that case.
       if (
         r &&
+        !r.tables?.Abilities &&
         !e.source.startsWith("pkg:") &&
         ["spell", "weapon", "consumable"].includes(r.kind)
       ) {
@@ -376,7 +406,7 @@ export function fiveActions(ctx: Context): PlayAction[] {
     for (const row of rowsOf(p)) {
       const item = ctx.read(row.id);
       if (!item) continue;
-      const r = byId.get(item.semanticKey ?? "");
+      const r = fromPage(item, byId.get(item.semanticKey ?? ""));
       const weapon =
         r?.kind === "weapon" ||
         item.typeId === "five.weapon" ||
@@ -404,7 +434,16 @@ export function fiveActions(ctx: Context): PlayAction[] {
   }
   if (pc)
     for (const r of features(records, p))
-      add(r, "feature:" + r.id, r.name, "ability");
+      if (r.kind === "spell") {
+        if (
+          !model?.parts.some(
+            (c) =>
+              c.record?.id === r.id &&
+              c.entry.values["local.prepared"] === true,
+          )
+        )
+          add(r, "feature:" + r.id, r.name, "cast");
+      } else add(r, "feature:" + r.id, r.name, "ability");
   return result;
 }
 export function installHealth() {

@@ -5,7 +5,8 @@ import {
   proficiency,
   spellAbility,
 } from "./fiveMath.ts";
-import { bonus, skills } from "./pc.ts";
+import { fromPage } from "./ruleTables.ts";
+import { bonus, skills, trained, grantedTraining } from "./pc.ts";
 import { block, definition, type Page, type Fields } from "./registry.ts";
 import type { Record5 } from "./revised.ts";
 import type { Workspace } from "../storage.ts";
@@ -238,12 +239,16 @@ export function resolveComponent(
     title: p.title,
     type: p.typeId,
     properties: data.properties,
-    record: compatible ? record : undefined,
+    record: fromPage(data, compatible ? record : undefined),
   };
 }
 const projections = new WeakMap<
   Page,
-  { parts: Component[]; stats: Record<string, Calculation> }
+  {
+    parts: Component[];
+    stats: Record<string, Calculation>;
+    rules: ReturnType<typeof progression>;
+  }
 >();
 export const composition = (p: Page) => projections.get(p);
 export function project(w: Workspace, p: Page) {
@@ -271,6 +276,13 @@ export function project(w: Workspace, p: Page) {
     ? levels.reduce((s, c) => s + c.value, 0)
     : Number(a["five.level"] || 1);
   a["five.level"] = level;
+  const rules = progression(parts, level);
+  warnings.push(...rules.warnings);
+  grantedTraining.set(p, rules.training);
+  for (const [name, scale] of rules.scales) {
+    if (Number.isFinite(scale.value))
+      stats[name] = { value: scale.value, contributions: [scale] };
+  }
   stats.Level = {
     value: level,
     contributions: levels.length
@@ -314,7 +326,9 @@ export function project(w: Workspace, p: Page) {
     }
   }
   for (const c of classes) {
-    const ability = spellAbility[String(c.record?.fields.identifier ?? "")];
+    const ability =
+      c.record?.tables?.["Class rules"]?.[0]?.Casting ??
+      spellAbility[String(c.record?.fields.identifier ?? "")];
     if (!ability || !stats[ability.toUpperCase()]) continue;
     const mod = bonus(p, ability);
     const contributions = [
@@ -409,30 +423,140 @@ export function project(w: Workspace, p: Page) {
   if (shields.length) contributions.push(shields[0]);
   a["standard.ac"] = contributions.reduce((s, x) => s + x.value, 0);
   stats.AC = { value: Number(a["standard.ac"]), contributions, warnings };
-  projections.set(p, { parts, stats });
+  projections.set(p, { parts, stats, rules });
 }
-export function grants(parts: Component[], level: number) {
-  const out = new Map<string, Record5>();
-  for (const c of parts) {
-    if (!roles.includes(c.type.slice(5)) || !c.record) continue;
+// Traverse independently per owner. Level gates use the owning class even
+// when a subclass grants a feature which in turn grants spells.
+export function progression(parts: Component[], level: number) {
+  const granted = new Map<string, Record5>();
+  const origins = new Map<string, Set<string>>();
+  const training = new Map<string, Set<string>>();
+  const choices: {
+    source: string;
+    name: string;
+    count: number;
+    mode: string;
+    options: string[];
+  }[] = [];
+  const scales = new Map<
+    string,
+    { value: number; label: string; source: string; at: number }
+  >();
+  const warnings: string[] = [];
+  const primary = parts.find((c) => c.type === "five.class");
+  for (const part of parts) {
+    const root = part.record;
+    if (!root || (!roles.includes(root.kind) && root.kind !== "feat")) continue;
     const owner =
-      c.type === "five.subclass"
+      root.kind === "subclass"
         ? parts.find(
-            (x) =>
-              x.type === "five.class" &&
-              x.record?.fields.identifier === c.record?.fields.parent,
+            (c) =>
+              c.type === "five.class" &&
+              c.record?.fields.identifier === root.fields.parent,
           )
-        : c;
+        : part;
     if (!owner) continue;
     const n =
       owner.type === "five.class"
         ? Number(owner.entry.values["local.level"] ?? 1)
         : level;
-    if (c.type === "five.subclass" && n < 3) continue;
-    for (const [at, id] of c.record.grants) {
-      const r = definitions.get(id);
-      if (at <= n && r) out.set(id, r);
+    const subclass = owner.record?.tables?.Milestones?.find(
+      (row) => row.Rule === "Subclass",
+    );
+    if (root.kind === "subclass" && n < Number(subclass?.Level ?? 3)) continue;
+    const eligible = (row: Record<string, string>) =>
+      Number(row.Level ?? 0) <= n &&
+      (!row.Applies ||
+        row.Applies === "all" ||
+        row.Applies === (owner === primary ? "primary" : "secondary"));
+    const active = new Set<string>(),
+      visited = new Set<string>();
+    function visit(r: Record5) {
+      if (visited.has(r.id)) return;
+      active.add(r.id);
+      const source = r === root ? part.title : part.title + " → " + r.name;
+      for (const row of r.tables?.Training ?? []) {
+        if (!eligible(row) || !row.Grant || row.Mode !== "default") continue;
+        const trait = row.Grant.toLowerCase();
+        const sources = training.get(trait) ?? new Set<string>();
+        sources.add(source);
+        training.set(trait, sources);
+      }
+      for (const row of r.tables?.Choices ?? []) {
+        if (!eligible(row)) continue;
+        choices.push({
+          source,
+          name: row.Name,
+          mode: row.Mode,
+          count: Number(row.Count),
+          options: (row.Options ?? "")
+            .split(",")
+            .map((v) => v.trim())
+            .filter(Boolean),
+        });
+      }
+      for (const row of r.tables?.Scaling ?? []) {
+        const name = part.title + " · " + row.Statistic;
+        if (
+          eligible(row) &&
+          row.Value &&
+          Number(row.Level) > (scales.get(name)?.at ?? -1)
+        )
+          scales.set(name, {
+            value: Number(row.Value),
+            label: source,
+            source: part.entry.source,
+            at: Number(row.Level),
+          });
+      }
+      const rows =
+        r.tables?.Progression ??
+        r.grants.map(([at, id]) => ({
+          Level: String(at),
+          Feature: id,
+          Optional: "No",
+        }));
+      for (const row of rows) {
+        if (!eligible(row) || row.Optional !== "No") continue;
+        const child = definitions.get(row.Feature);
+        if (!child) {
+          warnings.push(source + " · Unavailable grant " + row.Feature);
+          continue;
+        }
+        if (active.has(child.id)) {
+          warnings.push(source + " · Circular grant " + child.name);
+          continue;
+        }
+        const from = origins.get(child.id) ?? new Set<string>();
+        from.add(source);
+        origins.set(child.id, from);
+        granted.set(child.id, child);
+        visit(child);
+      }
+      active.delete(r.id);
+      visited.add(r.id);
     }
+    visit(root);
   }
-  return [...out.values()];
+  return {
+    granted: [...granted.values()],
+    origins,
+    training,
+    choices,
+    scales,
+    warnings,
+  };
+}
+export function trainingChoices(p: Page) {
+  const existing = trained(p, "skills");
+  return (composition(p)?.rules.choices ?? []).map((choice) => ({
+    ...choice,
+    eligible: choice.options.filter((option) => {
+      if (!Object.values(skills).some((group) => group.includes(option)))
+        return true;
+      return (
+        existing.has(option.toLowerCase()) === (choice.mode === "expertise")
+      );
+    }),
+  }));
 }

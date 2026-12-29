@@ -46,10 +46,24 @@ def activities(item, actor=None):
         if isinstance(ab,list): ab='/'.join(ab)
         extra=number(attack.get('bonus') or 0)
         if extra is None:manual=True
-        yield dict(name=item['name']+(' · '+a['name'] if a.get('name') and a['name']!=item['name'] else ''),
+        costs = a.get('consumption', {}).get('targets', [])
+        spell = a.get('spell') or {}
+        metadata = dict(
+            useSpellRange=item["type"] == "spell" and not a.get("range", {}).get("override"),
+            units=area.get('units'), width=area.get('width'), height=area.get('height'),
+            angle=area.get('angle'), length=area.get('length'), radius=area.get('radius'),
+            sizeFormula=area.get('size') if number(area.get('size')) is None else None,
+            origin=r.get('units') if r.get('units') in ('self','touch') else None,
+            rangeValue=r.get('value'), rangeUnits=r.get('units'), affects=affects.get('type'),
+            count=affects.get('count'), special=affects.get('special'), choice=affects.get('choice'),
+            contiguous=area.get('contiguous'), spellRef=spell.get('uuid'), castLevel=spell.get('level'),
+            cost=', '.join(str(c.get('value', ''))+' '+str(c.get('type','')) for c in costs),
+            recovery=', '.join(str(c.get('period',''))+' '+str(c.get('formula','')) for c in
+                               (s.get('uses') or {}).get('recovery', [])))
+        yield dict(**{k:v for k,v in metadata.items() if v is not None and v != ''}, name=item['name']+(' · '+a['name'] if a.get('name') and a['name']!=item['name'] else ''),
                    kind=kind,ability=ability,attack=melee if kind=='attack' else None,flat=attack.get('flat',False),
-                   extra=extra,save=ab,dc=number(dc.get('formula')) or dc.get('calculation'),onSave=damage.get('onSave'),
-                   distance=dist if r.get('units') in ['ft','touch',None] else None,shape=area.get('type'),size=number(area.get('size')),
+                   extra=extra,save=ab,dc=dc.get('calculation') or number(dc.get('formula')),onSave=damage.get('onSave'),
+                   distance=dist if r.get('units') in ['ft','touch',None] else None,shape=area.get('type'),size=float(area['size']) if re.fullmatch(r'\d+\.\d+',str(area.get('size'))) else number(area.get('size')),
                    multiple=bool(affects.get('type') and str(affects.get('count'))!='1'),selfOnly=affects.get('type')=='self',
                    parts=formulas,manual=manual or kind not in ('attack','save','heal','damage'),timing=a.get('activation',{}).get('type'))
 
@@ -98,7 +112,7 @@ def readable(text, acts, issues, actor=None,system=None,owner=None):
                 if hp.get('bonus'):return str(hp['bonus'])+' HP'
             if path in ('save.dc.value','check.dc.value'):
                 dc=activity.get(path.split('.')[0],{}).get('dc',{})
-                if number(dc.get('formula')):return str(dc['formula'])
+                if not dc.get('calculation') and number(dc.get('formula')) is not None:return str(dc['formula'])
                 value=resolve_dc(dc.get('calculation'))
                 if value:return value
             for obj in (activity,system,creature):

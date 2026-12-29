@@ -228,6 +228,9 @@ export function readSheet(w: Workspace, p: Page): Page {
     type.composition?.project(w, data);
   return data;
 }
+// Retain document context only for the lifetime of a projected sheet.
+const sources = new WeakMap<Page, Doc>();
+export const sourceDocument = (p: Page) => embedded(p)?.doc ?? sources.get(p);
 export function readBase(w: Workspace, p: Page): Page {
   const spec = definition(p).sheet;
   if (!spec?.document) return p;
@@ -237,6 +240,7 @@ export function readBase(w: Workspace, p: Page): Page {
     properties: { ...p.properties },
     quantities: { ...p.quantities },
   };
+  sources.set(data, doc);
   for (const f of spec.fields) delete data.properties[f.id];
   for (const f of spec.fields) {
     const node = f.section
@@ -342,6 +346,13 @@ export function lostBinding(before: Doc, after: Doc, spec: Sheet) {
       !cell(after, field.section, field.name)
     )
       return field.section + " / " + field.name;
+  }
+  for (const heading of spec.ruleSections ?? []) {
+    const header = (doc: Doc) =>
+      table(doc, heading)?.content?.[0]?.content?.map(words) ?? [];
+    const next = header(after);
+    for (const col of header(before))
+      if (!next.includes(col)) return heading + " / " + col;
   }
   const sources = [
     ["Portrait", "image"],

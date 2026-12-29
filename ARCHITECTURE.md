@@ -233,6 +233,19 @@ npm run dev
 
 The importer reads a temporary copy of installed packs, matches source IDs and falls back to unambiguous names by kind. It reports counts and writes `.local-art/report.json` and a manifest alongside copied art. Portrait and token images fall back to each other. Missing art uses the regular UI defaults. Keep this development server local. The directory is ignored by Git and Docker and the production client skips the manifest. Remove `.local-art` to reset.
 
+### Visible rule structure
+
+A package reads the names a player can see. For example, in the conceptual path `Player_Characters.Steven.Statistics.AC`, Statistics is a block and AC is its named entry. Page and block IDs preserve links and copy identity. They do not substitute for the visible definition. Treat a required heading or column rename as a change to the page type and its readers. The existing template guard checks imported rule headings and columns while the template is locked. A value edit leaves that contract intact.
+
+The 5e package converts the same record into a read-only compendium view and ordinary editable Notebook tables. Use **Customize in campaign** to create a copy. Old campaign copies keep their current documents. They do not acquire new tables on regeneration.
+
+- **Abilities**, **Targeting** and **Effects** share the visible Action number. Range or Damage in a value cell refers to the same page's corresponding field. For example, copy Cone of Cold, change Damage to `5d10 fire`, Targeting → Size to 30 and Abilities → Save to dex. Prepare that copy and inspect the cast. Size uses the listed units. Separate measurements such as Width stay available even when targeting is manual.
+- A cell may contain dice. Creating or copying an Instance preserves `3d6` exactly. Opening a sheet and evaluating Statistics never implicitly roll an authored attack. The player chooses when to invoke it. Unsupported damage expressions require manual resolution.
+- **Progression** and **Spells** use package page references. Evaluate grants at the owning class level, with primary and secondary restrictions. Show each source, deduplicate outcomes and report cycles or unavailable targets. The first class entry supplies primary training. Training contributed by a rule stays separate from manual training.
+- **Choices** show available training and expertise options. **Scaling** supplies numeric statistics by level. Starting equipment, item choices, ability improvements, persistent modifiers, charge costs, recovery and conditions remain inspectable for manual use. The package does not execute arbitrary source expressions. A prepared spell granted through a feature can be cast through the usual slot workflow. Check exceptions and free uses manually.
+
+After an import, inspect the conversion diagnostics and run `node --experimental-strip-types --test tests/rule-tables.test.mjs`. Unavailable records must remain visible as missing references. Never bypass the source filter to satisfy a link.
+
 ### Updating the bundled data
 
 Use Python 3 with PyYAML (LibYAML enabled) and the source archive of [foundryvtt/dnd5e release-6.1.2](https://github.com/foundryvtt/dnd5e/tree/release-6.1.2). From this repository run

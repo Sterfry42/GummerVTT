@@ -1,4 +1,4 @@
-import { composition, grants, initialize, project } from "./components.ts";
+import { composition, initialize, project } from "./components.ts";
 import { bonus, slots } from "./pc.ts";
 import { legacyItems } from "./policy.ts";
 import { register, types, type Page, type PageType } from "./registry.ts";
@@ -6,7 +6,9 @@ import type { Sheet } from "./sheets.ts";
 import type { Workspace } from "../storage.ts";
 import { writeSheet, readSheet } from "../sections.ts";
 import { fiveActions, verdict, installHealth } from "./fiveActions.ts";
+import { appendRules, ruleSections, type Tables } from "./ruleTables.ts";
 export type Record5 = {
+  tables?: Tables;
   activities?: import("./fiveActions.ts").Activity[];
   id: string;
   name: string;
@@ -42,6 +44,7 @@ function extend(kind: string, base: string, columns: string) {
   const sheet: Sheet = {
     ...parent.sheet,
     document: true,
+    ruleSections: kind === "pc" ? undefined : ruleSections,
     group: "5e · " + title(kind),
     fields: [
       ...(parent.sheet?.fields ?? [
@@ -214,11 +217,12 @@ export function materialize(
     data.properties[key("category")] = title(r.kind);
   data.properties[key("description")] = r.text;
   writeSheet(w, p, data);
+  appendRules(w.docs.get(p.id)!, r);
   return p;
 }
 export function features(rows: Record5[], p: Page) {
   const model = composition(p);
-  if (model) return grants(model.parts, Number(p.properties[key("level")]));
+  if (model) return model.rules.granted;
   const get = (k: string) => p.properties[key(k)];
   const level = Number(get("level"));
   const ids = new Set(

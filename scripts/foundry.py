@@ -2,6 +2,7 @@
 import base64, gzip, html, json, re, sys, yaml
 from pathlib import Path
 from collections import Counter
+from rules5 import rules
 from activities import activities, readable
 
 def documents(folder):
@@ -64,7 +65,7 @@ rows=[]
 for key,x in docs.items():
     s=x['system']; kind=x['type']; group=key.split('.')[0]
     category={'content24':'Rules','actors24':'Bestiary','equipment24':'Equipment','spells24':'Spells'}.get(group,'Character Options')
-    acts=list(activities(x)) if kind in ('weapon','spell','consumable') else []
+    acts=list(activities(x)) if kind in ('weapon','spell','consumable') or (kind in ('feat','equipment','tool') and s.get('activities')) else []
     name=x['name']; text=clean(s.get('description',{}).get('value',''),acts=acts,system=s)
     fields={}; grants=[]
     if kind=='npc':
@@ -94,12 +95,9 @@ for key,x in docs.items():
         fields=dict(parent=s.get('classIdentifier'),hitDie=s.get('hd',{}).get('denomination'))
         if kind=='class':
             fields['identifier']=s.get('identifier')
-    for a in values(s.get('advancement')):
-        if a['type']=='ItemGrant':
-            for i in a['configuration']['items']:
-                if not i.get('optional'): grants.append([a.get('level') or 1,'.'.join(i['uuid'].split('.')[j] for j in (2,-1))])
+    tables, grants = rules(x, acts, docs, issues)
     if kind=='rule' and not text: continue
-    rows.append(dict(id=key,name=name,kind=kind,group=category,fields={k:display(v) for k,v in fields.items() if v!=None and v!=''},text=text.strip(),grants=grants,activities=acts))
+    rows.append(dict(id=key,name=name,kind=kind,group=category,fields={k:display(v) for k,v in fields.items() if v!=None and v!=''},text=text.strip(),grants=grants,activities=acts,tables=tables))
 print(Counter(r['kind'] for r in rows),sum(issues.values()),"conversion notes in data/foundry-diagnostics.json")
 Path('data').mkdir(exist_ok=True)
 Path('data/foundry-diagnostics.json').write_text(json.dumps(issues,indent=2),encoding='utf8')

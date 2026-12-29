@@ -123,3 +123,27 @@ dialog.creator {
     height: 49vh;
   }
 }
+.five details:has(.ruleGrid) {
+  border-top: 1px solid var(--line);
+  padding: 8px 0;
+}
+.five .ruleGrid {
+  overflow-x: auto;
+  margin-top: 6px;
+}
+.five .ruleGrid table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 13px;
+}
+.five .ruleGrid :is(th, td) {
+  padding: 5px 9px;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--line);
+  min-width: max-content;
+}
+.five .ruleGrid th {
+  background: var(--hover);
+  white-space: nowrap;
+}

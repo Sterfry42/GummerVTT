@@ -9,6 +9,7 @@ import { recordType, pkg } from "./packages/revised";
 import { isType } from "./packages/policy";
 import { startingSaves } from "./packages/pc";
 import { setRecords } from "./packages/fiveActions";
+import { columns, ruleTables } from "./packages/ruleTables";
 import raw from "./packages/revised.txt?raw";
 import {
   abilities,
@@ -282,13 +283,37 @@ export async function browse(
       ))
         dice(w, detail, expr);
     add(detail, "p", String(data.properties[key("description")] || ""));
-    for (const [level, id] of r.grants) {
-      const child = rows.find((x) => x.id === id);
-      if (child)
-        action(detail, "Level " + level + " · " + child.name, () =>
-          inspect(child),
-        );
+    for (const [name, entries] of Object.entries(ruleTables(r))) {
+      if (!entries.length) continue;
+      const group = add(detail, "details");
+      add(group, "summary", name + " · " + entries.length);
+      const wrap = add(group, "div");
+      wrap.className = "ruleGrid";
+      const grid = add(wrap, "table");
+      const keys = columns(entries),
+        header = add(grid, "tr");
+      for (const k of keys) add(header, "th", k);
+      for (const entry of entries) {
+        const tr = add(grid, "tr");
+        for (const k of keys) {
+          const cell = add(tr, "td"),
+            value = entry[k];
+          const child = ["Feature", "Spell", "Item"].includes(k)
+            ? rows.find((x) => x.id === value)
+            : undefined;
+          if (child) action(cell, child.name, () => inspect(child));
+          else cell.textContent = value;
+        }
+      }
     }
+    if (!r.tables?.Progression)
+      for (const [level, id] of r.grants) {
+        const child = rows.find((x) => x.id === id);
+        if (child)
+          action(detail, "Level " + level + " · " + child.name, () =>
+            inspect(child),
+          );
+      }
     detail.scrollTop = 0;
   }
   function draw() {
@@ -420,7 +445,10 @@ export async function builder(w: Workspace, show: (p: Page) => void, p?: Page) {
   const selectedClass = () =>
     rows.find((r) => prefix + r.id === fields.class.value) ?? first?.record;
   function adjust() {
-    sub.disabled = Number(fields.level.value) < 3;
+    const milestone = selectedClass()?.tables?.Milestones?.find(
+      (r) => r.Rule === "Subclass",
+    );
+    sub.disabled = Number(fields.level.value) < Number(milestone?.Level ?? 3);
     for (const o of sub.options)
       if (o.value)
         o.hidden =
@@ -529,7 +557,9 @@ export async function builder(w: Workspace, show: (p: Page) => void, p?: Page) {
       data.properties[key("max")] = data.properties[key("hp")] =
         Math.max(1, die + con) +
         (Number(fields.level.value) - 1) * Math.max(1, die / 2 + 1 + con);
-      data.properties[key("saves")] = startingSaves[hit.name] ?? "";
+      // Manual training remains distinct from grants supplied by the class.
+      if (!hit.tables?.Training)
+        data.properties[key("saves")] = startingSaves[hit.name] ?? "";
       data.properties[key("speed")] =
         rows.find((r) => prefix + r.id === fields.race.value)?.name ===
         "Goliath"
