@@ -1,3 +1,11 @@
+import { bind, migrateToken, syncToken } from "./entities.ts";
+import {
+  DocumentMap,
+  locate,
+  embedded,
+  snapshot,
+  type Instance,
+} from "./instances.ts";
 import { upgrade } from "./membership.ts";
 import { isType, personalType } from "./packages/policy.ts";
 import {
@@ -131,6 +139,29 @@ export class Workspace {
   remote?: WorkspaceWriter;
   constructor(remote?: WorkspaceWriter) {
     this.remote = remote;
+    this.pages.lookup = (id) => this.owner(id)?.instance;
+    this.docs.lookup = (id) => this.owner(id)?.instance.doc;
+    this.docs.update = (id, doc) => {
+      const found = this.owner(id);
+      if (!found) return false;
+      found.instance.doc = doc;
+      return true;
+    };
+  }
+  owner(id: string) {
+    return id && !this.pages.registered?.(id)
+      ? locate(this.pages.values(), this.boards, id)
+      : undefined;
+  }
+  register(instance: Instance, parentId: string | null) {
+    const { doc, origin, ...page } = instance;
+    page.parentId = parentId;
+    page.createdBy = this.user;
+    page.revision = 0;
+    this.pages.set(page.id, page);
+    this.docs.register(page.id, doc);
+    this.dirty.add(page.id);
+    return page;
   }
   events: import("./events.ts").Combat[] = [];
   activePC?: string;
@@ -138,6 +169,7 @@ export class Workspace {
   refreshCards?: (ids?: Set<string>) => void;
   preview = false;
   personalParent(id?: string | null) {
+    if (id) id = this.owner(id)?.root.id ?? id;
     if (this.referee) return id;
     let p = this.pages.get(id ?? "");
     while (p && this.editable(p)) {
@@ -147,8 +179,16 @@ export class Workspace {
     }
     return null;
   }
-  editable(p: Page) {
+  editable(p: Page): boolean {
     if (this.preview || p.boardOnly) return false;
+    if (embedded(p)) {
+      const owner = this.owner(p.id);
+      return (
+        !!owner &&
+        owner.instance === p &&
+        (owner.board ? this.referee : this.editable(owner.root))
+      );
+    }
     return (
       !this.remote ||
       this.remote.gm ||
@@ -195,8 +235,8 @@ export class Workspace {
   }
   db!: IDBDatabase;
   user: string = uid();
-  pages = new Map<string, Page>();
-  docs = new Map<string, Doc>();
+  pages = new DocumentMap<Page>();
+  docs = new DocumentMap<Doc>();
   boards = new Map<string, BoardData>();
   layout: Layout = {
     active: "",
@@ -380,7 +420,11 @@ export class Workspace {
       )
     )
       throw Error("Missing records");
-    for(const p of pages as Page[])if(definition(p).composition&&!p.database?.explicitOnly)throw Error("Unsupported database format. Open the character in the previous development build to convert it first.")
+    for (const p of pages as Page[])
+      if (definition(p).composition && !p.database?.explicitOnly)
+        throw Error(
+          "Unsupported database format. Open the character in the previous development build to convert it first.",
+        );
     for (const p of pages as Page[])
       if (definition(p).sheet?.document && !p.documentVersion) {
         this.applyType(p, p.typeId, true);
@@ -393,9 +437,13 @@ export class Workspace {
         upgrade(p.database);
         this.dirty.add(p.id);
       }
-
     }
-    if (this.dirty.size) {
+    for (const board of this.boards.values()) {
+      let changed = false;
+      for (const t of board.tokens) if (migrateToken(this, t)) changed = true;
+      if (changed) this.setBoard(board);
+    }
+    if (this.dirty.size || this.pending.length) {
       this.commit();
       await this.flush();
       if (this.failed) throw Error("Migration failed");
@@ -483,11 +531,7 @@ export class Workspace {
         );
         setImage(this, character, "Portrait", t.art);
         t.target = { objectId: character.id };
-        if (i === 3)
-          t.instance = {
-            id: uid(),
-            properties: structuredClone(readSheet(this, character).properties),
-          };
+        if (i === 3) bind(this, t, character, "instance");
       }
       const all = newView("Everyone", party.id);
       all.rules = [{ key: role, op: "filled", value: "" }];
@@ -568,6 +612,7 @@ export class Workspace {
     parentId: string | null,
     board?: BoardData,
   ) {
+    if (parentId) parentId = this.owner(parentId)?.root.id ?? parentId;
     if (!this.referee) {
       parentId =
         this.personalParent(parentId) ||
@@ -709,11 +754,7 @@ export class Workspace {
         let touched = false;
         for (const token of b.tokens)
           if (token.target?.objectId === p.id && !token.instance) {
-            token.instance = {
-              id: uid(),
-              properties: structuredClone(readSheet(this, p).properties),
-              quantities: structuredClone(readSheet(this, p).quantities),
-            };
+            bind(this, token, p, "instance");
             touched = true;
           }
         if (touched) this.setBoard(b);
@@ -722,6 +763,10 @@ export class Workspace {
     this.dirty.add(p.id);
   }
   setBoard(b: BoardData) {
+    for (const t of b.tokens) {
+      migrateToken(this, t);
+      syncToken(this, t);
+    }
     const data = extract(b);
     this.boards.set(b.id, data);
     this.pending.push([
@@ -746,7 +791,9 @@ export class Workspace {
         for (const t of b.tokens) {
           t.id = uid();
           if (t.instance) {
-            t.instance.id = uid();
+            const full = embedded(t.instance);
+            if (full) t.instance = snapshot(full, full.doc);
+            else t.instance.id = uid();
             remapLinks(this, t.instance, remap);
             for (const k of ["standard.inventory", "standard.equipped"]) {
               const refs = t.instance.properties[k];
@@ -791,8 +838,22 @@ export class Workspace {
     this.commit();
   }
   commit(page?: Page) {
+    if (page && embedded(page) && this.pages.get(page.id) !== page) return;
     if (page) this.dirty.add(page.id);
     for (const id of this.dirty) {
+      const owner = this.owner(id);
+      if (owner) {
+        owner.instance.revision++;
+        if (owner.board) {
+          const subject = embedded(owner.token.instance)!;
+          owner.token.name = subject.title.slice(0, 60);
+          const projected = readSheet(this, subject);
+          subject.properties = projected.properties;
+          subject.quantities = projected.quantities;
+          this.setBoard(owner.board);
+        } else this.dirty.add(owner.root.id);
+        continue;
+      }
       const p = this.pages.get(id)!,
         doc = this.docs.get(id)!;
       if (p.boardId) {
@@ -825,7 +886,9 @@ export class Workspace {
         ],
       );
     }
-    if (this.dirty.size) this.refreshCards?.(this.dirty);
+    if (this.pending.some(([store]) => store === "boards"))
+      this.refreshCards?.();
+    else if (this.dirty.size) this.refreshCards?.(this.dirty);
     this.dirty.clear();
     if (this.scope !== undefined) {
       const { active, tabs, closed, collapsed, tabletop, other } = this.layout;

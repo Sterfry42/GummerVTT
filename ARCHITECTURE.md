@@ -55,9 +55,15 @@ See [the backlog](TODO.md) for proposed extensions, including optional fields su
 | View | A saved selection of source, layout, columns, rules and sort. Rules are combined. Tables and galleries present the resulting pages. Removing a view or embed leaves sources intact. Selected view is a layout choice. |
 | Entity | A page with a sheet presentation. `sheetFor` in `src/entities.ts` checks registered sheets and falls back to template fields. Entity Browser searches across collections. Change a page’s database membership without changing its identity. |
 | Scene and board | A scene page references a separate board by ID. A board has a background, grid and token list. Board embeds point at this state. Sizes and offsets affect snapping, while token centers stay in world pixels. |
-| Token | A board-owned placement with an ID, location, appearance and optional target reference. A standalone marker can acquire a link. Reusable definitions can produce separate instance IDs, properties and quantities. |
+| Token | A board-owned placement with an ID, location, appearance and optional target reference. A standalone marker can acquire a link. Scene Objects projects these placements as Collection entries. |
 | Package | A code registration with a stable ID and version, types and optional presentations, actions, commands and dice. Campaign settings record disabled packages. Library entry IDs are separate from campaign page IDs. |
 | Workspace | Local navigation history, tabs, active views, panel placements and card preferences. `enterCampaign` restores navigation for a campaign and `changePerspective` swaps navigation between Notebook and Tabletop. The two modes use the same page and board maps. |
+
+### Links and owned documents
+
+`src/instances.ts` copies a page, its document and every owned membership recursively. A row stores its own values and either a live source ID or an embedded document whose internal ID serves as the row source. Snapshotting remaps self-bound Collection views and Statistics sources. Ordinary references keep their targets. Promotion detaches the embedded document and registers the same ID. Exact document lookups support contextual editors and Notecards. Iterating the workspace maps only yields registered pages.
+
+The root page or board is the persistence and conflict boundary. Player edits follow ownership through embedded entries. The server validates nested documents and memberships and projects visible data recursively. Token IDs identify placements independently from the page or instance. Scene Objects derives its rows from the board, with the token ID as row ID. Token properties and quantities retain the existing sheet projection for board consumers. Legacy tokens acquire their source blocks on load when the source is available, retaining their encounter values. Older saves cannot recover historical prose that was never recorded.
 
 The basic types and tree operations live in `src/packages/registry.ts`. `src/catalog.ts` resolves membership, property display, search, references, backlinks and type choices. `src/collections.ts` mounts editors, filters and saved views. A Standard campaign outline adds Summary and nested Player Characters, Campaign Pages and Sessions databases. An embedded database view can be removed independently of the child page.
 

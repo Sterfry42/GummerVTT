@@ -220,9 +220,9 @@ export function applyEffect(card: Card, t: Token, page: Page, half = false) {
   if (
     !target ||
     target.applied !== undefined ||
-    target.page !== page.id ||
+    target.page !== t.target?.objectId ||
     target.instance !== t.instance?.id ||
-    t.target?.objectId !== page.id
+    (t.target?.objectId !== page.id && t.instance?.id !== page.id)
   )
     throw Error("Effect already applied or target changed");
   const delta = Math.trunc(amount(card) / (half ? 2 : 1)),

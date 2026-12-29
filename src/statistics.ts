@@ -51,9 +51,11 @@ export function statistics(w: Context, table: Stats, owner?: Page) {
       )
       .map((p) => [p.id, p]),
   );
+  if (owner) pages.set(owner.id, owner);
   const names = new Set<string>(),
     warnings = new Set<string>();
-  const cache = new Map<Stats, Map<StatRow, Calculation>>();const rootKey=owner?.id;
+  const cache = new Map<Stats, Map<StatRow, Calculation>>();
+  const rootKey = owner?.id;
   const active = new Set<Stats>();
   let budget = 10000;
   function compute(t: Stats, origin?: Page): Map<StatRow, Calculation> {
@@ -82,7 +84,11 @@ export function statistics(w: Context, table: Stats, owner?: Page) {
       );
       if (s.block && !tables.length)
         warnings.add("Statistics block unavailable");
-      for (const b of tables) {if(p.id===rootKey&&b.id===table.id){warnings.add("Circular statistics");continue}
+      for (const b of tables) {
+        if (p.id === rootKey && b.id === table.id) {
+          warnings.add("Circular statistics");
+          continue;
+        }
         const id = JSON.stringify([key, b.id]);
         if (seen.has(id)) continue;
         seen.add(id);
@@ -134,13 +140,19 @@ export function statistics(w: Context, table: Stats, owner?: Page) {
           warnings.add("Too many entries");
           break;
         }
-        if(s.condition){
- const f=db.localFields?.find(f=>f.id===s.condition&&f.kind==="check")
- if(!f){warnings.add("Condition unavailable");continue}
- if((r.values[s.condition]??f.fallback)!==true)continue
- }
+        if (s.condition) {
+          const f = db.localFields?.find(
+            (f) => f.id === s.condition && f.kind === "check",
+          );
+          if (!f) {
+            warnings.add("Condition unavailable");
+            continue;
+          }
+          if ((r.values[s.condition] ?? f.fallback) !== true) continue;
+        }
         if (r.source.startsWith("pkg:")) continue;
-        const type = pages.get(r.source)?.typeId;
+        const source = r.instance ?? pages.get(r.source);
+        const type = source?.typeId;
         if (s.collection && type && groupFor(type) !== s.collection) continue;
         const amount = s.quantity ? (r.values["local.quantity"] ?? 1) : 1;
         if (
@@ -148,7 +160,7 @@ export function statistics(w: Context, table: Stats, owner?: Page) {
           Number.isFinite(amount) &&
           amount >= 0
         )
-          collect(pages.get(r.source), s, JSON.stringify([p.id, r.id]), amount);
+          collect(source, s, JSON.stringify([p.id, r.id]), amount);
         else warnings.add("Invalid quantity");
       }
     }

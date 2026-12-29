@@ -1,3 +1,4 @@
+import { embedded } from "./instances.ts";
 import type { Sheet } from "./packages/sheets.ts";
 import {
   uid,
@@ -93,15 +94,16 @@ export function inventory(doc: Doc) {
 }
 export function portrait(w: Workspace, p: Page, title = "Portrait"): string {
   return (
-    section(w.docs.get(p.id)!, title)?.direct.find((n) => n.type === "image")
-      ?.attrs?.src ?? ""
+    section(embedded(p)?.doc ?? w.docs.get(p.id)!, title)?.direct.find(
+      (n) => n.type === "image",
+    )?.attrs?.src ?? ""
   );
 }
 export function artwork(w: Workspace, p: Page) {
   return portrait(w, p, "Token") || portrait(w, p);
 }
 export function setImage(w: Workspace, p: Page, title: string, src: string) {
-  const doc = w.docs.get(p.id)!,
+  const doc = embedded(p)?.doc ?? w.docs.get(p.id)!,
     s = section(doc, title);
   const img = s?.direct.find((n) => n.type === "image");
   if (img) {
@@ -138,7 +140,7 @@ export function seedDocument(
 ) {
   const spec = definition(p).sheet;
   if (!spec?.document || p.documentVersion) return;
-  const doc = w.docs.get(p.id)!,
+  const doc = embedded(p)?.doc ?? w.docs.get(p.id)!,
     added: Doc[] = [];
   const values = p.properties;
   const fields = spec.fields.filter((f) => f.section);
@@ -229,7 +231,7 @@ export function readSheet(w: Workspace, p: Page): Page {
 export function readBase(w: Workspace, p: Page): Page {
   const spec = definition(p).sheet;
   if (!spec?.document) return p;
-  const doc = w.docs.get(p.id)!;
+  const doc = embedded(p)?.doc ?? w.docs.get(p.id)!;
   const data = {
     ...p,
     properties: { ...p.properties },
@@ -266,7 +268,7 @@ export function readBase(w: Workspace, p: Page): Page {
 export function writeSheet(w: Workspace, p: Page, data: Page) {
   const spec = definition(p).sheet;
   if (!spec?.document) return;
-  const doc = w.docs.get(p.id)!,
+  const doc = embedded(p)?.doc ?? w.docs.get(p.id)!,
     before = readSheet(w, p);
   const derived = definition(p).composition?.calculations(data);
 

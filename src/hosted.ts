@@ -737,6 +737,7 @@ export function joinHosted(
       w.schema = structuredClone(next.schema);
       for (const t of w.schema.templates) install(t);
     }
+    const activeOwner = w.owner(w.layout.active);
     const docs = new Map(next.documents),
       ids = new Set(next.pages.map((p) => p.id));
     const previous = new Map(state?.pages.map((p) => [p.id, p]));
@@ -764,7 +765,10 @@ export function joinHosted(
           old.parentId !== p.parentId ||
           old.boardOnly !== p.boardOnly);
       if (remote) pagesChanged = true;
-      if (remote && p.id === w.layout.active) {
+      if (
+        remote &&
+        (p.id === w.layout.active || p.id === activeOwner?.root.id)
+      ) {
         full = true;
         if (started) closeDialogs();
       }
@@ -774,6 +778,27 @@ export function joinHosted(
         document.querySelector(".folio")?.getAttribute("data-page") === p.id
       )
         closeDialogs();
+      // Keep editor references alive across acknowledgements, but replace changed projections.
+      const previousPage = w.pages.get(p.id);
+      if (
+        previousPage &&
+        !failed &&
+        !remote &&
+        old &&
+        old.right === p.right &&
+        p.database?.entries?.some((e) => e.instance)
+      ) {
+        if (
+          JSON.stringify(previousPage.database) === JSON.stringify(p.database)
+        ) {
+          Object.assign(previousPage, {
+            ...p,
+            database: previousPage.database,
+          });
+          continue;
+        }
+        if (activeOwner?.root.id === p.id) full = true;
+      }
       const copy = structuredClone(p),
         existing = w.pages.get(p.id);
       if (existing) {
@@ -791,7 +816,29 @@ export function joinHosted(
     for (const [id, b] of next.boards) {
       if (dirtyBoards.has(id) || sending.has(id)) continue;
       const changed = JSON.stringify(w.boards.get(id)) !== JSON.stringify(b);
-      w.boards.set(id, structuredClone(b));
+      if (!changed) {
+        if (pagesChanged && !full) syncBoard(id);
+        continue;
+      }
+      const local = w.boards.get(id);
+      if (
+        own &&
+        local &&
+        JSON.stringify(local.tokens) === JSON.stringify(b.tokens)
+      ) {
+        Object.assign(local, { ...b, tokens: local.tokens });
+        continue;
+      }
+      const copy = structuredClone(b);
+
+      w.boards.set(id, copy);
+      if (
+        !own &&
+        changed &&
+        (activeOwner?.board?.id === id ||
+          (!w.layout.tabletop && w.active?.boardId === id))
+      )
+        full = true;
       if (!full && ((!own && changed) || pagesChanged)) syncBoard(id);
     }
     if (eventsChanged) window.dispatchEvent(new Event("combat-update"));
@@ -877,7 +924,8 @@ export function joinHosted(
     if (w.active.boardOnly) w.layout.tabletop = true;
     if (!w.tabletopEnabled || !w.active.boardId) w.layout.tabletop = false;
     w.layout.tabs = w.layout.tabs.filter((id) => w.pages.has(id));
-    if (!w.layout.tabs.includes(w.active.id)) w.layout.tabs.push(w.active.id);
+    if (!w.owner(w.active.id) && !w.layout.tabs.includes(w.active.id))
+      w.layout.tabs.push(w.active.id);
     session.textContent = me.name + " · " + me.role + " · " + online.length;
 
     document.querySelectorAll("#bar .shortcut").forEach((n) => n.remove());

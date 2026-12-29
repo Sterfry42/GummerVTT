@@ -199,7 +199,9 @@ export function tracker(
           true,
           () => true,
           (t) => {
-            const page = w.pages.get(t.target?.objectId ?? "");
+            const page = w.pages.get(
+              t.instance?.id ?? t.target?.objectId ?? "",
+            );
             return page && w.enabled("five.revised")
               ? initiative(t, readSheet(w, page))
               : 0;

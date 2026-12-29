@@ -1,6 +1,11 @@
 import { confirmAction } from "./popup";
 import { contextMenu, copyText, reference, type Action } from "./commands";
-import { link, removeEntry, setLocal, type Membership } from "./membership";
+import {
+  duplicateEntry,
+  removeEntry,
+  setLocal,
+  type Membership,
+} from "./membership";
 import { entryButton, rowMenu, saveEntries } from "./entryUI";
 import { isType } from "./packages/policy";
 import type { Page } from "./packages/registry";
@@ -72,10 +77,10 @@ export function rowSelection() {
         if (n === 1) {
           list.push({
             id: "entry.open",
-            label: "Open original",
+            label: item.row.instance ? "Open instance" : "Open original",
             run: () => visit(item),
           });
-          if (item.original)
+          if (item.original && !item.row.instance)
             list.push({
               id: "entry.reference",
               label: "Copy reference",
@@ -108,7 +113,7 @@ export function rowSelection() {
               label: "Duplicate " + n + " entries",
               run: () =>
                 apply(() =>
-                  rows.forEach(({ row }) => link(data, row.source, row.values)),
+                  rows.forEach(({ row }) => duplicateEntry(data, row)),
                 ),
             },
             {
@@ -120,7 +125,7 @@ export function rowSelection() {
                   await confirmAction(
                     "Remove " +
                       n +
-                      " entries and their local values? Original pages stay.",
+                      " entries, including embedded instances and local values? Linked pages stay.",
                   )
                 )
                   apply(() =>

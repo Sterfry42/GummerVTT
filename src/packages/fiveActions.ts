@@ -60,8 +60,8 @@ export function verdict(lines: ResultLine[], t: Token, ctx: Context) {
   const attack = lines.find((s) => s.role === "attack");
   if (!attack) return;
   const target = (ctx.resolveTarget ?? ctx.read)(t.target?.objectId ?? "");
-  if (!target) return;
-  const ac = (t.instance ?? target).properties["standard.ac"];
+  if (!target && !t.instance) return;
+  const ac = (t.instance ?? target!).properties["standard.ac"];
   const faces = attack.roll.values;
   const die = attack.roll.label.endsWith(" DIS")
     ? Math.min(...faces)

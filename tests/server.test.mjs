@@ -1,3 +1,4 @@
+import { snapshot as captureInstance } from "../src/instances.ts";
 import { discover } from "../src/actions.ts";
 import { link } from "../src/membership.ts";
 import { definitions, prefix } from "../src/packages/components.ts";
@@ -362,6 +363,17 @@ test(
     const weapon = link(actor.database, prefix + hammer.id, {
       "local.equipped": true,
     });
+    const source = materialize(w, hammer, pc.id);
+    const instance = captureInstance(
+      source,
+      w.docs.get(source.id),
+      prefix + hammer.id,
+    );
+    instance.title = "Personal hammer";
+    const personalWeapon = link(actor.database, instance.id, {
+      "local.equipped": true,
+    });
+    personalWeapon.instance = JSON.parse(JSON.stringify(instance));
     const actorDoc = new Map(shared.state.documents).get(actor.id);
     a.send({
       op: "patch",
@@ -377,14 +389,14 @@ test(
     );
     assert.deepEqual(
       synced.state.pages.find((p) => p.id === pc.id).database.entries,
-      [weapon],
+      [weapon, personalWeapon],
     );
     const actorData = readSheet(w, actor);
     const attack = discover({
       actor: actorData,
       read: () => undefined,
       enabled: () => true,
-    }).find((x) => x.name === "Warhammer");
+    }).find((x) => x.id.includes(personalWeapon.id));
     a.send({
       op: "action",
       actor: actor.id,
@@ -427,7 +439,7 @@ test(
     const rejoined = await client(aKey);
     assert.deepEqual(
       rejoined.first.state.pages.find((p) => p.id === pc.id).database.entries,
-      [weapon],
+      [weapon, personalWeapon],
     );
     assert.equal(rejoined.first.state.boards[0][1].tokens[0].x, 200);
     assert.deepEqual(

@@ -21,7 +21,8 @@ import { diceTray } from "./tray";
 import { artwork, readSheet } from "./sections";
 import { entry } from "./library";
 import { entities, entityDrag } from "./entityUI";
-import { sheetFor } from "./entities";
+import { sheetFor, bind } from "./entities";
+import { copyPlacement, pastePlacement } from "./sceneObjects";
 import Phaser from "phaser";
 import {
   createIcons,
@@ -175,7 +176,7 @@ export function mountBoard(
     ws.referee ||
     (!ws.preview && !!(t as Token & { movable?: boolean }).movable);
   function resolveArt(t: Token) {
-    const linked = ws.pages.get(t.target?.objectId ?? "");
+    const linked = ws.pages.get(t.instance?.id ?? t.target?.objectId ?? "");
     return linked && sheetFor(ws, linked.typeId)?.document
       ? artwork(ws, linked) || localArt(linked.semanticKey, true) || t.art
       : t.art;
@@ -257,6 +258,7 @@ export function mountBoard(
     board.data.name = page.title;
     ws.setBoard(structuredClone(board.data));
     ws.commit();
+    window.dispatchEvent(new CustomEvent("scene-objects", { detail: id }));
     for (const other of listeners.get(id) ?? []) if (other !== sync) other();
   }
   function sync() {
@@ -405,9 +407,18 @@ export function mountBoard(
   if (library)
     shell.addEventListener("open-entity", (event) => {
       const target = (event as CustomEvent<Page>).detail;
-      if (ws.list.includes(target) && sheetFor(ws, target.typeId)) {
+      if (
+        (ws.list.includes(target) || ws.owner(target.id)) &&
+        sheetFor(ws, target.typeId)
+      ) {
         library.sync();
-        library.inspect(target);
+        const owner = ws.owner(target.id);
+        library.inspect(
+          target,
+          owner?.token?.instance?.id === target.id
+            ? board.find(owner.token.id)
+            : undefined,
+        );
       }
     });
   const placement = library
@@ -415,7 +426,7 @@ export function mountBoard(
     : undefined;
   function inspect(t: Token) {
     if (!ws.referee && !ws.pages.has(t.target?.objectId ?? "")) return;
-    const linked = ws.pages.get(t.target?.objectId ?? "");
+    const linked = ws.pages.get(t.instance?.id ?? t.target?.objectId ?? "");
     if (linked && sheetFor(ws, linked.typeId)) {
       if (library) library.inspect(linked, t);
       else {
@@ -532,7 +543,7 @@ export function mountBoard(
         return;
       const changed = new Set<string>();
       for (const t of group) {
-        const p = ws.pages.get(t.target?.objectId ?? "");
+        const p = ws.pages.get(t.instance?.id ?? t.target?.objectId ?? "");
         const key = t.instance?.id ?? p?.id;
         if (!p || !key || changed.has(key)) {
           if (!p && condition) (t.properties ??= {}).status = value;
@@ -673,25 +684,25 @@ export function mountBoard(
   function tokenActions(t: Token, direct = false) {
     if (!direct && table.selection.size > 1 && table.selection.has(t.id))
       return groupActions();
-    const linked = ws.pages.get(t.target?.objectId ?? "");
+    const linked = ws.pages.get(t.instance?.id ?? t.target?.objectId ?? "");
     const spec = linked && sheetFor(ws, linked.typeId);
     const acting = play?.actor();
     const source = ws.pages.get(acting?.actor.id ?? "");
-    const transfers =
-      t.instance || acting?.token?.instance
-        ? []
-        : giveActions(
-            ws,
-            source,
-            linked,
-            () =>
-              !disposed &&
-              board.find(t.id) === t &&
-              t.target?.objectId === linked?.id &&
-              play?.actor()?.actor.id === source?.id &&
-              play?.actor()?.token?.id === acting?.token?.id,
-            render,
-          );
+    const transfers = giveActions(
+      ws,
+      source,
+      linked,
+      () =>
+        !disposed &&
+        board.find(t.id) === t &&
+        (t.instance?.id ?? t.target?.objectId) === linked?.id &&
+        play?.actor()?.actor.id === source?.id &&
+        play?.actor()?.token?.id === acting?.token?.id,
+      () => {
+        if (t.instance || acting?.token?.instance) sync();
+        else render();
+      },
+    );
     const gm = () => ws.referee;
     return resolve(
       ws,
@@ -777,7 +788,7 @@ export function mountBoard(
         {
           id: "token.createPage",
           label: t.instance
-            ? "Create page from instance"
+            ? "Promote to page"
             : linked
               ? "Make character"
               : "Create character",
@@ -792,6 +803,22 @@ export function mountBoard(
           label: "Link character",
           visible: () => gm() && !!library && !linked,
           run: () => library!.assign(t),
+        },
+        {
+          id: "token.copy",
+          label: "Copy token",
+          visible: gm,
+          shortcut: "Mod+C",
+          run: () => copyPlacement(ws, t),
+        },
+        {
+          id: "token.snapshot",
+          label: "Convert to instance",
+          visible: () => gm() && !!linked && !t.instance,
+          run: () => {
+            bind(ws, t, linked, "instance");
+            commit();
+          },
         },
         {
           id: "token.duplicate",
@@ -812,7 +839,7 @@ export function mountBoard(
     ).map((a) => ({ rank: 1, token: t, contextLabel: t.name, ...a }));
   }
   function resource(t: Token) {
-    const linked = ws.pages.get(t.target?.objectId ?? "");
+    const linked = ws.pages.get(t.instance?.id ?? t.target?.objectId ?? "");
     if (
       !library ||
       !linked ||
@@ -841,6 +868,18 @@ export function mountBoard(
   }
   function boardActions(point?: { x: number; y: number }) {
     return resolve(ws, { kind: "board", page, ...interaction() }, [
+      {
+        id: "board.paste",
+        label: "Paste token",
+        shortcut: "Mod+V",
+        visible: () => !!pastePlacement(ws) && !ws.preview,
+        run: () => {
+          const clip = pastePlacement(ws);
+          if (!clip) return;
+          table.selected = board.add(point ?? table.center, clip).id;
+          commit();
+        },
+      },
       {
         id: "board.place",
         label: point ? "Place here" : "Place on board",
@@ -1535,5 +1574,6 @@ export function mountBoard(
 const listeners = new Map<string, Set<() => void>>();
 
 export function syncBoard(id: string) {
+  window.dispatchEvent(new CustomEvent("scene-objects", { detail: id }));
   for (const refresh of listeners.get(id) ?? []) refresh();
 }

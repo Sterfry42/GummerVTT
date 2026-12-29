@@ -51,10 +51,12 @@ Build a 5e character from a blank page to a playable sheet. Let players browse c
 
 ### Links, instances and Scene Objects
 
-- [ ] Support Link and Instance in Collections. Show a small distinguishing glyph with an accessible label. Offer Convert to instance, Duplicate and Promote to page where applicable.
-- [ ] Back scene placements with a Scene Objects Collection. Keep the table and canvas in sync. Prefer links for existing PCs and instances for generic creatures. Allow explicit choice.
-- [ ] Playtest two Bandits from one source. Customize one into a captain, copy and paste it, then edit the original definition. Check independent health, equipment and notes, including after reload and hosted play.
-- [ ] Promote a named Bandit without losing board placement or creating a second token. Transfer one of two wands and verify its charges travel with it while Equipped resets.
+- [x] Support Link and Instance in Collections. Show a small distinguishing glyph with an accessible label. Offer Convert to instance, Duplicate and Promote to page where applicable.
+- [x] Back scene placements with a Scene Objects Collection. Keep the table and canvas in sync. Prefer links for existing PCs and instances for generic creatures. Allow explicit choice.
+- [x] Exercise two Bandits, customization, independent state, copy, definition edits, hosted saves and in-place promotion in regression tests.
+- [ ] Repeat the entire Bandit scenario with two interactive browsers. Check concurrent edits to the same owner, reconnect during edits and recovery from conflicts. Test a legacy placement whose source is already missing.
+- [ ] Review cross-Collection movement of custom local columns and splitting stacks that share a single instance. Move currently resets local columns except compatible quantity. Give transfers an instance as one unit.
+- [x] Promote a named Bandit without losing board placement or creating a second token. Transfer one of two wands and verify its charges travel with it while Equipped resets.
 
 ### Actions and homebrew
 

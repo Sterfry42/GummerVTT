@@ -1,6 +1,6 @@
+import { convert, addMember } from "./membership";
 import { inform } from "./popup";
 import { prefix, composition, roles } from "./packages/components";
-import { link } from "./membership";
 import { requestCard } from "./references";
 import { localArt, loadLocalArt } from "./localArt";
 import { beginPlacement, placeable } from "./placement";
@@ -77,7 +77,8 @@ function giveRecord(w: Workspace, pc: Page, r: Record5) {
   )
     return false;
   if (!pc.database) return false;
-  link(
+  addMember(
+    w,
     pc.database,
     prefix + r.id,
     r.kind === "spell" ? { "local.prepared": true } : {},
@@ -537,24 +538,33 @@ export async function builder(w: Workspace, show: (p: Page) => void, p?: Page) {
     }
     writeSheet(w, page, data);
     const db = page.database!;
+    function addSelection(
+      source: string,
+      values: Record<string, unknown> = {},
+    ) {
+      return addMember(w, db, source, values);
+    }
     for (const kind of roles) {
       const old = current(kind)?.entry;
       const source = fields[kind].value;
-      const e = old ?? (source ? link(db, source) : undefined);
-      if (e && source) e.source = source;
+      const e = old ?? (source ? addSelection(source) : undefined);
+      if (old && source && source !== old.source) {
+        delete old.instance;
+        old.source = source;
+        if (db.defaultKind === "instance") convert(w, old);
+      }
       if (e && kind === "class")
         e.values["local.level"] = Number(fields.level.value);
     }
     if (secondary.value)
-      link(db, secondary.value, {
+      addSelection(secondary.value, {
         "local.level": Number(secondaryLevel.value),
       });
     for (const { c, n } of more)
       c.entry.values["local.level"] = Number(n.value);
     for (const select of additions)
       for (const o of select.selectedOptions)
-        link(
-          db,
+        addSelection(
           o.value,
           select === additions[1] ? { "local.prepared": true } : {},
         );

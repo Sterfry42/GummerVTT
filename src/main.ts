@@ -1,3 +1,4 @@
+import { sceneObjectsUI } from "./sceneObjects";
 import { openPageSheet } from "./entityUI";
 import { propertyField } from "./controls";
 import { confirmAction } from "./popup";
@@ -346,7 +347,7 @@ function toggleSidebar() {
 }
 function open(p: Page, view?: View, record = true) {
   dialog.close();
-  if (!ws.list.includes(p)) {
+  if (!ws.list.includes(p) && !ws.list.includes(ws.owner(p.id)?.root!)) {
     notify("Open this page from its campaign");
     return;
   }
@@ -361,11 +362,16 @@ function open(p: Page, view?: View, record = true) {
     if (view === "document") l.views[p.id] = "document";
     return switchMode(false, p);
   }
-  if (record && l.active !== p.id && ws.pages.has(l.active)) {
+  if (
+    record &&
+    l.active !== p.id &&
+    ws.pages.has(l.active) &&
+    !ws.owner(l.active)
+  ) {
     back.push(l.active);
     forward.length = 0;
   }
-  if (!l.tabs.includes(p.id)) l.tabs.push(p.id);
+  if (!ws.owner(p.id) && !l.tabs.includes(p.id)) l.tabs.push(p.id);
   l.active = p.id;
   if (view && view !== "board") l.views[p.id] = view;
   for (let id = p.parentId; id; id = ws.pages.get(id)?.parentId ?? null)
@@ -759,7 +765,7 @@ function palette(commands = false) {
         const shell = document.querySelector("#content.full .tabletop");
         options.unshift(
           ...(board?.tokens ?? [])
-            .filter((t) => t.name.toLowerCase().includes(q))
+            .filter((t) => !t.instance && t.name.toLowerCase().includes(q))
             .map((t) => ({
               label: t.name,
               portraitToken: t,
@@ -1012,7 +1018,7 @@ function pageActions(p: Page) {
       type,
       target,
     );
-  return resolve(ws, { kind: "page", page: p }, [
+  const actions = resolve(ws, { kind: "page", page: p }, [
     {
       id: "page.item",
       label: "Add item",
@@ -1127,8 +1133,21 @@ function pageActions(p: Page) {
       run: () => manage(p),
     },
   ]);
+  return ws.owner(p.id)
+    ? actions.filter((a) =>
+        [
+          "page.sheet",
+          "page.card",
+          "page.item",
+          "page.spell",
+          "page.link",
+          "page.notebook",
+        ].includes(a.id ?? ""),
+      )
+    : actions;
 }
 function bindPage(el: HTMLElement, p: Page) {
+  if (ws.owner(p.id)) return;
   pageSource(el, ws, p);
   el.oncontextmenu = (e) => contextMenu(e, pageActions(p));
   el.addEventListener("keydown", (e) => {
@@ -1279,7 +1298,7 @@ function chromeUI() {
   for (const id of table ? [] : l.tabs) {
     const p = ws.pages.get(id);
     if (!p) continue;
-    if (p.boardOnly) continue;
+    if (p.boardOnly || ws.owner(p.id)) continue;
     const tab = document.createElement("div");
     tab.className = "tab" + (p === active ? " selected" : "");
     const link = button(
@@ -1477,7 +1496,7 @@ function render() {
       });
       name.maxLength = 60;
       name.readOnly = !ws.editable(p);
-      if (p.id !== ws.scope && !p.boardOnly) {
+      if (p.id !== ws.scope && !p.boardOnly && !ws.owner(p.id)) {
         const home = document.createElement("div");
         home.className = "propertyField";
         const parent = ws.pages.get(p.parentId ?? "")?.title ?? "Workspace";
@@ -1539,6 +1558,21 @@ function render() {
   article.classList.toggle("readOnly", !ws.editable(p));
   article.querySelector("i")!.dataset.lucide = kind.icon;
   article.querySelector(".kind")!.append(kind.label);
+  const owner = ws.owner(p.id);
+  if (owner) {
+    const origin = owner.instance.origin ?? "";
+    const source = ws.pages.get(origin) ?? entry(ws, origin);
+    article
+      .querySelector(".kind")!
+      .append(" · ⓘ Instance" + (source ? " of " + source.title : "") + " · ");
+    button(
+      article.querySelector<HTMLElement>(".kind")!,
+      owner.root.title,
+      "",
+      () => open(owner.root, "document"),
+      owner.root.title,
+    );
+  }
   const title = input("pageTitle");
   title.readOnly = !ws.editable(p);
   title.value = p.title;
@@ -1555,6 +1589,12 @@ function render() {
   icons();
   const extra = document.createElement("div");
   title.after(extra);
+  let stopScene: (() => void) | undefined;
+  if (p.boardId && ws.tabletopEnabled) {
+    const objects = document.createElement("div");
+    extra.after(objects);
+    stopScene = sceneObjectsUI(objects, ws, p, follow);
+  }
   if (mode(p) === "database") {
     article.classList.add("databasePage");
     collection(extra, ws, p, follow);
@@ -1617,7 +1657,7 @@ function render() {
     refreshTags();
     extra.prepend(tags);
   }
-  if (placeable(ws, p.typeId))
+  if (!owner && placeable(ws, p.typeId))
     button(
       extra,
       "Place on board",
@@ -1653,6 +1693,7 @@ function render() {
       window.removeEventListener("property-update", refreshDetails);
       window.removeEventListener("property-update", refreshTags);
       window.removeEventListener("art-change", refreshTags);
+      stopScene?.();
       closeEditor();
     };
   } catch (e) {

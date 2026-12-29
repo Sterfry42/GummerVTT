@@ -43,7 +43,7 @@ export function face(
     title?: string;
   },
 ) {
-  page ??= w.pages.get(token?.target?.objectId ?? "");
+  page ??= w.pages.get(token?.instance?.id ?? token?.target?.objectId ?? "");
   const name =
     token?.name ||
     page?.title ||

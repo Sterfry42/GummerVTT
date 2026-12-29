@@ -21,6 +21,7 @@ export function validateDatabase(page, old, visible, manage, disabled) {
     requireValid(!prior || manage);
     return;
   }
+  requireValid([undefined, "link", "instance"].includes(db.defaultKind));
   if (!manage && prior)
     requireValid(
       equal(db.localFields, prior.localFields) &&
@@ -110,10 +111,24 @@ export function validateDatabase(page, old, visible, manage, disabled) {
     requireValid(
       !e.implicit || (!db.explicitOnly && e.id === "auto-" + e.source),
     );
-    const valid = e.source.startsWith(prefix)
-      ? !disabled.includes("five.revised") &&
-        definitions.has(e.source.slice(prefix.length))
-      : visible(e.source);
+    if (e.instance) {
+      requireValid(
+        !e.implicit &&
+          e.instance.id === e.source &&
+          plain(e.instance.properties) &&
+          plain(e.instance.doc) &&
+          !e.instance.boardId &&
+          !e.instance.boardOnly &&
+          e.instance.parentId === null,
+      );
+      validateDatabase(e.instance, before?.instance, visible, manage, disabled);
+    }
+    const valid = e.instance
+      ? true
+      : e.source.startsWith(prefix)
+        ? !disabled.includes("five.revised") &&
+          definitions.has(e.source.slice(prefix.length))
+        : visible(e.source);
     if (!valid)
       requireValid(
         equal(e, before) ||

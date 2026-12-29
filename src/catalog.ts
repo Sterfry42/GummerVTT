@@ -1,3 +1,4 @@
+import { refreshRow } from "./instances.ts";
 import { blocks, statistics, normalize } from "./statistics.ts";
 import { upgrade, resolveSource, type Membership } from "./membership.ts";
 import { readSheet } from "./sections.ts";
@@ -65,6 +66,7 @@ export interface SavedView {
   desc: boolean;
 }
 export interface Database {
+  defaultKind?: "link" | "instance";
   defaultType?: string;
   directOnly?: boolean;
   views: SavedView[];
@@ -239,11 +241,12 @@ export function queryRows(w: Workspace, db: Page, v: SavedView) {
   return members
     .filter((e) => e.source !== db.id)
     .map((e) => {
-      const { library: ref, page: original } = resolveSource(
+      const { library: ref, page: resolved } = resolveSource(
         e.source,
         visible,
         (id) => entry(w, id),
       );
+      const original = e.instance ?? resolved;
       const preview = ref?.preview?.();
       const page: Page =
         original ??
@@ -388,7 +391,7 @@ export function references(w: Workspace, p: Page) {
         add(id, "Relation", f.name + quantity(p, f, id));
   if (p.boardId)
     for (const t of w.boards.get(p.boardId)?.tokens ?? [])
-      if (t.target) add(t.target.objectId, "Token", t.name);
+      if (t.target && !t.instance) add(t.target.objectId, "Token", t.name);
   return hits;
 }
 export function backlinks(w: Workspace, id: string) {
@@ -439,7 +442,10 @@ export function remapLinks(
   if (p.database) {
     const db = p.database;
     for (const e of upgrade(db)) {
-      if (!e.source.startsWith("pkg:")) e.source = remap(e.source);
+      if (e.instance) {
+        refreshRow(e);
+        remapLinks(w, e.instance!, remap);
+      } else if (!e.source.startsWith("pkg:")) e.source = remap(e.source);
       if (e.implicit) e.id = "auto-" + e.source;
       for (const f of db.localFields ?? [])
         if (f.kind === "relation" && Array.isArray(e.values[f.id]))

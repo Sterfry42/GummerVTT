@@ -30,7 +30,7 @@ export function placements(
   w: Workspace,
   shell: HTMLElement,
   table: Table,
-  add: (p: Page, pt: Point) => void,
+  add: (p: Page, pt: Point, n?: number, kind?: "link" | "instance") => void,
 ) {
   function source(key: string) {
     const ref = entry(w, key);
@@ -43,16 +43,35 @@ export function placements(
         : undefined);
     return { ref, page };
   }
-  function drop(key: string, point: Point) {
+  function drop(key: string, point: Point, kind?: "link" | "instance") {
     let { ref, page } = source(key);
     if (!placeable(w, page?.typeId ?? ref?.typeId ?? "")) return false;
+    if (w.owner(key)) return false;
+    if (
+      !page &&
+      ref?.preview &&
+      (kind === "instance" || (!kind && sheetFor(w, ref.typeId)?.reusable))
+    ) {
+      const preview = ref.preview();
+      add(
+        {
+          ...preview.page,
+          id: key,
+          doc: preview.workspace.docs.get(preview.page.id),
+        } as Page,
+        point,
+        1,
+        "instance",
+      );
+      return true;
+    }
     if (!page && ref?.copy) {
       page = ref.copy(w);
       w.commit(page);
       window.dispatchEvent(new Event("page-tree"));
     }
     if (!page) return false;
-    add(page, point);
+    add(page, point, 1, kind);
     return true;
   }
   function begin(key: string) {
@@ -75,7 +94,14 @@ export function placements(
     const center = document.createElement("button");
     center.textContent = "Place at center";
     center.onclick = () => table.aim?.click(table.center, undefined, false);
-    strip.append(label, center, cancel);
+    const kind = document.createElement("select");
+    kind.ariaLabel = "Placement kind";
+    kind.add(new Option("Link", "link"));
+    kind.add(new Option("Instance", "instance"));
+    kind.value = sheetFor(w, page?.typeId ?? ref!.typeId)?.reusable
+      ? "instance"
+      : "link";
+    strip.append(kind, label, center, cancel);
     shell.querySelector(".playfield")!.append(strip);
     table.aim = {
       hint: "Click to place · Shift repeats",
@@ -95,7 +121,11 @@ export function placements(
           : localArt(ref?.source, true),
       },
       click: (point, _t, again) => {
-        if (!drop(key, point) || (!again && !repeat.checked)) table.stopAim();
+        if (
+          !drop(key, point, kind.value as "link" | "instance") ||
+          (!again && !repeat.checked)
+        )
+          table.stopAim();
       },
     };
     table.pointer = table.center;
@@ -125,6 +155,11 @@ export function placements(
     close.ariaLabel = "Close";
     close.onclick = () => d.close();
     header.append(title, close);
+    const kind = document.createElement("select");
+    kind.ariaLabel = "Placement kind";
+    for (const option of ["Automatic", "Link", "Instance"])
+      kind.add(new Option(option, option.toLowerCase()));
+    if (point) header.insertBefore(kind, close);
     d.append(header, input, list);
     const draw = () => {
       list.replaceChildren();
@@ -138,7 +173,14 @@ export function placements(
         b.append(face(w, { page: w.pages.get(e.id), title: e.title }), e.title);
         b.onclick = () => {
           d.close();
-          if (point) drop(e.id, point);
+          if (point)
+            drop(
+              e.id,
+              point,
+              kind.value === "automatic"
+                ? undefined
+                : (kind.value as "link" | "instance"),
+            );
           else begin(e.id);
         };
         list.append(b);

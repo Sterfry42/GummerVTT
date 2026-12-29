@@ -1,3 +1,5 @@
+import { migrateToken, sheetData } from "../src/entities.ts";
+import { embedded } from "../src/instances.ts";
 import { definition } from "../src/packages/registry.ts";
 import { upgrade } from "../src/membership.ts";
 import "../src/packages/revised.ts";
@@ -36,11 +38,21 @@ export const check = (condition, message = "Access denied") => {
 };
 export const rights = ["none", "view", "control", "edit", "owner"];
 export function migrateWorld(x) {
- for(const p of x.pages){
- if(definition(p).composition&&!p.database?.explicitOnly)throw Error("Unsupported database format. Open the character in the previous development build to convert it first.")
- if(p.database)upgrade(p.database)
- }
- return x;
+  const context = {
+    pages: new Map(x.pages.map((p) => [p.id, p])),
+    docs: new Map(x.documents),
+    enabled: (id) => !x.disabled?.includes(id),
+  };
+  for (const [, board] of x.boards ?? [])
+    for (const t of board.tokens) migrateToken(context, t);
+  for (const p of x.pages) {
+    if (definition(p).composition && !p.database?.explicitOnly)
+      throw Error(
+        "Unsupported database format. Open the character in the previous development build to convert it first.",
+      );
+    if (p.database) upgrade(p.database);
+  }
+  return x;
 }
 export function prepare(x) {
   check(
@@ -139,6 +151,7 @@ export function seesBoard(w, u, b) {
     b.tokens.some(
       (t) =>
         !t.hidden &&
+        !t.instance &&
         ownsPC(
           w,
           u,
@@ -147,15 +160,19 @@ export function seesBoard(w, u, b) {
     )
   );
 }
-export function publicDoc(n,visible) {
- if(visible&&n.type==="statistics"){
- const sources=n.attrs.sources.map((s,index)=>visible.has(s.page)?s:{page:"restricted_"+index})
- return {...n,attrs:{...n.attrs,sources}}
- }
+export function publicDoc(n, visible) {
+  if (visible && n.type === "statistics") {
+    const sources = n.attrs.sources.map((s, index) =>
+      visible.has(s.page) ? s : { page: "restricted_" + index },
+    );
+    return { ...n, attrs: { ...n.attrs, sources } };
+  }
   if (!n.content) return n;
   return {
     ...n,
-    content: n.content.filter((c) => c.type !== "gmSection").map(child=>publicDoc(child,visible)),
+    content: n.content
+      .filter((c) => c.type !== "gmSection")
+      .map((child) => publicDoc(child, visible)),
   };
 }
 // A player saves the visible document. Preserve secret subtrees, including
@@ -191,6 +208,7 @@ function canMove(world, u, id, t) {
     (a) => a.board === id && a.token === t.id,
   );
   if (override) return override.user === u.id || override.user === "*";
+  if (t.instance) return false;
   const p = world.pages.find((p) => p.id === t.target?.objectId);
   return !!p && ["owner", "control"].includes(access(world, u, p));
 }
@@ -234,6 +252,7 @@ export function project(w, u, members) {
       (c) => c.board === id && c.token === token.id,
     );
     if (override) return override.user !== "gm";
+    if (token.instance) return false;
     const key = token.target?.objectId;
     if (!key) return false;
     if (!members) return Object.values(w.activePC ?? {}).includes(key);
@@ -309,9 +328,10 @@ export function project(w, u, members) {
                             : undefined,
                     },
                     art,
-                    target: visible.has(t.target?.objectId)
-                      ? t.target
-                      : undefined,
+                    target:
+                      !t.instance && visible.has(t.target?.objectId)
+                        ? t.target
+                        : undefined,
                   }),
               ...(gm
                 ? {
@@ -323,9 +343,39 @@ export function project(w, u, members) {
           }),
       },
     ]);
+  function projectPage(p) {
+    const copy = { ...p, properties: { ...p.properties } };
+    delete copy.properties["five.migrationBackup"];
+    if (p.doc) {
+      copy.doc = publicDoc(p.doc, new Set([...visible, p.id]));
+      if (!visible.has(copy.origin) && !copy.origin?.startsWith("pkg:"))
+        delete copy.origin;
+    }
+    if (p.database?.entries)
+      copy.database = {
+        ...p.database,
+        entries: p.database.entries.map((e) => {
+          if (
+            !e.instance &&
+            !visible.has(e.source) &&
+            !e.source.startsWith("pkg:") &&
+            !e.source.startsWith("missing:")
+          )
+            return { id: e.id, source: "restricted:" + e.id, values: {} };
+          const values = { ...e.values };
+          for (const f of p.database.localFields ?? [])
+            if (f.kind === "relation" && Array.isArray(values[f.id]))
+              values[f.id] = values[f.id].filter((id) => visible.has(id));
+          return e.instance
+            ? { ...e, values, instance: projectPage(e.instance) }
+            : { ...e, values };
+        }),
+      };
+    return copy;
+  }
   const documents = w.documents
     .filter(([id]) => visible.has(id))
-    .map(([id, d]) => [id, gm ? d : publicDoc(d,visible)]);
+    .map(([id, d]) => [id, gm ? d : publicDoc(d, visible)]);
   for (const p of shells) documents.push([p.id, { type: "doc", content: [] }]);
   const fields = new Set();
   if (!gm)
@@ -416,29 +466,7 @@ export function project(w, u, members) {
           parentId: visible.has(p.parentId) ? p.parentId : null,
           right: access(w, u, p),
         };
-        if (!gm) {
-          copy.properties = { ...p.properties };
-          delete copy.properties["five.migrationBackup"];
-          if (p.database?.entries)
-            copy.database = {
-              ...p.database,
-              entries: p.database.entries.map((e) => {
-                if (
-                  !visible.has(e.source) &&
-                  !e.source.startsWith("pkg:") &&
-                  !e.source.startsWith("missing:")
-                )
-                  return { id: e.id, source: "restricted:" + e.id, values: {} };
-                const values = { ...e.values };
-                for (const f of p.database.localFields ?? []) {
-                  if (f.kind === "relation" && Array.isArray(values[f.id]))
-                    values[f.id] = values[f.id].filter((id) => visible.has(id));
-                }
-                return { ...e, values };
-              }),
-            };
-        }
-        return copy;
+        return gm ? copy : projectPage(copy);
       })
       .concat(shells),
     ...(gm ? { acl: w.acl, controls: w.controls } : {}),
@@ -503,6 +531,7 @@ export function apply(w, u, m, users) {
   };
   function saveSheet(p, t, data) {
     if (t?.instance) {
+      if (embedded(t.instance)) writeSheet(sheets, t.instance, data);
       t.instance.properties = data.properties;
       board.versionCounter = (board.versionCounter ?? 0) + 1;
     } else {
@@ -520,7 +549,9 @@ export function apply(w, u, m, users) {
         entry.sender === u.id ||
         entry.recipient === u.id,
     );
-    const p = w.pages.find((p) => p.id === token.target?.objectId);
+    const p =
+      embedded(token.instance) ??
+      w.pages.find((p) => p.id === token.target?.objectId);
     check(p);
     const data = token.instance
       ? { ...p, properties: token.instance.properties }
@@ -538,7 +569,9 @@ export function apply(w, u, m, users) {
       gm,
       (t) => canMove(w, u, board.id, t),
       (t) => {
-        const p = w.pages.find((p) => p.id === t.target?.objectId);
+        const p =
+          embedded(t.instance) ??
+          w.pages.find((p) => p.id === t.target?.objectId);
         return w.disabled?.includes("five.revised")
           ? 0
           : initiative(
@@ -760,7 +793,10 @@ export function apply(w, u, m, users) {
       entry.to = recipient.name;
     }
     if (m.actor) {
-      const actor = w.pages.find((a) => a.id === m.actor);
+      const actor =
+        gm && embedded(token?.instance)?.id === m.actor
+          ? token.instance
+          : w.pages.find((p) => p.id === m.actor);
       check(actor && (gm || ownsPC(w, u, actor)));
       entry.actor = actor.id;
       entry.who = actor.title;
@@ -769,7 +805,8 @@ export function apply(w, u, m, users) {
       check(
         token &&
           seesBoard(w, u, board) &&
-          token.target?.objectId === entry.actor &&
+          (token.target?.objectId === entry.actor ||
+            token.instance?.id === entry.actor) &&
           (gm || (!token.hidden && !token.instance)),
       );
       entry.token = token.id;
@@ -778,13 +815,17 @@ export function apply(w, u, m, users) {
       if (token.hidden) entry.audience = "self";
     }
     if (m.op === "action") {
-      const actor = w.pages.find((p) => p.id === m.actor);
+      const actor =
+        gm && embedded(token?.instance)?.id === m.actor
+          ? token.instance
+          : w.pages.find((p) => p.id === m.actor);
       check(actor && (gm || ownsPC(w, u, actor)));
       check(!m.board || (board && seesBoard(w, u, board)));
       check(
         !m.token ||
           (token &&
-            token.target?.objectId === actor.id &&
+            (token.target?.objectId === actor.id ||
+              token.instance?.id === actor.id) &&
             (gm || (!token.hidden && !token.instance))),
       );
       const authorized = gm
@@ -806,7 +847,7 @@ export function apply(w, u, m, users) {
         return readSheet(authorized, p);
       };
       const data = token?.instance
-        ? { ...actor, title: token.name, properties: token.instance.properties }
+        ? sheetData(sheets, actor, token)
         : read(actor.id);
       const visibleBoard = board && {
         ...board,

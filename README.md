@@ -24,7 +24,13 @@ Choose packages in campaign settings. Standard supplies notebook tools and basic
 
 In Notebook, use **/Database** to organize pages. **New** creates a child and **Move here** changes an existing page’s home. Use **/Collection** to bring pages together from anywhere. **Add existing** searches available pages and libraries. Type a title to create a page from the picker.
 
-Use **Add column** to choose shared page information, a local value for each entry or a calculated statistic. **Customize** gives an entry its own editable copy. **/Database view** embeds a saved view. Removing the block leaves the source intact.
+Use **Add column** to choose shared page information, a local value for each entry or a calculated statistic. **/Database view** embeds a saved view. Removing the block leaves the source intact.
+
+Choose **↗ Link** to follow a shared definition or **ⓘ Instance** to own an editable snapshot. Click **Default** in the add picker to change the first choice for that Collection. The other choice remains available. Open an instance from its row or pin it to Notecards. The original can change or disappear without changing your copy. Links inside it still follow their own sources.
+
+Right-click a row for **Convert to instance**, **Duplicate entry**, **Copy entry**, **Move to collection** or **Promote to page**. Paste from the destination’s add picker. Promotion makes the instance a registered page and leaves a link in its row. Give a wand to another character to carry its charges with it and reset Equipped. A stack represented by one instance moves together.
+
+Open **Scene Objects** on a scene in Notebook to inspect placements, edit X and Y in world pixels or hide a token. On Tabletop, placement defaults to links for PCs and instances for reusable creatures. Override the choice while placing. Use **Copy token** and **Paste token** to copy a customized creature. Promoting it keeps its position, visibility and encounter identity. Standalone markers still work.
 
 Use **/Table** for freeform writing or **/Statistics** for named numbers. In **Statistics settings**, add sources and choose which entries count. Click a total for the breakdown. See [Workflows](WORKFLOWS.md) for controls, permissions and recovery.
 

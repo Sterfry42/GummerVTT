@@ -59,14 +59,17 @@ function context(
   const acting =
     w.referee && scene && board
       ? scene.acting.resolve(event, board.tokens, (t) =>
-          canAct(w, w.pages.get(t.target?.objectId ?? "")),
+          canAct(w, w.pages.get(t.instance?.id ?? t.target?.objectId ?? "")),
         )
       : undefined;
   if (!page && !token && w.referee) token = acting;
   const actor =
     page ??
     w.pages.get(
-      token?.target?.objectId ?? (!w.referee ? w.activePC : undefined) ?? "",
+      token?.instance?.id ??
+        token?.target?.objectId ??
+        (!w.referee ? w.activePC : undefined) ??
+        "",
     );
   if (!actor || !canAct(w, actor)) return;
   if (!token) {
@@ -80,7 +83,12 @@ function context(
       possible.find((t) => t.id === event?.current) ??
       (possible.length === 1 ? possible[0] : undefined);
   }
-  if (token && token.target?.objectId !== actor.id) return;
+  if (
+    token &&
+    token.target?.objectId !== actor.id &&
+    token.instance?.id !== actor.id
+  )
+    return;
   return {
     actor: sheetData(w, actor, token),
     token,
@@ -243,7 +251,7 @@ export function setupActions(w: Workspace) {
       approveEffect(entry, target, !!half, () => {
         const scene = scenes.get(w),
           t = scene?.table.board.find(target),
-          page = w.pages.get(t?.target?.objectId ?? "");
+          page = w.pages.get(t?.instance?.id ?? t?.target?.objectId ?? "");
         if (!scene || scene.table.board.data.id !== entry.board || !t || !page)
           throw Error("Open the original scene to apply this result.");
         const data = sheetData(w, page, t);
@@ -838,7 +846,10 @@ export function installActions(w: Workspace, scene: Scene) {
     if (!ts.length) return;
     const side = (t: Token) =>
       t.properties?.side ??
-      (isType(w.pages.get(t.target?.objectId ?? "")?.typeId ?? "", "core.pc")
+      (isType(
+        w.pages.get(t.instance?.id ?? t.target?.objectId ?? "")?.typeId ?? "",
+        "core.pc",
+      )
         ? "party"
         : t.instance
           ? "hostile"
@@ -884,7 +895,10 @@ export function installActions(w: Workspace, scene: Scene) {
       !!current &&
       current.instance?.id === token.instance?.id &&
       current.target?.objectId === token.target?.objectId &&
-      canAct(w, w.pages.get(current.target?.objectId ?? ""))
+      canAct(
+        w,
+        w.pages.get(current.instance?.id ?? current.target?.objectId ?? ""),
+      )
     );
   }
   function actAs(token: Token) {

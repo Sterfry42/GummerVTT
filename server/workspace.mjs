@@ -25,7 +25,8 @@ function documentCheck(node, depth = 0) {
         a.rows.every(
           (r) =>
             id(r?.id) &&
-            typeof r.name === "string" && (r.metric===undefined||typeof r.metric==="string")&&
+            typeof r.name === "string" &&
+            (r.metric === undefined || typeof r.metric === "string") &&
             Number.isFinite(r.base) &&
             [undefined, "sum", "count", "min", "max", "average"].includes(
               r.operation,
@@ -39,7 +40,10 @@ function documentCheck(node, depth = 0) {
         a.sources.length <= 100 &&
         a.sources.every(
           (s) =>
-            id(s?.page) && [undefined,"features","inventory","spells"].includes(s.collection)&&
+            id(s?.page) &&
+            [undefined, "features", "inventory", "spells"].includes(
+              s.collection,
+            ) &&
             (!s.block || id(s.block)) &&
             (!s.condition || typeof s.condition === "string") &&
             (s.quantity === undefined || typeof s.quantity === "boolean"),
@@ -53,27 +57,35 @@ function documentCheck(node, depth = 0) {
   if (node.attrs?.src) check(safeArt(node.attrs.src));
   for (const child of node.content ?? []) documentCheck(child, depth + 1);
 }
-function validateSources(before,after,rights){
- const prior=new Map()
- function visit(n,fn){
- if(n?.type==="gmSection")return
- if(n?.type==="statistics")fn(n.attrs)
- for(const child of n?.content??[])visit(child,fn)
- }
- visit(before,a=>prior.set(a.id,a.sources))
- visit(after,a=>{
- const old=prior.get(a.id)
- a.sources=a.sources.map(s=>{
- const token=/^restricted_(\d+)$/.exec(s.page)
- if(token){
- const original=old?.[Number(token[1])]
- check(original&&(!rights.has(original.page)||rights.get(original.page)==="none"),"Invalid restricted source")
- return original
- }
- check(["view","control","edit","owner"].includes(rights.get(s.page)),"Statistics source unavailable")
- return s
- })
- })
+function validateSources(before, after, rights) {
+  const prior = new Map();
+  function visit(n, fn) {
+    if (n?.type === "gmSection") return;
+    if (n?.type === "statistics") fn(n.attrs);
+    for (const child of n?.content ?? []) visit(child, fn);
+  }
+  visit(before, (a) => prior.set(a.id, a.sources));
+  visit(after, (a) => {
+    const old = prior.get(a.id);
+    a.sources = a.sources.map((s) => {
+      const token = /^restricted_(\d+)$/.exec(s.page);
+      if (token) {
+        const original = old?.[Number(token[1])];
+        check(
+          original &&
+            (!rights.has(original.page) ||
+              rights.get(original.page) === "none"),
+          "Invalid restricted source",
+        );
+        return original;
+      }
+      check(
+        ["view", "control", "edit", "owner"].includes(rights.get(s.page)),
+        "Statistics source unavailable",
+      );
+      return s;
+    });
+  });
 }
 function boardCheck(board) {
   const copy = structuredClone(board);
@@ -109,6 +121,7 @@ export function patch(w, u, m) {
       docs.delete(key);
       continue;
     }
+    check(!("doc" in page));
     check(
       page.id === key &&
         typeof page.title === "string" &&
@@ -130,8 +143,7 @@ export function patch(w, u, m) {
     if (page.database || page.typeId === "core.database") {
       const db = page.database;
       check(
-        (page.typeId === "core.database" ||
-          (page.typeId === "five.pc" && db?.explicitOnly === true)) &&
+        (page.typeId === "core.database" || db?.explicitOnly === true) &&
           db &&
           Array.isArray(db.views) &&
           db.views.length &&
@@ -156,34 +168,44 @@ export function patch(w, u, m) {
       if (old?.properties?.["five.migrationBackup"])
         copy.properties["five.migrationBackup"] =
           old.properties["five.migrationBackup"];
-      if (old?.database?.entries) {
-        for (const e of copy.database?.entries ?? []) {
-          const previous = old.database.entries.find((x) => x.id === e.id);
-          if (
-            previous &&
-            e.source === "restricted:" + e.id &&
-            (!rights.has(previous.source) ||
-              rights.get(previous.source) === "none")
-          )
-            Object.assign(e, structuredClone(previous));
-          else if (previous)
-            for (const f of old.database.localFields ?? []) {
-              if (
-                f.kind !== "relation" ||
-                !Array.isArray(previous.values[f.id]) ||
-                !copy.database.localFields?.some((x) => x.id === f.id)
-              )
-                continue;
-              const hidden = previous.values[f.id].filter(
-                (id) => !rights.has(id) || rights.get(id) === "none",
-              );
-              if (hidden.length)
-                e.values[f.id] = [
-                  ...new Set([...(e.values[f.id] ?? []), ...hidden]),
-                ];
+      function restoreNested(copy, old) {
+        if (old?.database?.entries) {
+          for (const e of copy.database?.entries ?? []) {
+            const previous = old.database.entries.find((x) => x.id === e.id);
+            if (e.instance) check(!hasSecret(e.instance.doc));
+            if (e.instance && previous?.instance?.id === e.instance.id) {
+              if (!e.instance.origin)
+                e.instance.origin = previous.instance.origin;
+              restoreSecrets(previous.instance.doc, e.instance.doc);
+              restoreNested(e.instance, previous.instance);
             }
+            if (
+              previous &&
+              e.source === "restricted:" + e.id &&
+              (!rights.has(previous.source) ||
+                rights.get(previous.source) === "none")
+            )
+              Object.assign(e, structuredClone(previous));
+            else if (previous)
+              for (const f of old.database.localFields ?? []) {
+                if (
+                  f.kind !== "relation" ||
+                  !Array.isArray(previous.values[f.id]) ||
+                  !copy.database.localFields?.some((x) => x.id === f.id)
+                )
+                  continue;
+                const hidden = previous.values[f.id].filter(
+                  (id) => !rights.has(id) || rights.get(id) === "none",
+                );
+                if (hidden.length)
+                  e.values[f.id] = [
+                    ...new Set([...(e.values[f.id] ?? []), ...hidden]),
+                  ];
+              }
+          }
         }
       }
+      restoreNested(copy, old);
       if (!old) {
         check(
           !copy.boardId &&
@@ -251,12 +273,63 @@ export function patch(w, u, m) {
     data.versionCounter = (base ?? 0) + 1;
     boards.set(key, data);
   }
+  const identities = new Set(pages.keys());
+  function validateNested(p, depth, changed, old) {
+    check(
+      depth <= 32 &&
+        id(p.id) &&
+        !identities.has(p.id) &&
+        p.doc?.type === "doc" &&
+        typeof p.title === "string" &&
+        typeof p.typeId === "string" &&
+        (!p.origin || typeof p.origin === "string") &&
+        safeArt(p.cover) &&
+        safeArt(p.tokenStyle?.art),
+      "Invalid instance",
+    );
+    identities.add(p.id);
+    if (changed) {
+      documentCheck(p.doc);
+      if (!gm) {
+        const scoped = new Map(rights);
+        scoped.set(p.id, "owner");
+        validateSources(old?.doc, p.doc, scoped);
+        if (!old) check(!hasSecret(p.doc));
+      }
+    }
+    for (const row of p.database?.entries ?? [])
+      if (row.instance)
+        validateNested(
+          row.instance,
+          depth + 1,
+          changed,
+          old?.database?.entries?.find((e) => e.id === row.id)?.instance,
+        );
+  }
+  for (const p of pages.values()) {
+    const old = w.pages.find((x) => x.id === p.id);
+    for (const row of p.database?.entries ?? [])
+      if (row.instance)
+        validateNested(
+          row.instance,
+          1,
+          touched.has(p.id),
+          old?.database?.entries?.find((e) => e.id === row.id)?.instance,
+        );
+  }
+  for (const b of boards.values())
+    for (const t of b.tokens)
+      if (t.instance?.doc) {
+        validateNested(t.instance, 1, gm);
+      }
   for (const key of touched) {
     const p = pages.get(key);
     if (!p) continue;
     const old = w.pages.find((x) => x.id === key);
     if (old?.typeId === "five.pc" && old.database) check(p.database);
-    if(!gm)validateSources(new Map(w.documents).get(key),docs.get(key),rights);validateDatabase(
+    if (!gm)
+      validateSources(new Map(w.documents).get(key), docs.get(key), rights);
+    validateDatabase(
       p,
       old,
       (id) =>

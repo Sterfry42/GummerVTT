@@ -200,7 +200,7 @@ export function entities(
       );
       return;
     }
-    const linked = w.pages.get(t.target?.objectId ?? "");
+    const linked = w.pages.get(t.instance?.id ?? t.target?.objectId ?? "");
     const header = el(inspector, "div", "", "entityLine");
     header.append(
       face(w, {
@@ -212,7 +212,7 @@ export function entities(
     el(header, "strong", t.name);
     if (linked) {
       const row = el(inspector, "div", "", "tokenRelation");
-      el(row, "small", t.instance ? "Independent instance of" : "Linked to");
+      el(row, "small", t.instance ? "ⓘ Instance" : "Linked to");
       btn(row, linked.title, () => open(linked, "document")).title =
         "Open in Notebook";
     } else if (w.referee) btn(inspector, "Link character", () => assign(t));
@@ -345,17 +345,28 @@ export function entities(
   if (options.length) btn(tools, "+ New", create, "accent");
   filter.onchange = () => list();
   list();
-  function add(p: Page, point: Point = table.center, n = 1) {
+  function add(
+    p: Page,
+    point: Point = table.center,
+    n = 1,
+    kind?: "link" | "instance",
+  ) {
     if (!sheetFor(w, p.typeId)?.placeable) return;
     const step = board.data.grid.step * (p.tokenStyle?.size ?? 1);
     const cols = Math.ceil(Math.sqrt(n));
     for (let i = 0; i < n; i++)
-      table.selected = place(w, board, p, {
-        x: point.x + step * ((i % cols) - Math.floor(cols / 2)),
-        y:
-          point.y +
-          step * (Math.floor(i / cols) - Math.floor((n - 1) / cols / 2)),
-      }).id;
+      table.selected = place(
+        w,
+        board,
+        p,
+        {
+          x: point.x + step * ((i % cols) - Math.floor(cols / 2)),
+          y:
+            point.y +
+            step * (Math.floor(i / cols) - Math.floor((n - 1) / cols / 2)),
+        },
+        kind,
+      ).id;
     touch(p);
     commit();
     list();
@@ -525,7 +536,7 @@ export function entities(
     }
   }
   function convert(t: Token) {
-    const existing = w.pages.get(t.target?.objectId ?? "");
+    const existing = w.pages.get(t.instance?.id ?? t.target?.objectId ?? "");
     const select = document.createElement("select");
     select.ariaLabel = "Character type";
     select.add(new Option("NPC", "core.npc"));
@@ -556,11 +567,11 @@ export function entities(
         changed(p);
         inspect(p);
       },
-      select,
+      t.instance ? undefined : select,
     );
   }
   function quick(t: Token, by: number, absolute = false) {
-    const p = w.pages.get(t.target?.objectId ?? "");
+    const p = w.pages.get(t.instance?.id ?? t.target?.objectId ?? "");
     if (
       !p ||
       !w.editable(p) ||
@@ -595,7 +606,7 @@ export function entities(
     if (!spec) return;
     let origin = t;
     touch(p);
-    if (!t?.instance && spec.open && w.enabled(definition(p).packageId ?? "")) {
+    if (spec.open && w.enabled(definition(p).packageId ?? "")) {
       if (!restoring)
         spec.open(
           w,
@@ -642,11 +653,11 @@ export function entities(
     if (!p.boardOnly) {
       const handle = btn(
         win,
-        t ? "Add definition to Notecards" : "Add to Notecards",
-        () => requestCard(p.id),
+        "Add to Notecards",
+        () => requestCard(t?.instance?.id ?? p.id),
         "cardHandle",
       );
-      referenceDrag(handle, p.id);
+      if (!t?.instance) referenceDrag(handle, p.id);
     }
     const draw = standardSheet(win, w, p, open, changed, inspect, {
       instance: () => t,
@@ -704,7 +715,7 @@ export function entities(
     if (!t.instance || !w.referee) continue;
     const state =
       w.layout.panels?.[(w.scope ?? "local") + ":sheet:" + t.instance.id];
-    const p = w.pages.get(t.target?.objectId ?? "");
+    const p = w.pages.get(t.instance?.id ?? t.target?.objectId ?? "");
     if (p && state?.pinned) inspect(p, t, true);
   }
   return {
@@ -747,8 +758,8 @@ function standardSheet(
     const scroll = body.scrollTop;
     body.replaceChildren();
     const editable = () =>
-      w.pages.get(p.id) === p &&
-      w.editable(p) &&
+      (t ? !!w.pages.get(p.id) : w.pages.get(p.id) === p) &&
+      (t ? w.referee : w.editable(p)) &&
       (!t || (w.referee && scene?.board.find(t.id) === t));
     if (!editable()) {
       const identity = el(body, "div", "", "entityLine");
@@ -806,10 +817,8 @@ function standardSheet(
     portrait.title = "Change portrait";
     portrait.append(face(w, { page: p, token: t }));
     portrait.disabled = !!t;
-    if (placeable(w, p.typeId))
-      btn(body, t ? "Place another from definition" : "Place on board", () =>
-        beginPlacement(p.id),
-      );
+    if (!w.owner(p.id) && placeable(w, p.typeId))
+      btn(body, "Place on board", () => beginPlacement(p.id));
     if (hasActions(w, p, origin))
       btn(body, "Actions", () => sheetActions(w, p, origin));
     const name = el(hero, "input");
@@ -1062,15 +1071,14 @@ function standardSheet(
       });
     }
     const links = el(body, "div", "", "entityLine links");
-    if (t && w.referee)
-      btn(links, "Create page from instance", () => scene!.convert(t!));
+    if (t && w.referee) btn(links, "Promote to page", () => scene!.convert(t!));
     const notesId = findSection(w.docs.get(p.id)!, "Player Notes")?.direct.find(
       (n) => n.type === "databaseView",
     )?.attrs?.objectId;
     const notes = w.pages.get(notesId);
     if (notes?.database) btn(links, "Player Notes", () => open(notes));
-    btn(links, t ? "Open definition in Notebook" : "Open in Notebook", () =>
-      open(p, "document"),
+    btn(links, "Open in Notebook", () =>
+      open(w.pages.get(t?.instance?.id ?? "") ?? p, "document"),
     );
     body.scrollTop = scroll;
   }
@@ -1084,7 +1092,11 @@ export function openPageSheet(
   open: (page: Page, view?: "document" | "board") => void,
   refresh: () => void,
 ) {
-  if (!w.list.includes(p) || p.boardOnly) return;
+  if (
+    (!w.list.includes(p) && !w.list.includes(w.owner(p.id)?.root!)) ||
+    p.boardOnly
+  )
+    return;
   const spec = sheetFor(w, p.typeId);
   if (!spec) return open(p, "document");
   if (spec.open && w.enabled(definition(p).packageId ?? ""))
@@ -1120,7 +1132,11 @@ export function openPageSheet(
     (page) => openPageSheet(w, page, open, () => draw()),
   );
   const sync = () => {
-    if (w.pages.get(p.id) !== p || !w.list.includes(p)) dialog.close();
+    if (
+      w.pages.get(p.id) !== p ||
+      (!w.list.includes(p) && !w.list.includes(w.owner(p.id)?.root!))
+    )
+      dialog.close();
     else if (dialog.open) draw();
   };
   window.addEventListener("property-update", sync);

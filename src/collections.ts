@@ -11,7 +11,7 @@ import {
   pickEntry,
   saveEntries,
 } from "./entryUI";
-import { link as addEntry, upgrade } from "./membership";
+import { addMember, upgrade } from "./membership";
 import { isType } from "./packages/policy";
 import { referenceDrag } from "./references";
 import { allowCustomization, captureSheet } from "./sections";
@@ -797,7 +797,15 @@ export function collection(
   pinned?: string,
   sourceId: (p: Page) => string | undefined = (p) => p.id,
 ) {
-  function bindRow(link: HTMLElement, p: Page) {
+  function bindRow(link: HTMLElement, p: Page, instance: boolean) {
+    if (data.explicitOnly) {
+      const glyph = document.createElement("span");
+      glyph.textContent = instance ? "ⓘ " : "↗ ";
+      glyph.setAttribute("role", "img");
+      glyph.ariaLabel = glyph.title = instance ? "Instance" : "Link";
+      link.prepend(glyph);
+    }
+    if (instance) return;
     if (!p.boardOnly) referenceDrag(link, sourceId(p) ?? p.id);
   }
   const selection = rowSelection();
@@ -1070,14 +1078,21 @@ export function collection(
                           ? Number(r.value)
                           : r.value;
                 }
+              let subject = p;
               if (data.explicitOnly) {
-                addEntry(data, p.id, entryDefaults(data, v, p.typeId));
+                const row = addMember(
+                  w,
+                  data,
+                  p.id,
+                  entryDefaults(data, v, p.typeId),
+                );
+                subject = row.instance ?? p;
                 saveEntries(w, db);
               } else w.commit(p);
               dialog.close();
               draw();
               window.dispatchEvent(new Event("page-tree"));
-              open(p);
+              open(subject);
             },
             "Create page",
           );
@@ -1162,7 +1177,7 @@ export function collection(
           }
           const link = btn(card, p.title, () => visit(item));
           link.className = "cardName";
-          bindRow(link, p);
+          bindRow(link, p, !!item.row.instance);
           bind(card, item, card);
           for (const f of fields) cell(card, item, f);
         }
@@ -1220,7 +1235,7 @@ export function collection(
           const p = item.page;
           const tr = el(body, "tr");
           const link = btn(el(tr, "td"), p.title, () => visit(item));
-          bindRow(link, p);
+          bindRow(link, p, !!item.row.instance);
           bind(tr, item, link.parentElement!);
           link.prepend(face(w, { page: p }));
           for (const f of fields) cell(el(tr, "td"), item, f);

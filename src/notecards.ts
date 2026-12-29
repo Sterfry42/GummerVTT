@@ -81,7 +81,9 @@ export function migrate(w: Workspace) {
 }
 export function visible(w: Workspace, p?: Page): p is Page {
   return (
-    !!p && !p.boardOnly && (!w.referencePages || w.referencePages.has(p.id))
+    !!p &&
+    !p.boardOnly &&
+    (!w.referencePages || w.referencePages.has(p.id) || !!w.owner?.(p.id))
   );
 }
 export function upgrade(w: Workspace, s: Source): Source {
@@ -130,7 +132,13 @@ export function resolveSource(w: Workspace, s: Source) {
     };
   }
   const p = w.pages.get(s.page);
-  if (!visible(w, p) || !w.list.some((x) => x.id === p.id)) return;
+  if (!visible(w, p)) return;
+  const root = w.owner?.(p.id)?.root ?? p;
+  if (
+    !w.list.includes(root) ||
+    (w.referencePages && !w.referencePages.has(root.id))
+  )
+    return;
   const doc = w.docs.get(p.id);
   if (!doc) return;
   let nodes = doc.content ?? [],

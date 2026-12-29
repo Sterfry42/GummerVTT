@@ -1,3 +1,4 @@
+import { embedded, snapshot } from "./instances.ts";
 export const colors = [
   "#6de4bc",
   "#ffbd65",
@@ -10,11 +11,14 @@ export const portraits = ["ranger", "smith", "mage", "wolf"];
 export type Point = { x: number; y: number };
 export interface Token extends Point {
   hidden?: boolean;
-  instance?: {
-    id: string;
-    properties: Record<string, unknown>;
-    quantities?: Record<string, Record<string, number>>;
-  };
+  // Property-only records are accepted for migration of older boards.
+  instance?:
+    | import("./instances.ts").Instance
+    | {
+        id: string;
+        properties: Record<string, unknown>;
+        quantities?: Record<string, Record<string, number>>;
+      };
   target?: import("./packages/registry.ts").Ref;
   properties?: Record<string, unknown>;
   id: string;
@@ -103,7 +107,11 @@ export class Board {
           color: colors[this.data.tokens.length % colors.length],
           size: 1,
         };
-    if (token.instance) token.instance.id = id();
+    const page = embedded(token.instance);
+    if (page) {
+      token.instance = snapshot(page, page.doc);
+      embedded(token.instance)!.title = token.name;
+    } else if (token.instance) token.instance.id = id();
     this.place(token, p);
     while (this.data.tokens.some((t) => t.x === token.x && t.y === token.y))
       token.x += this.data.grid.step;

@@ -136,7 +136,6 @@ export function initialize(w: Workspace, p: Page, converting: boolean) {
   const old = inventory(doc);
   // Standard characters may already carry items when the GM changes type.
   if (old && doc.content?.includes(old)) {
-
     doc.content.splice(doc.content.indexOf(old), 1);
   }
   for (const f of definition(p).sheet!.fields) {
@@ -152,7 +151,6 @@ export function initialize(w: Workspace, p: Page, converting: boolean) {
       [...roles, "spells"].includes(f.id.slice(5)) &&
       f.id.startsWith("five.")
     ) {
-
       t!.content!.splice(t!.content!.indexOf(row), 1);
     }
     if (f.id === "standard.ac" && !converting && data.properties[f.id] === 10)
@@ -182,15 +180,15 @@ export function initialize(w: Workspace, p: Page, converting: boolean) {
   }
   doc.content!.push(...blocks);
   doc.content!.push(
-      block("statistics", "", {
-        id: p.id + "-statistics",
-        sources: [],
-        hideBase: true,
-        rows: ["Level", "Proficiency", "AC", "STR save", "Known weight"].map(
-          (name, i) => ({ id: "five-" + i, name, base: 0, metric: name }),
-        ),
-      }),
-    );
+    block("statistics", "", {
+      id: p.id + "-statistics",
+      sources: [],
+      hideBase: true,
+      rows: ["Level", "Proficiency", "AC", "STR save", "Known weight"].map(
+        (name, i) => ({ id: "five-" + i, name, base: 0, metric: name }),
+      ),
+    }),
+  );
 }
 export type Component = {
   entry: Membership;
@@ -203,7 +201,7 @@ export function resolveComponent(
   w: Workspace,
   e: Membership,
 ): Component | undefined {
-  const { page: p, library: r } = resolveSource(
+  const { page: resolved, library: r } = resolveSource(
     e.source,
     w.pages ?? new Map(),
     (id) =>
@@ -226,7 +224,9 @@ export function resolveComponent(
       ),
     };
   }
-  if (!p || !w.docs.has(p.id) || p.typeId === "five.pc" || p.database) return;
+  const p = e.instance ?? resolved;
+  if (!p || (!e.instance && !w.docs.has(p.id)) || p.typeId === "five.pc")
+    return;
   const data = readBase(w, p);
   const record = definitions.get(p.semanticKey ?? "");
   const compatible =

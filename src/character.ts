@@ -92,7 +92,7 @@ export function characterSheet(
         {
           id: "sheet.place",
           label: "Place on board",
-          visible: () => placeable(w, p.typeId),
+          visible: () => !w.owner(p.id) && placeable(w, p.typeId),
           run: () => beginPlacement(p.id),
         },
         {
@@ -279,7 +279,11 @@ export function characterSheet(
         );
       for (const c of model.parts.filter((c) => isType(c.type, base))) {
         const row = node(host, "div", "", "f-line");
-        source(row, c.entry.source, c.title);
+        const glyph = node(row, "span", c.entry.instance ? "ⓘ" : "↗");
+        glyph.ariaLabel = glyph.title = c.entry.instance ? "Instance" : "Link";
+        if (c.entry.instance)
+          btn(row, c.title, () => editOriginal(c.entry.instance!));
+        else source(row, c.entry.source, c.title);
         for (const k of columns) {
           const f = p.database!.localFields!.find((f) => f.id === "local." + k);
           if (f)

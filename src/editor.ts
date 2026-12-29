@@ -1052,6 +1052,7 @@ export function editDocument(
         {
           id: "block.reference",
           label: "Copy block reference",
+          visible: () => !ws.owner(page.id),
           enabled: () => !!src.attrs.id,
           run: () => copyText(reference(page, src.attrs.id)),
         },
