@@ -1,3 +1,4 @@
+import { searchIndex } from "./searchTerms.ts";
 import { affected, footprint } from "./areas";
 import { searchField } from "./controls";
 import { confirmAction } from "./popup";
@@ -786,20 +787,14 @@ function picker(
     buttons = [];
     index = 0;
     const groups = new Map<string, HTMLElement>();
+    const match = search.value
+      .trim()
+      .split(/\s+/)
+      .map((word) => searchIndex(word, w));
+    const whole = searchIndex(search.value, w);
     for (const a of all.slice().sort((a, b) => sort(a) - sort(b))) {
-      if (
-        !search.value
-          .toLowerCase()
-          .trim()
-          .split(/\s+/)
-          .every((s) =>
-            [a.name, a.source, a.group, a.detail]
-              .join(" ")
-              .toLowerCase()
-              .includes(s),
-          )
-      )
-        continue;
+      const text = [a.name, a.source, a.group, a.detail].join(" ");
+      if (whole(text) < 0 && !match.every((find) => find(text) >= 0)) continue;
       const key = data.favorite.includes(a.id)
         ? "Favorites"
         : data.recent.includes(a.id)

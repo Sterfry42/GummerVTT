@@ -1,3 +1,4 @@
+import { searchIndex } from "./searchTerms.ts";
 import { addMember } from "./membership";
 import { inform } from "./popup";
 import { prefix } from "./packages/components";
@@ -333,13 +334,12 @@ export async function browse(
         draw();
       }).setAttribute("aria-pressed", String(group === g));
     const term = q.value.trim().toLowerCase();
+    const find = searchIndex(term, w);
     const result = rows
       .filter(
         (r) =>
           (group === "All" || r.group === group) &&
-          (r.name + " " + types.get("five." + r.kind)?.label)
-            .toLowerCase()
-            .includes(term),
+          find(r.name + " " + types.get("five." + r.kind)?.label) >= 0,
       )
       .sort(
         (a, b) =>

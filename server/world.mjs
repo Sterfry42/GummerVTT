@@ -19,7 +19,7 @@ setRecords(
     ),
   ),
 );
-import { execute, applyEffect } from "../src/actions.ts";
+import { execute, applyEffect, rollDeferredDamage } from "../src/actions.ts";
 import { readSheet, writeSheet } from "../src/sections.ts";
 import {
   transition,
@@ -449,6 +449,8 @@ export function project(w, u, members) {
           delete t.instance;
           if (!visible.has(t.page)) delete t.page;
         }
+        if (e.sender !== u.id || card.targets.some((t) => !t.verdict))
+          delete card.deferredDamage;
         if (!visible.has(e.actor)) {
           delete card.request;
           return { ...e, actor: undefined, card };
@@ -541,7 +543,25 @@ export function apply(w, u, m, users) {
       p.updatedAt = Date.now();
     }
   }
-  if (m.op === "applyEffect") {
+  if (m.op === "rollDamage") {
+    const entry = w.feed?.find((e) => e.id === m.entry);
+    // Use the same visibility rules as chat. Never accept formulas from clients.
+    check(
+      entry?.card &&
+        (gm ||
+          (u.role === "player" &&
+            entry.sender === u.id &&
+            w.pages.some(
+              (page) => page.id === entry.actor && ownsPC(w, u, page),
+            ))),
+    );
+    check(
+      project(w, u, users).feed.some(
+        (e) => e.id === entry.id && e.card?.deferredDamage,
+      ),
+    );
+    rollDeferredDamage(entry.card);
+  } else if (m.op === "applyEffect") {
     const entry = w.feed?.find((e) => e.id === m.entry);
     check(gm && entry?.card && entry.board === m.board && board && token);
     check(

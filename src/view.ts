@@ -1,3 +1,4 @@
+import { flame } from "./effects";
 import type { footprint } from "./areas";
 import { assets as storedAssets } from "./storage";
 import Phaser from "phaser";
@@ -27,6 +28,7 @@ export type Aim = {
 };
 export class Table extends Phaser.Scene {
   board!: Board;
+  private flare?: { vertices: Point[]; start: number };
   alwaysLabels = localStorage.getItem("gummer.labels") === "always";
   private hovered = "";
   resolveArt = (t: Token) => t.art;
@@ -156,6 +158,15 @@ export class Table extends Phaser.Scene {
   private touch = new Map<number, Point>();
   ready = () => {};
   create() {
+    const onFlare = (event: Event) => {
+      const { board, vertices } = (event as CustomEvent).detail;
+      if (board === this.board.data.id && vertices.length === 3)
+        this.flare = { vertices, start: performance.now() };
+    };
+    window.addEventListener("area-flare", onFlare);
+    const removeFlare = () => window.removeEventListener("area-flare", onFlare);
+    this.events.once("shutdown", removeFlare);
+    this.events.once("destroy", removeFlare);
     this.surface = this.textures.createCanvas(
       "table",
       this.scale.width,
@@ -439,6 +450,10 @@ export class Table extends Phaser.Scene {
       this.focused.size &&
       prefs.motion &&
       !matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (this.flare) {
+      this.invalidate();
+      if (now - this.flare.start >= 850) this.flare = undefined;
+    }
     if (animate) this.invalidate();
     if (this.focused.size && now > this.focusUntil) {
       this.focused.clear();
@@ -524,6 +539,34 @@ export class Table extends Phaser.Scene {
             y: t.y + this.ghost!.y - lead.y,
           }))
         : [];
+    if (this.flare) {
+      const [o, a, b] = this.flare.vertices;
+      const phase = (now - this.flare.start) / 850;
+      c.save();
+      c.beginPath();
+      c.moveTo(o.x, o.y);
+      c.lineTo(a.x, a.y);
+      c.lineTo(b.x, b.y);
+      c.closePath();
+      c.clip();
+      c.globalAlpha = Math.min(0.76, (1 - phase) * 2);
+      c.fillStyle = "#ff5e1644";
+      c.fill();
+      const size = Math.hypot(a.x - b.x, a.y - b.y);
+      for (let i = 0; i < 44; i++) {
+        const u = (i * 0.618) % 1,
+          t = (phase * 1.6 + (i % 11) / 11) % 1;
+        if (t > phase * 3) continue;
+        c.save();
+        c.translate(
+          o.x + (a.x + u * (b.x - a.x) - o.x) * t,
+          o.y + (a.y + u * (b.y - a.y) - o.y) * t,
+        );
+        flame(c, size * (0.035 + t * 0.052), phase * 8 + i);
+        c.restore();
+      }
+      c.restore();
+    }
     const area = this.pointer && this.aim?.footprint?.(this.pointer);
     if (area) {
       c.save();

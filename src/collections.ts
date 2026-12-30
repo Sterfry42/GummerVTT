@@ -1,3 +1,4 @@
+import { searchIndex } from "./searchTerms.ts";
 import { searchField } from "./controls";
 import { ask, confirmAction } from "./popup";
 import { face } from "./identity";
@@ -320,10 +321,9 @@ function editValue(w: Workspace, p: Page, f: Field, refresh: () => void) {
       };
     }
     search.oninput = () => {
+      const match = searchIndex(search.value, w);
       for (const item of list.querySelectorAll<HTMLElement>(".choice"))
-        item.hidden = !item.textContent
-          ?.toLowerCase()
-          .includes(search.value.toLowerCase());
+        item.hidden = match(item.textContent ?? "") < 0;
     };
     get = () => {
       if (f.counted) {
@@ -1111,11 +1111,15 @@ export function collection(
     const info = el(host, "div", "summary");
     const boxRows = el(host, "div", "resultRows");
     function update() {
-      const matches = queryRows(w, db, v).filter(({ projected: p }) =>
-        [p.title, ...v.columns.map((k) => display(w, p, k, data.localFields))]
-          .join(" ")
-          .toLowerCase()
-          .includes(query.toLowerCase()),
+      const find = searchIndex(query, w);
+      const matches = queryRows(w, db, v).filter(
+        ({ projected: p }) =>
+          find(
+            [
+              p.title,
+              ...v.columns.map((k) => display(w, p, k, data.localFields)),
+            ].join(" "),
+          ) >= 0,
       );
       const src =
         v.scope === "children"

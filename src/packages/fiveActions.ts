@@ -371,6 +371,7 @@ export function fiveActions(ctx: Context): PlayAction[] {
               continue;
             }
             steps.push({
+              effect: part.type || undefined,
               role: healing ? "healing" : "damage",
               label: (part.type || "") + (healing ? "" : " damage"),
               expr:

@@ -13,7 +13,12 @@ import { readSheet, writeSheet } from "../src/sections.ts";
 import { slots } from "../src/packages/pc.ts";
 import { boxSelection, focusFrame, translate } from "../src/interactions.ts";
 import { transition } from "../src/events.ts";
-import { discover, execute, amount } from "../src/actions.ts";
+import {
+  discover,
+  execute,
+  amount,
+  rollDeferredDamage,
+} from "../src/actions.ts";
 
 const rows = JSON.parse(
   gunzipSync(
@@ -174,11 +179,20 @@ test("weapon and monster actions use source dice, ability, proficiency and targe
     token: b,
   };
   const rend = discover(monster).find((x) => x.name === "Rend");
+  let calls = 0;
   const r = execute(
     monster,
     { action: rend.id, config: {}, targets: [a.id] },
-    () => 0,
+    () => {
+      calls++;
+      return 0;
+    },
   );
+  assert.equal(calls, 1);
+  assert.equal(r.card.targets[0].verdict, "Miss");
+  assert.equal(amount(r.card), 0);
+  rollDeferredDamage(r.card, () => 0);
+  assert.throws(() => rollDeferredDamage(r.card));
   assert.deepEqual(
     r.card.lines.map((s) => s.roll.label),
     ["1d20+11", "2d6+6", "1d8"],
@@ -245,8 +259,10 @@ test("server rebuilds action, conceals hidden targets and applies a result to on
   third.hidden = true;
   assert.throws(() => send(player, { ...m, targets: [c.id] }));
   send(player, m);
-  const entry = world.feed.at(-1),
-    delta = amount(entry.card);
+  const entry = world.feed.at(-1);
+  if (entry.card.deferredDamage)
+    send(gm, { op: "rollDamage", entry: entry.id });
+  const delta = amount(entry.card);
   assert.match(entry.card.targets[0].verdict, /Hit|Miss|Critical/);
   assert.equal(
     project(world, player).feed.at(-1).card.targets[0].verdict,
@@ -453,4 +469,18 @@ test("an actual 5e cone uses current caster orientation, not a supplied recipien
     () => execute({ ...monster, token: undefined }, cast),
     /valid targets/,
   );
+});
+
+test("damage override uses stored steps, respects hidden verdicts and cannot replay", (t) => {
+  const { world, send, request } = fixture();
+  t.mock.method(Math, "random", () => 0);
+  send(player, request("Warhammer"));
+  const entry = world.feed.at(-1);
+  assert.equal(entry.card.lines.length, 1);
+  const m = { op: "rollDamage", entry: entry.id, expr: "100d100" };
+  assert.throws(() => send(other, m));
+  assert.throws(() => send(player, m));
+  send(gm, m);
+  assert.equal(amount(entry.card), -4);
+  assert.throws(() => send(gm, m));
 });

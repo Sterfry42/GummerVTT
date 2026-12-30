@@ -1,3 +1,4 @@
+import { searchIndex } from "./searchTerms.ts";
 import { searchField } from "./controls";
 import { entryDefaults, type SavedView } from "./catalog";
 import { popup, confirmAction, inform } from "./popup";
@@ -221,6 +222,7 @@ export function pickEntry(
         }
       }
     }
+    const find = searchIndex(term, w);
     for (const p of w.list
       .filter(
         (p) =>
@@ -228,7 +230,7 @@ export function pickEntry(
           (!structural || canMove(w, db, p)) &&
           p.id !== db.id &&
           (!base || isType(p.typeId, base)) &&
-          p.title.toLowerCase().includes(term),
+          find(p.title) >= 0,
       )
       .slice(0, 40)) {
       option(

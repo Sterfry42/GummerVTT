@@ -1,3 +1,5 @@
+import type { Card } from "./actions";
+import { throwsFor } from "./effects";
 import { normalize, dieColor, type Profile } from "./profile";
 import { packages } from "./packages/registry";
 import type { Workspace } from "./storage";
@@ -60,4 +62,32 @@ export function animateRoll(
   void import("./throw").then((m) =>
     m.toss(values, Number(/d(\d+)/i.exec(label)?.[1] || 20), color, prefs),
   );
+}
+
+export function animateAction(
+  card: Card,
+  mine = true,
+  color = dieColor(prefs),
+) {
+  if (
+    card.flare &&
+    prefs.motion &&
+    !matchMedia("(prefers-reduced-motion: reduce)").matches
+  )
+    window.dispatchEvent(new CustomEvent("area-flare", { detail: card.flare }));
+  if (prefs.visibility === "Off" || (!mine && prefs.visibility === "Mine"))
+    return;
+  const groups = throwsFor(card.lines);
+  void import("./throw").then((m) => {
+    for (const dice of groups)
+      if (dice.length)
+        m.toss(
+          dice.map((d) => d.value),
+          dice[0].sides,
+          color,
+          prefs,
+          undefined,
+          dice,
+        );
+  });
 }

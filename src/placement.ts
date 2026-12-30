@@ -1,3 +1,4 @@
+import { searchIndex } from "./searchTerms.ts";
 import { entry, lookup } from "./library";
 import { sheetFor } from "./entities";
 import { artwork } from "./sections";
@@ -164,8 +165,9 @@ export function placements(
     const draw = () => {
       list.replaceChildren();
       const q = input.value.trim().toLowerCase();
+      const match = searchIndex(q, w);
       const entries = [
-        ...w.list.filter((p) => p.title.toLowerCase().includes(q)),
+        ...w.list.filter((p) => match(p.title) >= 0),
         ...lookup(w, q, "", 100),
       ].filter((e) => placeable(w, e.typeId));
       for (const e of entries.slice(0, 50)) {

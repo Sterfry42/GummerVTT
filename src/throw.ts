@@ -1,3 +1,4 @@
+import { flame, type Die } from "./effects";
 import { World, Body, Plane, Vec3, ConvexPolyhedron } from "cannon-es";
 import {
   Vector3,
@@ -109,6 +110,7 @@ export function toss(
   color: string,
   p: Profile,
   preview?: HTMLElement,
+  mixed?: Die[],
 ) {
   const motion =
     p.motion && !matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -120,7 +122,12 @@ export function toss(
   function draw() {
     const canvas = document.createElement("canvas");
     canvas.className = "diceCanvas";
-    canvas.ariaLabel = "d" + sides + " · " + values.join(", ");
+    canvas.ariaLabel =
+      mixed
+        ?.map((d) =>
+          [d.effect, "d" + d.sides, d.value].filter(Boolean).join(" "),
+        )
+        .join(", ") ?? "d" + sides + " · " + values.join(", ");
     if (preview) preview.replaceChildren(canvas);
     else
       (
@@ -152,14 +159,20 @@ export function toss(
       wall((sign * width) / (2 * scale), 0, 0, (-sign * Math.PI) / 2);
       wall(0, (sign * height) / (2 * scale), (sign * Math.PI) / 2, 0);
     }
-    const { vertices, faces, bodyShape } = solid(sides);
-    // Blend the simulated throw into a readable pose with the recorded face up.
-    const normal = bodyShape.faceNormals[0];
-    const end = new Quaternion().setFromUnitVectors(
-      new Vector3(normal.x, normal.y, normal.z),
-      new Vector3(-0.17, 0.22, 1).normalize(),
-    );
+    const geometry = (sides: number) => {
+      const shape = solid(sides);
+      const n = shape.bodyShape.faceNormals[0];
+      const end = new Quaternion().setFromUnitVectors(
+        new Vector3(n.x, n.y, n.z),
+        new Vector3(-0.17, 0.22, 1).normalize(),
+      );
+      return { ...shape, end, sides };
+    };
+    const cache = new Map<number, ReturnType<typeof geometry>>();
     const dice = values.map((value, i) => {
+      const count = mixed?.[i].sides ?? sides;
+      if (!cache.has(count)) cache.set(count, geometry(count));
+      const shape = cache.get(count)!;
       const x =
           ((i % cols) -
             (Math.min(cols, values.length - Math.floor(i / cols) * cols) - 1) /
@@ -168,7 +181,7 @@ export function toss(
         y = (Math.floor(i / cols) - (rows - 1) / 2) * 2.5;
       const body = new Body({
         mass: 1,
-        shape: bodyShape,
+        shape: shape.bodyShape,
         position: new Vec3(x, y, 3 + Math.random() * 3),
         angularDamping: 0.35,
       });
@@ -179,7 +192,7 @@ export function toss(
       );
       body.angularVelocity.set(8 + Math.random() * 8, 10, 5);
       world.addBody(body);
-      return { body, value, x, y };
+      return { body, value, x, y, shape, fire: mixed?.[i].effect === "fire" };
     });
     let start = performance.now(),
       last = start,
@@ -203,9 +216,10 @@ export function toss(
         sounded = true;
       }
       ctx.clearRect(0, 0, width, height);
-      for (const { body, value, x, y } of dice.sort(
+      for (const { body, value, x, y, shape, fire } of dice.sort(
         (a, b) => a.body.position.z - b.body.position.z,
       )) {
+        const { vertices, faces, bodyShape, sides, end } = shape;
         const q = body.quaternion,
           r = new Quaternion(q.x, q.y, q.z, q.w).slerp(end, ease);
         const points = vertices.map((v) => v.clone().applyQuaternion(r));
@@ -224,12 +238,13 @@ export function toss(
         ctx.fillStyle = "#1119";
         ctx.fill();
         ctx.shadowColor = "transparent";
+        if (fire) flame(ctx, size, t * 9);
         faces.forEach((face, i) => {
           const n = bodyShape.faceNormals[i],
             v = new Vector3(n.x, n.y, n.z).applyQuaternion(r);
           if (v.z <= 0) return;
           const light = 0.38 + 0.6 * v.z - 0.25 * v.x + 0.24 * v.y;
-          const tint = new Color(color)
+          const tint = new Color(fire ? "#e94d13" : color)
             .multiplyScalar(light)
             .addScalar(0.016 * light);
           ctx.fillStyle = tint.getStyle();

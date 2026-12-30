@@ -1,3 +1,4 @@
+import { searchIndex } from "./searchTerms.ts";
 import { refreshRow } from "./instances.ts";
 import { blocks, statistics, normalize } from "./statistics.ts";
 import { upgrade, resolveSource, type Membership } from "./membership.ts";
@@ -399,10 +400,11 @@ export function backlinks(w: Workspace, id: string) {
 }
 export function search(w: Workspace, query: string, scope = "") {
   const q = query.trim().toLowerCase();
+  const find = searchIndex(q, w);
   const results: Hit[] = [];
   for (const p of scope ? descendants(w.list, scope) : w.list) {
     const hit = (label: string, context: string, blockId?: string) => {
-      const i = context.toLowerCase().indexOf(q);
+      const i = find(context);
       if (i >= 0)
         results.push({
           page: p,

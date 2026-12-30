@@ -1,3 +1,4 @@
+import { searchIndex } from "./searchTerms.ts";
 import { type Workspace } from "./storage";
 import { readSheet, writeSheet } from "./sections";
 import { addMember, convert } from "./membership";
@@ -690,11 +691,9 @@ export function guided(
       function refresh() {
         results.replaceChildren();
         const max = caps.reduce((m, n, i) => (n ? i + 1 : m), 0);
+        const matchName = searchIndex(filter.value, w);
         const matches = pool.filter((r) => {
-          if (
-            !r.name.toLowerCase().includes(filter.value.trim().toLowerCase()) ||
-            list.includes(prefix + r.id)
-          )
+          if (matchName(r.name) < 0 || list.includes(prefix + r.id))
             return false;
           if (pool !== items && parts.some((c) => c.record?.id === r.id))
             return false;

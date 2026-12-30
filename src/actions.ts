@@ -1,4 +1,4 @@
-import { affected, type Area } from "./areas.ts";
+import { footprint, affected, type Area } from "./areas.ts";
 import { packages, types, type Page } from "./packages/registry.ts";
 import { rollMode } from "./dice.ts";
 import type { Token, BoardData, Point } from "./model.ts";
@@ -32,6 +32,7 @@ export type RequestAction = {
   config: Config;
 };
 export type Step = {
+  effect?: string;
   label: string;
   expr: string;
   role: "attack" | "damage" | "healing" | "check";
@@ -65,6 +66,8 @@ export type PlayAction = {
 export type Provider = (context: Context) => PlayAction[];
 export type ResultLine = Step & { roll: ReturnType<typeof rollMode> };
 export type Card = {
+  deferredDamage?: Step[];
+  flare?: { board: string; vertices: Point[] };
   response?: PlayAction["response"];
   request: RequestAction;
   name: string;
@@ -170,14 +173,32 @@ export function execute(
     return t;
   });
   const plan = c.manual ? { steps: [], note: a.description } : a.plan(c);
-  const lines = plan.steps.map((s) => ({
+  const rule = packages.get(a.id.split(":")[0]);
+  const resolve = (s: Step) => ({
     ...s,
     roll: rollMode(
       s.expr,
       s.role === "attack" || s.role === "check" ? c.mode : 0,
       random,
     ),
-  }));
+  });
+  // Only gate damage when one attack governs the whole roll. An absent
+  // verdict, an empty selection or even one possible hit keeps damage live.
+  const attacks = plan.steps.filter((s) => s.role === "attack");
+  const conditional =
+    attacks.length === 1 &&
+    targets.length > 0 &&
+    rule?.misses &&
+    plan.steps.some((s) => s.role === "damage");
+  const attack = conditional ? resolve(attacks[0]) : undefined;
+  const early = attack && targets.map((t) => rule?.verdict?.([attack], t, ctx));
+  const missed = early?.every((v) => rule?.misses?.(v));
+  const deferredDamage = missed
+    ? plan.steps.filter((s) => s.role === "damage")
+    : undefined;
+  const lines = plan.steps
+    .filter((s) => !missed || s.role !== "damage")
+    .map((s) => (attack && s === attacks[0] ? attack : resolve(s)));
   const notes = [plan.note, a.warning];
   if (
     a.range &&
@@ -186,8 +207,9 @@ export function execute(
     targets.some((t) => distance(ctx.board!, ctx.token!, t) > a.range!)
   )
     notes.push("Check range");
-  const rule = packages.get(a.id.split(":")[0]);
   const card: Card = {
+    deferredDamage,
+
     response: a.response && {
       ...a.response,
       id: rule!.id + ":" + a.response.id,
@@ -217,16 +239,35 @@ export function execute(
       notes.filter(Boolean).join(" · ") || (!lines.length ? a.description : "")
     )?.slice(0, 1800),
     lines,
-    targets: targets.map((t) => ({
+    targets: targets.map((t, i) => ({
       id: t.id,
       name: t.name,
       page: t.target?.objectId,
       instance: t.instance?.id,
-      verdict: rule?.verdict?.(lines, t, ctx),
+      verdict: early ? early[i] : rule?.verdict?.(lines, t, ctx),
     })),
   };
+  if (
+    a.area?.shape === "cone" &&
+    ctx.board &&
+    card.request.point &&
+    lines.some((line) => line.effect === "fire")
+  ) {
+    const shape = footprint(ctx.board, a.area, card.request.point, ctx.token);
+    if (shape) card.flare = { board: ctx.board.id, vertices: shape.vertices };
+  }
   plan.consume?.();
   return { card, changed: !!plan.consume };
+}
+export function rollDeferredDamage(card: Card, random = Math.random) {
+  if (!card.deferredDamage?.length) throw Error("No pending damage");
+  const lines = card.deferredDamage.map((s) => ({
+    ...s,
+    roll: rollMode(s.expr, 0, random),
+  }));
+  card.lines.push(...lines);
+  delete card.deferredDamage;
+  return lines;
 }
 export function amount(card: Card) {
   return card.lines.reduce(

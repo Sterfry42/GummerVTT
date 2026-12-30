@@ -1,3 +1,4 @@
+import { searchIndex } from "./searchTerms.ts";
 import { propertyField, searchField } from "./controls";
 import { popup } from "./popup";
 import { allowDrop } from "./entryUI";
@@ -376,6 +377,7 @@ export function entities(
     rememberedFilter = filter.value;
     records.replaceChildren();
     const query = search.value.trim().toLowerCase();
+    const match = searchIndex(query, w);
     const found = group
       ? []
       : pages().filter(
@@ -384,7 +386,7 @@ export function entities(
               (filter.value === "recent"
                 ? recent.includes(p.id)
                 : isType(p.typeId, filter.value))) &&
-            p.title.toLowerCase().includes(query),
+            match(p.title) >= 0,
         );
     found.sort((a, b) =>
       filter.value === "recent"

@@ -1,4 +1,5 @@
-﻿import { actionButton, contextMenu, pickAction, type Action } from "./commands";
+import { searchIndex } from "./searchTerms.ts";
+import { actionButton, contextMenu, pickAction, type Action } from "./commands";
 import { propertyField, searchField } from "./controls";
 import { healthEditor } from "./health";
 import { newBoard } from "./model";
@@ -87,10 +88,9 @@ export function showcase(w: Workspace) {
   health(12);
   const inputs = section("Forms and feedback");
   searchField(inputs, "Search tokens", (term) => {
+    const match = searchIndex(term, w);
     status.textContent =
-      board.tokens.filter((t) =>
-        t.name.toLowerCase().includes(term.toLowerCase()),
-      ).length + " matches";
+      board.tokens.filter((t) => match(t.name) >= 0).length + " matches";
   });
   const status = document.createElement("small");
   status.role = "status";

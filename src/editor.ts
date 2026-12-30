@@ -1,3 +1,4 @@
+import { searchIndex } from "./searchTerms.ts";
 import { ask, confirmAction } from "./popup";
 import { structured, blankStat } from "./structured";
 import {
@@ -694,7 +695,8 @@ export function editDocument(
                 ])
                 .run(),
           }));
-    choices = items.filter((c) => c.name.toLowerCase().includes(q));
+    const matchName = searchIndex(q, ws);
+    choices = items.filter((c) => matchName(c.name) >= 0);
     if (part[0] !== "/")
       for (const ref of lookup(ws, q, "", 8)) {
         choices.push({

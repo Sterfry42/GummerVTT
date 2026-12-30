@@ -1,3 +1,4 @@
+import { searchIndex } from "./searchTerms.ts";
 import { executable, leaves, searchText } from "./commands.ts";
 import { creationTypes, search } from "./catalog.ts";
 import { sheetFor } from "./entities.ts";
@@ -8,6 +9,7 @@ import { parseDice } from "./dice.ts";
 export type Command = import("./commands.ts").Action;
 export function matchesFor(w: Workspace, term: string, entitiesOnly: boolean) {
   const q = term.toLowerCase().trim();
+  const find = searchIndex(q, w);
   const pages = new Map<
     Page,
     { page: Page; hint: string; rank: number; blockId?: string }
@@ -23,7 +25,7 @@ export function matchesFor(w: Workspace, term: string, entitiesOnly: boolean) {
           ? 1
           : title.includes(q)
             ? 2
-            : type.toLowerCase().includes(q)
+            : find(type) >= 0 || find(title) >= 0
               ? 3
               : 4;
     if (rank < 4) pages.set(page, { page, hint: type, rank });
@@ -87,11 +89,13 @@ export function commandsFor(
       : []),
     ...extra,
   ];
-  return result.concat(rankCommands(all, term));
+  return result.concat(rankCommands(all, term, w));
 }
-export function rankCommands(actions: Command[], term: string) {
+export function rankCommands(actions: Command[], term: string, w?: Workspace) {
   const query = term.toLowerCase().trim();
   const words = query.split(/\s+/);
+  const whole = searchIndex(query, w);
+  const match = words.map((word) => searchIndex(word, w));
   const seen = new Set<string>();
   const hits = leaves(actions).flatMap((cmd) => {
     const label = cmd.label.toLowerCase();
@@ -99,7 +103,7 @@ export function rankCommands(actions: Command[], term: string) {
     const enabled = executable(cmd);
     if (!enabled && !cmd.disabled) return [];
     if (!query && (cmd.warning || !enabled)) return [];
-    if (!words.every((word) => text.includes(word))) return [];
+    if (whole(text) < 0 && !match.every((find) => find(text) >= 0)) return [];
     const score =
       !query || label === query
         ? 0
@@ -109,7 +113,9 @@ export function rankCommands(actions: Command[], term: string) {
             ? 2
             : words.every((word) => label.includes(word))
               ? 3
-              : 4;
+              : words.every((word) => text.includes(word))
+                ? 4
+                : 5;
     return [{ cmd, score, enabled }];
   });
   return hits

@@ -15,7 +15,13 @@ import type { Page, Doc } from "./packages/registry";
 
 import "./hosted.css";
 
-import { receiveProfile, prefs, animateRoll, type Player } from "./players";
+import {
+  receiveProfile,
+  prefs,
+  animateRoll,
+  animateAction,
+  type Player,
+} from "./players";
 type Scene = BoardData & { versionCounter?: number };
 type Member = { name: string; id: string; role: string };
 type Shared = Page & { right: string };
@@ -856,7 +862,9 @@ export function joinHosted(
     }
     if (eventsChanged) window.dispatchEvent(new Event("combat-update"));
     const prevRoll = state?.feed?.at(-1);
-    const prior = new Set(state?.feed?.map((e) => e.id));
+    const prior = new Map(
+      state?.feed?.map((e) => [e.id, e.card?.lines.length ?? 0]),
+    );
     const changedPC = next.active && state?.active !== next.active;
     const scene = next.pages.find(
       (p) => p.boardId && p.boardId === next.present,
@@ -979,11 +987,11 @@ export function joinHosted(
     const entry = next.feed?.at(-1);
     if (started) {
       for (const e of next.feed ?? [])
-        if (e.card && !prior.has(e.id) && (!prevRoll || e.at >= prevRoll.at)) {
-          for (const l of e.card.lines)
-            animateRoll(
-              l.roll.values,
-              l.roll.label,
+        if (e.card && (prior.has(e.id) || !prevRoll || e.at >= prevRoll.at)) {
+          const from = prior.get(e.id) ?? 0;
+          if (e.card.lines.length > from)
+            animateAction(
+              { ...e.card, lines: e.card.lines.slice(from) },
               e.sender === me.id,
               e.dice,
             );

@@ -10,10 +10,16 @@ import { face, followIdentity } from "./identity";
 import {
   bindDice,
   animateRoll,
+  animateAction,
   prefs,
   type Player as Contact,
 } from "./players";
-import { amount, type Card, type RequestAction } from "./actions";
+import {
+  rollDeferredDamage,
+  amount,
+  type Card,
+  type RequestAction,
+} from "./actions";
 export type Entry = {
   card?: Card;
   id: string;
@@ -107,7 +113,7 @@ export function submitAction(
     token: req.token,
     card,
   });
-  for (const line of card.lines) animateRoll(line.roll.values, line.roll.label);
+  animateAction(card);
 }
 export function approveEffect(
   entry: Entry,
@@ -391,7 +397,11 @@ export function setupChat(w: Workspace) {
     const entries = session?.feed ?? local;
     const latest = entries.at(-1)?.id ?? "empty";
     const stamp = JSON.stringify([
-      entries.map((e) => [e.id, e.card?.targets.map((t) => t.applied)]),
+      entries.map((e) => [
+        e.id,
+        e.card?.lines.length,
+        e.card?.targets.map((t) => t.applied),
+      ]),
       session?.contacts,
       prefs,
       w.list.map((p) => [p.id, p.revision]),
@@ -619,6 +629,22 @@ export function setupChat(w: Workspace) {
               }),
             );
         };
+        if (
+          !form.hidden &&
+          card.deferredDamage?.length &&
+          card.request &&
+          (w.referee || item.sender === session?.me.id)
+        ) {
+          const button = make(box, "button", "Roll damage anyway");
+          button.onclick = () => {
+            if (session) {
+              session.send({ op: "rollDamage", entry: item.id });
+            } else if (card.deferredDamage) {
+              animateAction({ ...card, lines: rollDeferredDamage(card) });
+              persistLocal();
+            }
+          };
+        }
         const change = amount(card);
         if (change)
           for (const t of card.targets) {

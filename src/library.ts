@@ -1,3 +1,4 @@
+import { searchIndex } from "./searchTerms.ts";
 import type { Workspace } from "./storage";
 import type { Page } from "./packages/registry";
 import { isType } from "./packages/policy.ts";
@@ -53,6 +54,7 @@ export function lookup(
 ) {
   const q = term.trim().toLowerCase();
   if (!q && !base && !group) return [];
+  const find = searchIndex(q, w);
   const rank = (e: Entry) =>
     e.title.toLowerCase() === q
       ? 0
@@ -66,7 +68,7 @@ export function lookup(
         (!group ||
           (group.packageId === e.packageId && group.group === e.group)) &&
         (!base || isType(e.typeId, base)) &&
-        (e.title + " " + e.group + " " + e.typeId).toLowerCase().includes(q),
+        find(e.title + " " + e.group + " " + e.typeId) >= 0,
     )
     .sort((a, b) => rank(a) - rank(b) || a.title.localeCompare(b.title))
     .slice(0, limit);

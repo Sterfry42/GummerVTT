@@ -196,6 +196,11 @@ register({
   id: pkg,
   actions: fiveActions,
   verdict,
+  misses: (value) => value === "Miss",
+  searchAliases: [
+    ["ac", "armor class"],
+    ["dc", "difficulty class"],
+  ],
   name: "5e Revised",
   version: "6.1.2",
   types: templates,

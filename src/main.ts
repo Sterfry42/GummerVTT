@@ -1,3 +1,4 @@
+import { searchIndex } from "./searchTerms.ts";
 import { sceneObjectsUI } from "./sceneObjects";
 import { openPageSheet } from "./entityUI";
 import { propertyField } from "./controls";
@@ -187,6 +188,7 @@ function scenePicker() {
   }
   function draw() {
     list.replaceChildren();
+    const matchScene = searchIndex(search.value, ws);
     const paths = scenes()
       .map((p) => {
         const path: string[] = [];
@@ -198,11 +200,7 @@ function scenePicker() {
           path.unshift(node.title);
         return { p, folder: path.join(" / ") };
       })
-      .filter(({ p, folder }) =>
-        (folder + " " + p.title)
-          .toLowerCase()
-          .includes(search.value.trim().toLowerCase()),
-      )
+      .filter(({ p, folder }) => matchScene(folder + " " + p.title) >= 0)
       .sort(
         (a, b) =>
           a.folder.localeCompare(b.folder) ||
@@ -760,12 +758,13 @@ function palette(commands = false) {
         );
     if (!cmd) {
       const q = field.value.trim().toLowerCase();
+      const matchName = searchIndex(q, ws);
       if (ws.layout.tabletop && q) {
         const board = ws.boards.get(ws.active.boardId ?? "");
         const shell = document.querySelector("#content.full .tabletop");
         options.unshift(
           ...(board?.tokens ?? [])
-            .filter((t) => !t.instance && t.name.toLowerCase().includes(q))
+            .filter((t) => !t.instance && matchName(t.name) >= 0)
             .map((t) => ({
               label: t.name,
               portraitToken: t,
@@ -786,7 +785,7 @@ function palette(commands = false) {
         );
         options.push(
           ...scenes()
-            .filter((p) => p.title.toLowerCase().includes(q))
+            .filter((p) => matchName(p.title) >= 0)
             .map((p) => ({
               label: p.title,
               hint: "Scene",
@@ -909,9 +908,8 @@ function find() {
     results.replaceChildren();
     if (onlyScenes) {
       const term = input("search").value.trim().toLowerCase();
-      for (const scene of scenes().filter((p) =>
-        p.title.toLowerCase().includes(term),
-      )) {
+      const findScene = searchIndex(term, ws);
+      for (const scene of scenes().filter((p) => findScene(p.title) >= 0)) {
         const b = button(
           results,
           scene.title,

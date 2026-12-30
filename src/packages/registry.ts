@@ -54,6 +54,8 @@ export type PageType = {
   suggested: string[];
 };
 interface Package {
+  searchAliases?: string[][];
+  misses?: (verdict?: string) => boolean;
   actions?: import("../actions.ts").Provider;
   verdict?: (
     lines: import("../actions.ts").ResultLine[],
