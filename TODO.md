@@ -82,6 +82,8 @@ Build a 5e character from a blank page to a playable sheet. Let players browse c
 
 ### Ideas for later
 
+- [ ] **Secret Snake command.** Show it only in the command palette while in Tabletop with a scene background. Hide it in Notebook and on scenes without a background. Reuse the snake and apple sprites, sprite logic, a few animations and basic movement, eating and growth from Snake for the Modern Gamer. Play directly on the board with the background edges as walls, tokens as obstacles and a small score display.
+
 - [ ] **World maps.** Pin locations to a persistent map and open their pages or scenes.
 - [ ] **Graph view.** Explore connections between campaign pages and zoom in on a single page’s neighbors.
 - [ ] **Encounter prefab pages.** Prepare a reusable cast and layout, then drop it into a scene with fresh token state.
