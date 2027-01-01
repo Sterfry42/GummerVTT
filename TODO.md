@@ -18,7 +18,10 @@ Build a 5e character from a blank page to a playable sheet. Let players browse c
 
 ### Rules browser and shared layout
 
-- [ ] **Make panels discoverable.** Give common tools a visible way to open or regain focus in both modes, even after the last dock closes. Explore a compact activity bar and an Add panel control alongside dock tabs. Respect saved positions and floating panels. Keep layout recovery reachable through the command palette.
+- [ ] **Make panels discoverable.** Add a 40–44 px right activity bar in both modes. Open or focus tools where they already live, including floating windows. Keep it usable when all docks are closed. Offer Add panel beside dock tabs and retain layout recovery in the palette.
+- [ ] **Make navigation a panel.** Dock the existing sidebar on the left by default. Let users move, float, collapse and reopen it like other tools. Allow browsing the full page tree or just scenes in either mode. Preserve the chosen filter and expansion state.
+- [ ] **Keep panels across modes.** Share panel availability and layout across Notebook and Tabletop within the campaign. Separate each panel’s data source from the center view. Respect permissions and handle missing context inside the panel. Verify that switching modes keeps open tabs, positions and pinned references without creating duplicates.
+- [ ] **Run combat from Notebook.** Separate encounter state and turn commands from the rendered board. Keep the encounter’s scene visible in the tracker while browsing unrelated notes. Let a GM advance turns and open sheets without leaving the page. Provide an explicit way to open the scene for map interactions. Test local and hosted play, including player permissions, multiple scenes and ending combat.
 
 - [ ] **Browse rules by topic.** Show collapsible chapters and sections within the selected package. For example, expand Actions to see Bonus Actions and Reactions. Show the chapter once, shorten row labels and distinguish editions where they overlap. Keep ungrouped entries reachable.
 - [ ] **Search across collapsed groups.** Match both topic and title, show the section path on results and restore the previous expansion and scroll position when search clears. Make the active Rules filter clear even when the type selector says All entities.
