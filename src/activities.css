@@ -1,0 +1,365 @@
+#center,
+.workStack,
+.workBody,
+.dockGroup,
+.activityRail,
+.activityIcons,
+.tabStrip {
+  display: flex;
+  min-height: 0;
+  min-width: 0;
+}
+#center,
+.workStack,
+.workBody {
+  flex: 1;
+  position: relative;
+}
+#center,
+.workStack,
+.dockGroup,
+.activityRail,
+.activityIcons {
+  flex-direction: column;
+}
+#workspace #desk #sidebar {
+  position: static;
+  inset: auto;
+  display: flex;
+  width: 100%;
+  height: auto;
+  min-height: 0;
+  flex: 1;
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+  transform: none;
+}
+#sidebar #treeFilter {
+  padding: 6px 9px;
+  border-radius: 6px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  color: var(--ink);
+}
+#sidebar .sectionlabel {
+  margin: 8px 0 4px 6px;
+}
+#desk #bar {
+  position: relative;
+  gap: 4px;
+  flex-wrap: nowrap;
+}
+#desk #bar #brand {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 17px;
+  font-weight: 800;
+  color: var(--ink);
+}
+#bar #brand svg {
+  width: 26px;
+  height: 26px;
+  color: var(--mint);
+}
+#desk #bar #quickOpen {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  margin: 0;
+  width: clamp(36px, 100% - 980px, 480px);
+  min-width: 0;
+}
+#bar #saved {
+  max-width: 132px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#bar #session {
+  max-width: 130px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.activityRail {
+  width: 44px;
+  background: var(--side);
+  border-left: 1px solid var(--line);
+  padding: 5px 0;
+  align-items: center;
+  gap: 3px;
+  flex: none;
+  overflow: auto;
+  scrollbar-width: none;
+}
+.activityIcons {
+  overflow: auto;
+  scrollbar-width: none;
+  gap: 3px;
+}
+.activityRail button {
+  display: grid;
+  place-items: center;
+  position: relative;
+  color: var(--dim);
+  border-radius: 7px;
+  width: 36px;
+  height: 38px;
+  flex: none;
+  padding: 0;
+}
+.activityRail button:hover,
+.activityRail button[aria-pressed="true"] {
+  color: var(--mint);
+  background: var(--tint);
+}
+.activityRail svg {
+  width: 20px;
+  height: 20px;
+  stroke-width: 1.7;
+}
+.activityRail button.isOpen:before {
+  content: "";
+  width: 2px;
+  height: 18px;
+  background: currentColor;
+  position: absolute;
+  right: 0;
+  border-radius: 4px;
+}
+.activityRail .yourTurn:after {
+  content: "";
+  position: absolute;
+  right: 4px;
+  top: 4px;
+  background: var(--mint);
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+.activityRail #chatTab[data-unread]:not([data-unread=""]):after {
+  position: absolute;
+  right: 0;
+  top: 0;
+}
+.activityRail > button:nth-last-child(2) {
+  margin-top: auto;
+}
+#desk .boardDock {
+  position: relative;
+  max-width: 38%;
+  border: 0;
+}
+#desk .boardDock.bottom {
+  flex-direction: row;
+  max-width: 100%;
+}
+.dockGroup {
+  position: relative;
+  flex: 1 1 0%;
+  border: 1px solid var(--line);
+  background: var(--side);
+}
+#desk .dockTabs {
+  border-bottom: 1px solid var(--line);
+  gap: 0;
+  align-items: center;
+  overflow: hidden;
+  padding: 3px 5px;
+}
+.tabStrip {
+  position: relative;
+  flex: 1;
+  overflow: auto;
+  align-items: center;
+  scrollbar-width: thin;
+}
+#desk .dockTabs button {
+  border: 0;
+  background: transparent;
+  min-width: 23px;
+  padding: 6px 5px;
+  min-height: 29px;
+}
+#desk .dockTabs [data-tab],
+.activityRail button,
+.groupGrip {
+  touch-action: none;
+  user-select: none;
+}
+#desk .dockTabs [data-tab] {
+  cursor: grab;
+  max-width: 170px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#desk .dockTabs button:hover,
+#desk .dockTabs button[aria-pressed="true"] {
+  background: var(--tint);
+  color: var(--mint);
+}
+#desk .dockTabs [aria-pressed="true"] + button {
+  margin-left: 1px;
+  color: var(--dim);
+}
+#desk .entityDrawer.panel:not([data-dock="float"]) {
+  flex: 1 1 0%;
+}
+#desk .entityDrawer.panel[data-dock="float"].folded > .floatTabs {
+  display: flex;
+}
+#desk .entityDrawer.panel[data-dock="float"].folded {
+  padding: 3px;
+}
+#desk .entityDrawer.panel:not([data-dock="float"]) > .floatGrip {
+  display: none;
+}
+#desk .entityDrawer.panel > .entityList {
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+}
+#desk .entityDrawer.panel .entityList > button {
+  flex: none;
+  text-align: left;
+  padding: 7px;
+}
+.groupGrip {
+  background: var(--line);
+  flex: none;
+  height: 5px;
+  cursor: ns-resize;
+}
+.bottom > .groupGrip {
+  width: 5px;
+  height: auto;
+  cursor: ew-resize;
+}
+.groupGrip:hover,
+.groupGrip:focus-visible {
+  background: var(--mint);
+}
+#desk .dockGroup.minGroup {
+  flex: 0 0 38px !important;
+}
+#desk .boardDock:not(.bottom).folded .dockTabs,
+#desk .bottom .minGroup .dockTabs {
+  writing-mode: vertical-rl;
+  height: 100%;
+  padding: 4px;
+}
+#desk .boardDock:not(.bottom).folded .dockTabs button,
+#desk .bottom .minGroup .dockTabs button {
+  height: auto;
+}
+#desk .bottom.folded .minGroup .dockTabs {
+  writing-mode: horizontal-tb;
+}
+#desk .bottom.folded .minGroup {
+  flex: 1 !important;
+}
+#desk .boardDock:has(.fullGroup),
+#desk .boardRow:has(.fullGroup) {
+  position: static;
+  overflow: visible;
+}
+#desk .dockGroup.fullGroup,
+#desk .panel.fullPanel[data-dock="float"] {
+  position: absolute;
+  inset: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  z-index: 30 !important;
+}
+#desk .panel.fullPanel[data-dock="float"] {
+  width: calc(100% - 44px) !important;
+}
+.dropPreview {
+  pointer-events: none;
+  position: fixed;
+  border: 2px solid var(--mint);
+  background: color-mix(in srgb, var(--mint) 18%, transparent);
+  z-index: 999;
+  border-radius: 6px;
+}
+@media (max-width: 1170px) {
+  #bar #saved:not(.danger),
+  #brand span,
+  #quickOpen kbd {
+    display: none;
+  }
+  #desk #bar #quickOpen {
+    width: clamp(36px, 100% - 780px, 340px);
+  }
+}
+@media (max-width: 890px) {
+  #bar #perspective span,
+  #bar #quickOpen span {
+    display: none;
+  }
+  #desk #bar #quickOpen {
+    width: 34px;
+  }
+  #desk #bar {
+    padding: 0 4px;
+    gap: 0;
+  }
+  #bar #session {
+    max-width: 85px;
+  }
+}
+@media (max-width: 565px) {
+  #desk #bar #quickOpen {
+    position: static;
+    transform: none;
+    flex: none;
+  }
+  #desk #bar {
+    overflow: auto;
+  }
+  #desk #bar button {
+    padding: 0 4px;
+  }
+  .activityRail {
+    width: 38px;
+  }
+}
+
+#desk .dockTabs.floatTabs [data-tab] {
+  margin-right: auto;
+}
+#desk .dockGroup:not(.minGroup) > .dockTabs {
+  min-height: 36px;
+}
+#desk .workBody .activityRail button {
+  font-size: 11px;
+}
+#desk .boardDock.folded > .dockGrip {
+  display: none;
+}
+@media (max-width: 840px) {
+  #desk .boardRow .boardDock:not(.folded) {
+    height: 100%;
+    max-width: calc(100% - 48px);
+    z-index: 16;
+  }
+  #desk .boardRow .boardDock:not(.folded):focus-within {
+    z-index: 17;
+  }
+  #desk .boardRow .boardDock.folded {
+    display: none;
+  }
+  #desk .boardRow .boardDock:has(.fullGroup) {
+    position: static;
+  }
+}
+@media (max-width: 740px) {
+  #bar #session {
+    max-width: 58px;
+  }
+  #bar #theme {
+    display: none;
+  }
+}

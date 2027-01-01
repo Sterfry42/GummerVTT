@@ -12,6 +12,14 @@ A GM acts as McGummer, selects Bandit 2 and chooses **Attack → Warhammer**. Th
 - **Offer several paths to one operation.** Reuse permissions, validation, configuration, execution, undo and reporting. Give each control a reason to occupy space.
 - **Keep temporary controls temporary.** Change the current controls as the task changes. Leave the user's pinned references and layout alone.
 
+## Workspace and panels
+
+Modes change the primary view. Panels belong to the workspace. Keep the header and activity bar available across Notebook and Tabletop. Center search on the window when space permits. The logo goes home and its context menu changes the mark.
+
+The activity bar opens tools wherever they live. Docks own dimensions and tab order. Panels own content. Keep encounter and scene context independent of the open document. A mode change preserves placement, visibility and active tabs. Pinning a reference to Notecards remains a separate action.
+
+Every panel must be movable, closable and recoverable. Provide menu equivalents to dragging, preview destinations before dropping, and let Escape cancel. Preserve a usable center area and offer layout reset from settings and commands.
+
 ## One character, one sheet
 
 **Open sheet** goes directly to the preferred full sheet for that character. Double-click a token, press Enter with it selected, or use Open sheet in its menu. A player can open their own sheet in one click from their existing character identity, even when their token is off the board. Reuse an open sheet and focus it.

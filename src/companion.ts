@@ -246,9 +246,7 @@ export function companion(call: HTMLElement) {
     mood("");
     menu.innerHTML = "<strong>McGummer</strong>";
     option("Help me with this", () => {
-      const controls =
-        document.querySelector<HTMLButtonElement>("#content #help");
-      if (playing() && controls) controls.click();
+      if (playing()) window.dispatchEvent(new Event("workspace-help"));
       else
         help(
           "Notebook",
@@ -263,7 +261,7 @@ export function companion(call: HTMLElement) {
     option("Gummer guide", () =>
       help(
         "Gummer guide",
-        "Search by title with Ctrl or Cmd + P. Type > for commands, or enter d20 to roll. Browse Libraries in either mode. Open Panels on the board to pin tools. Drag me to move me, click to pet or interrupt me, and double-click for a nap.",
+        "Search by title with Ctrl or Cmd + P. Type > for commands, or enter d20 to roll. Browse Libraries in either mode. Use the right activity bar to open tools. Drag tabs to move or split them. Drag me to move me, click to pet or interrupt me, and double-click for a nap.",
       ),
     );
     option("Pet McGummer", pat);

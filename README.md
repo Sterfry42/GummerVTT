@@ -78,8 +78,8 @@ Use **Change target** while reviewing an action. Escape cancels a targeting step
 
 
 - Type `/` for blocks, `@` for a page link or `[[` to find a page. Drag a block by its grip. Right-click a page or block grip to copy a reference.
-- Open **Panels** to dock, float or close tools. Drag an edge to resize, use the minus button to collapse a dock, or right-click a panel title to lock placement. Pin a sheet across scenes separately.
-- Choose **Add to Notecards** beside the page actions for a page or heading. You can also drag a page or the **Add to Notecards** handle on a floating sheet into **Panels → Notecards**. Use **+ Add** to search, drag cards to reorder, and use **⋯** to choose fields, resize, move, duplicate or remove a card. Closing the panel keeps your collection.
+- Use the right activity bar to open tools in either mode. Drag a tab to reorder, drop on a workspace edge to dock, or drop over the board or document to float. Drop near the top or bottom of a side panel to split it. The bottom dock splits left and right. Drag dividers to resize. Right-click a tab for placement options, double-click to maximize and press Escape to restore. Workspace settings includes **Reset workspace layout**.
+- Choose **Add to Notecards** beside the page actions for a page or heading. You can also drag a page or the **Add to Notecards** handle on a floating sheet into **Notecards**. Use **+ Add** to search, drag cards to reorder, and use **⋯** to choose fields, resize, move, duplicate or remove a card. Closing the panel keeps your collection.
 - In Tabletop, click the scene name to find or create a scene. Use its gear to choose a map and adjust the grid. Drag a placeable entity from **Entity Browser** onto the board. Select a token for quick actions or right-click for more.
 - Choose an audience in **Chat**, then try `/r 2d6 + 3`. **Player & dice** controls your appearance and dice effects. **Show rolls** changes the animation you see, independently of who receives the result.
 
@@ -91,7 +91,7 @@ Use **Change target** while reviewing an action. Escape cancels a targeting step
 | Ctrl/Cmd+Shift+P or F1 | Find commands, including **Open Notecards** |
 | Ctrl/Cmd+K | Search the workspace, including text matches |
 | Alt+Left / Right | Navigate workspace history |
-| Ctrl/Cmd+B | Toggle the sidebar outside text fields |
+| Ctrl/Cmd+B | Toggle Navigation outside text fields |
 | Alt+/ | Open block actions in the editor |
 | V / H / M | Select, pan or measure on the board |
 | T | Open Entity Browser |

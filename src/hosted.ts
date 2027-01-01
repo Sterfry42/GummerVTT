@@ -861,6 +861,8 @@ export function joinHosted(
       if (!full && ((!own && changed) || pagesChanged)) syncBoard(id);
     }
     if (eventsChanged) window.dispatchEvent(new Event("combat-update"));
+    else if (!full && !w.layout.tabletop)
+      window.dispatchEvent(new Event("workspace-board-data"));
     const prevRoll = state?.feed?.at(-1);
     const prior = new Map(
       state?.feed?.map((e) => [e.id, e.card?.lines.length ?? 0]),

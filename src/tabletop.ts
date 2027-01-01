@@ -497,7 +497,7 @@ export function mountBoard(
   window.addEventListener("property-update", render);
   const turns = inline
     ? undefined
-    : tracker(library!.panels, ws, table, locate, notify, render);
+    : tracker(library!.panels, ws, board, table, locate, notify, render);
   const play = inline
     ? undefined
     : installActions(ws, {
@@ -1245,12 +1245,6 @@ export function mountBoard(
   click("plus", () => table.scaleAt(table.zoom * 1.2));
   click("percent", () => table.scaleAt(1));
   click("fit", () => table.fit());
-  click("help", () =>
-    modal(
-      "Controls",
-      "<label>Cycle tokens<b>[ / ]</b></label><label>Move token<b>Drag or arrows</b></label><label>Deselect<b>Esc</b></label><label>Pan without selection<b>Arrows</b></label><label>Zoom<b>+ / −</b></label><label>Open sheet<b>Double-click or Enter</b></label><label>Edit token<b>Selection or Scene Contents</b></label><label>Pan<b>Right / middle drag or Space + drag</b></label><label>Select group<b>Drag empty space · Shift adds</b></label><label>Focus selection<b>G · Shift + G keeps zoom</b></label><label>Attack in combat<b>Drag onto enemy · Shift moves</b></label><label>Place again<b>Shift + click</b></label><label>Configure rolls<b>Hold Shift</b></label><label>Zoom<b>Scroll or pinch</b></label><label>Select / Pan / Measure<b>V / H / M</b></label><label>Entity Browser<b>T</b></label><label>Duplicate<b>Ctrl / ⌘ D</b></label><label>Delete selected<b>Delete</b></label><label>Toggle snap<b>S</b></label><label>Ignore snap<b>Alt + drag</b></label><label>Flip token<b>F</b></label><label>Act as (GM)<b>Ctrl / ⌘ + click</b></label><label>Context menu<b>Shift + F10</b></label><label>Back / forward<b>Alt + ← / →</b></label><label>Cancel movement<b>Esc</b></label><label>Rings<b>White selected · Gold turn · Arrow above actor</b></label><label>Recenter<b>Shift + F</b></label><label>Board files<b>Scene menu & settings</b></label>",
-    ),
-  );
   const tools = shell.querySelectorAll<HTMLButtonElement>("[data-tool]");
   function select(tool: Tool) {
     if (table.tool !== tool) {
@@ -1579,4 +1573,11 @@ const listeners = new Map<string, Set<() => void>>();
 export function syncBoard(id: string) {
   window.dispatchEvent(new CustomEvent("scene-objects", { detail: id }));
   for (const refresh of listeners.get(id) ?? []) refresh();
+}
+
+export function showShortcuts() {
+  modal(
+    "Help & shortcuts",
+    "<label>Quick open<b>Ctrl / ⌘ P</b></label><label>Commands<b>Ctrl / ⌘ Shift P</b></label><label>Navigation<b>Ctrl / ⌘ B</b></label><label>Move panels<b>Drag tabs or right-click</b></label><label>Cycle tokens<b>[ / ]</b></label><label>Move token<b>Drag or arrows</b></label><label>Deselect<b>Esc</b></label><label>Pan without selection<b>Arrows</b></label><label>Zoom<b>+ / −</b></label><label>Open sheet<b>Double-click or Enter</b></label><label>Edit token<b>Selection or Scene Contents</b></label><label>Pan<b>Right / middle drag or Space + drag</b></label><label>Select group<b>Drag empty space · Shift adds</b></label><label>Focus selection<b>G · Shift + G keeps zoom</b></label><label>Attack in combat<b>Drag onto enemy · Shift moves</b></label><label>Place again<b>Shift + click</b></label><label>Configure rolls<b>Hold Shift</b></label><label>Zoom<b>Scroll or pinch</b></label><label>Select / Pan / Measure<b>V / H / M</b></label><label>Entity Browser<b>T</b></label><label>Duplicate<b>Ctrl / ⌘ D</b></label><label>Delete selected<b>Delete</b></label><label>Toggle snap<b>S</b></label><label>Ignore snap<b>Alt + drag</b></label><label>Flip token<b>F</b></label><label>Act as (GM)<b>Ctrl / ⌘ + click</b></label><label>Context menu<b>Shift + F10</b></label><label>Back / forward<b>Alt + ← / →</b></label><label>Cancel movement<b>Esc</b></label><label>Rings<b>White selected · Gold turn · Arrow above actor</b></label><label>Recenter<b>Shift + F</b></label><label>Board files<b>Scene menu & settings</b></label>",
+  );
 }
