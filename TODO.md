@@ -16,6 +16,26 @@ Build a 5e character from a blank page to a playable sheet. Let players browse c
 - [ ] Write choices into ordinary character tables, Statistics and Collections. Preserve manual edits and custom items when reopening the builder or leveling up. Avoid maintaining a separate builder-only character.
 - [ ] Playtest a noncaster and a spellcaster from creation through level-up. Pause midway to read a rule, resume, edit equipment in Notebook, then use an action on the tabletop. Record friction in WORKFLOWS.md.
 
+### Rules browser and shared layout
+
+- [ ] **Browse rules by topic.** Show collapsible chapters and sections within the selected package. For example, expand Actions to see Bonus Actions and Reactions. Show the chapter once, shorten row labels and distinguish editions where they overlap. Keep ungrouped entries reachable.
+- [ ] **Search across collapsed groups.** Match both topic and title, show the section path on results and restore the previous expansion and scroll position when search clears. Make the active Rules filter clear even when the type selector says All entities.
+- [ ] **Center search in the window.** Keep the command palette launcher centered across Notebook and Tabletop as either sidebar opens, closes or resizes. Try a full-width header with the Gummer logo above the left rail. Let search shrink before controls overlap on narrow windows.
+- [ ] **Check spacing across modes.** Compare title and button alignment, panel gutters, margins and vertical centering in the browser, scene settings, Notebook board preview and Tabletop. Test both sidebar states and narrow widths.
+
+### Scene settings and map alignment
+
+- [ ] **Group scene settings.** Keep name and notes together. Give Map its own section for background import, replacement, removal, grid visibility, opacity, alignment and snapping. Offer alignment immediately after import and when reopening an existing map.
+- [ ] **Fit grid to map.** Drag across a known 3×3 area to set cell size and both offsets. Preview across the whole board, nudge the origin, adjust scale and confirm or cancel. Preserve the original image and token positions. Verify snapping and measurements after zooming and reloading.
+- [ ] **Suggest grid alignment.** Analyze the source image before drawing the VTT overlay. Look for repeated horizontal and vertical edges across multiple regions despite color changes, margins and gaps. Estimate spacing and origin separately. Check for half or double spacing and conflicting local textures. Offer a preview, manual 3×3 calibration or gridless play when uncertain. Try explicit grids, faint tiles and a gridless furnished bar.
+- [ ] **Review scene export.** Consider moving .gum to More → Export board. Test a round trip into another campaign with a background, grid, tokens, art and linked characters. Explain what travels and what needs relinking before deciding whether to retire it.
+
+### Next tabletop feature — walls and lighting
+
+- [ ] **Default to open vision.** An ordinary scene is visible without per-token setup. Adding walls automatically blocks sight beyond them from the player's controlled token. Verify player views, multiple controlled tokens, GM preview and open doorways. Keep lighting optional and define how darkness and light sources interact with walls.
+- [ ] **Make walls easy to correct.** Support drawing, joining, splitting, dragging and deleting segments, marking doors, toggling snap and undoing edits. Preview sight from a token while editing.
+- [ ] **Suggest walls from the map.** Experiment with long connected boundaries and repeated wall thickness. Show editable candidates before they affect vision. Let GMs accept or reject sections and clear the suggestion. Test the bar counter, tables, windows and door gaps as likely errors.
+
 ### UI, commands and recovery
 
 - [ ] **Rebuild the existing interface with shared controls.** Inventory one-off implementations across Notebook, Tabletop, sheets, dialogs and panels. Migrate them to the same base components and remove redundant handlers and styles.
