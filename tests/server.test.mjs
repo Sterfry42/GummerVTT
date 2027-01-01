@@ -146,7 +146,7 @@ test(
     owner.send({
       op: "profile",
       seq: 405,
-      profile: { display: "Keeper", skin: "Ember", theme: "ocean" },
+      profile: { display: "Keeper", skin: "Ember", theme: "tavern" },
     });
     await owner.next((x) => x.ack === 405);
     const second = await client(
@@ -157,7 +157,7 @@ test(
     );
     assert.equal(second.first.profile.skin, "Ember");
     assert.equal(second.first.profile.display, "Keeper");
-    assert.equal(second.first.profile.theme, "ocean");
+    assert.equal(second.first.profile.theme, "tavern");
     second.s.close();
     assert(!JSON.stringify(owner.first).includes("Other campaign"));
     async function invite(name) {

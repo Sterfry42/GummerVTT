@@ -9,6 +9,41 @@ body[data-theme="studio"] {
   --line: #ffffff20;
   --tint: #80cfff1c;
 }
+body[data-theme="tavern"] {
+  --side: #30201c;
+  --paper: #211817;
+  --surface: #3b2822;
+  --top: #40231d;
+  --ink: #fff6df;
+  --dim: #d5bba5;
+  --mint: #ff9e72;
+  --line: #ffc99030;
+  --hover: #ffc98b12;
+  --tint: #ed482d30;
+  --ember: #ed482d;
+}
+body[data-theme="tavern"] :is(#bar, .homeBar) {
+  box-shadow: inset 0 -2px var(--ember);
+}
+body[data-theme="tavern"]
+  :is(#brand, .brand, .lobbyMark)
+  svg:has(path[fill-rule="evenodd"]) {
+  background: url("./marks/TwinLocks.svg") center / contain no-repeat;
+  fill: transparent;
+}
+body[data-theme="tavern"] .activityRail button.isOpen::before {
+  background: var(--ember);
+}
+body[data-theme="tavern"] #tabs .tab.selected {
+  box-shadow: inset 0 2px var(--ember);
+}
+body[data-theme="tavern"] :is(button.accent, button[data-tool].active) {
+  background: var(--mint);
+  color: #30150d;
+}
+body[data-theme="tavern"] button.accent:hover {
+  background: #ffc499;
+}
 body[data-theme="ocean"] {
   --side: #101c31;
   --paper: #14243c;

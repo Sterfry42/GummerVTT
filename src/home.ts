@@ -15,6 +15,7 @@ import { preferences } from "./preferences";
 import { prefs, saveProfile } from "./players";
 export const themes = [
   ["studio", "Studio", "#272727", "#4e4e4e", "#90d7ff"],
+  ["tavern", "Tavern", "#30201c", "#211817", "#ed482d"],
   ["dark", "Dark", "#14161b", "#1b1e24", "#85efcd"],
   ["ocean", "Midnight blue", "#101c31", "#172a46", "#8bcafa"],
   ["light", "Light", "#ecf0f3", "#ffffff", "#006451"],

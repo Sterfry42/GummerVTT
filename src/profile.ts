@@ -55,7 +55,7 @@ export function normalize(raw: Partial<Profile> = {}): Profile {
     visibility: ["Mine", "Off"].includes(raw.visibility!)
       ? raw.visibility!
       : "Everyone",
-    theme: ["studio", "dark", "ocean", "christmas", "light"].includes(
+    theme: ["studio", "dark", "ocean", "tavern", "christmas", "light"].includes(
       raw.theme!,
     )
       ? raw.theme!

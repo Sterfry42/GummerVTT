@@ -4,7 +4,7 @@ import { openPageSheet } from "./entityUI";
 import { confirmAction } from "./popup";
 import { face } from "./identity";
 import { isType } from "./packages/policy";
-import { appearance } from "./home";
+import { appearance, themes } from "./home";
 import { install, type Schema } from "./catalog";
 import { notify, syncBoard } from "./tabletop";
 
@@ -132,13 +132,7 @@ export async function lobby() {
     const mark = el(card, "div", "", "lobbyMark");
     mark.append(document.querySelector("#brand svg")!.cloneNode(true));
     el(mark, "strong", "Gummer");
-    const appearance = select(mark, "Appearance", [
-      ["studio", "Studio"],
-      ["light", "Light"],
-      ["dark", "Dark"],
-      ["ocean", "Midnight blue"],
-      ["christmas", "Christmas"],
-    ]);
+    const appearance = select(mark, "Appearance", themes);
     appearance.value = document.body.dataset.theme ?? "studio";
     appearance.onchange = () => {
       document.body.dataset.theme = appearance.value;
