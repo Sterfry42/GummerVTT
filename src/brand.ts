@@ -1,18 +1,22 @@
+import twinLocks from "./marks/TwinLocks.svg?raw";
+import original from "./marks/Original.svg?raw";
 import loop from "./marks/Loop.svg?raw";
 import drift from "./marks/Drift.svg?raw";
 import plait from "./marks/Plait.svg?raw";
 import { $, modal, dialog } from "./tabletop";
 
-const designs = [
+const alternatives = [
+  ["Twin Locks Color", twinLocks],
   ["Loop", loop],
   ["Drift", drift],
   ["Plait", plait],
+  ["Original", original],
 ];
 export function brand() {
   const brand = $("brand");
-  const original = brand.querySelector("svg")!.outerHTML;
-  const marks = [...designs, ["Original", original]];
-  let current = 3;
+  const mono = brand.querySelector("svg")!.outerHTML;
+  const marks = [["Twin Locks", mono], ...alternatives];
+  let current = 0;
   try {
     const saved = localStorage.getItem("gummer.mark");
     const found = marks.findIndex(([name]) => saved === name);
@@ -25,9 +29,10 @@ export function brand() {
     const [name, svg] = marks[i];
     brand.innerHTML = svg + "<span>Gummer</span>";
     brand.title = "Home · Right-click to change logo (" + name + ")";
+    const favicon = svg === mono ? twinLocks : svg;
     icon.href =
       "data:image/svg+xml," +
-      encodeURIComponent(svg.replaceAll("currentColor", "#85efcd"));
+      encodeURIComponent(favicon.replaceAll("currentColor", "#85efcd"));
   }
   show(current);
   brand.oncontextmenu = (event) => {
