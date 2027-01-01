@@ -18,6 +18,8 @@ Build a 5e character from a blank page to a playable sheet. Let players browse c
 
 ### Rules browser and shared layout
 
+- [ ] **Make panels discoverable.** Give common tools a visible way to open or regain focus in both modes, even after the last dock closes. Explore a compact activity bar and an Add panel control alongside dock tabs. Respect saved positions and floating panels. Keep layout recovery reachable through the command palette.
+
 - [ ] **Browse rules by topic.** Show collapsible chapters and sections within the selected package. For example, expand Actions to see Bonus Actions and Reactions. Show the chapter once, shorten row labels and distinguish editions where they overlap. Keep ungrouped entries reachable.
 - [ ] **Search across collapsed groups.** Match both topic and title, show the section path on results and restore the previous expansion and scroll position when search clears. Make the active Rules filter clear even when the type selector says All entities.
 - [ ] **Center search in the window.** Keep the command palette launcher centered across Notebook and Tabletop as either sidebar opens, closes or resizes. Try a full-width header with the Gummer logo above the left rail. Let search shrink before controls overlap on narrow windows.
@@ -27,7 +29,7 @@ Build a 5e character from a blank page to a playable sheet. Let players browse c
 
 - [ ] **Group scene settings.** Keep name and notes together. Give Map its own section for background import, replacement, removal, grid visibility, opacity, alignment and snapping. Offer alignment immediately after import and when reopening an existing map.
 - [ ] **Fit grid to map.** Drag across a known 3×3 area to set cell size and both offsets. Preview across the whole board, nudge the origin, adjust scale and confirm or cancel. Preserve the original image and token positions. Verify snapping and measurements after zooming and reloading.
-- [ ] **Suggest grid alignment.** Analyze the source image before drawing the VTT overlay. Look for repeated horizontal and vertical edges across multiple regions despite color changes, margins and gaps. Estimate spacing and origin separately. Check for half or double spacing and conflicting local textures. Offer a preview, manual 3×3 calibration or gridless play when uncertain. Try explicit grids, faint tiles and a gridless furnished bar.
+- [ ] **Align imported maps automatically.** Follow the map alignment decision below. Test explicit grids with margins and changing line colors, faint tiles, conflicting patterns in a furnished bar and images without usable cues. Check manual overrides and reopening a saved scene.
 - [ ] **Review scene export.** Consider moving .gum to More → Export board. Test a round trip into another campaign with a background, grid, tokens, art and linked characters. Explain what travels and what needs relinking before deciding whether to retire it.
 
 ### Next tabletop feature — walls and lighting
@@ -144,6 +146,16 @@ For each story ask “I want X. I would try Y. What do I see? How do I finish? H
 ## 2. Design decisions for open work
 
 Keep agreed directions here until the work ships. Then move lasting guidance to DESIGN.md or ARCHITECTURE.md and remove the planning note.
+
+### Map alignment on import
+
+Make a new map playable immediately. Analyze the original image locally, before drawing the board grid. Apply the best available fit without a confirmation dialog. Distinguish a detected grid from a suggested scale in the UI.
+
+1. **Detect a drawn grid first.** Look for repeated horizontal and vertical edges across regions, allowing changes in contrast, gaps and margins. Estimate fractional cell size and independent X/Y offsets. Check half and double spacing before choosing.
+2. **Infer a playable grid when lines are absent.** Use recurring distances and long architectural edges to generate candidates. Compare nearby scales and offsets. Favor boundaries along walls, clear cell centers through corridors and doors, plausible object spacing and few awkward partial squares. Treat repeated furniture or tile patterns as evidence with multiple possible scales. Image dimensions alone should not decide the fit.
+3. **Keep the result easy to override.** Show a temporary grid size summary with Adjust, Smaller, Larger and Remove grid. Cycle plausible scales, including half and double. If evidence is weak, use a provisional default and surface calibration. Let the GM mark a 3×3 area or draw a known distance such as five feet, then optimize the origin and allow fine adjustment. Keep the image and tokens fixed.
+
+Save the chosen spacing, offsets, visibility and snapping. Respect manual edits on reopen. Offer realignment explicitly for existing scenes. Reuse edge analysis for future wall suggestions, with GM review before any suggested wall blocks sight.
 
 ### Character builder and page layout
 
