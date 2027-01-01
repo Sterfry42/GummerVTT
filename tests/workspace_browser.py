@@ -74,17 +74,46 @@ def check(page):
     click("#dice")
     find(".diceMini").wait_for()
     page.keyboard.press("Escape")
+    page.evaluate("""() => {
+      window.dieHits = 0
+      const start = AudioBufferSourceNode.prototype.start
+      AudioBufferSourceNode.prototype.start = function(...args) {
+        window.dieHits++
+        return start.apply(this, args)
+      }
+    }""")
     click("#dice", button="right")
-    find(".actionsMenu").get_by_text("3D dice", exact=False).hover()
-    page.get_by_role("menuitem", name="Off", exact=True).click()
+    find(".diePreview canvas").wait_for()
+    click('[title="Ember"]')
+    find(".finishes").get_by_text("Marble").click()
+    click("#tumble")
+    page.wait_for_function("window.dieHits >= 4")
+    find(".diceStudio").get_by_text("Save dice settings").click()
     find("#dice").focus()
     page.keyboard.press("Shift+F10")
-    page.get_by_role("menuitem", name="3D dice · Off").wait_for()
-    page.get_by_role("menuitem", name="Quick roll").hover()
-    page.get_by_role("menuitem", name="Roll d10", exact=True).click()
+    assert find("#colorName").inner_text() == "Ember"
+    assert find(".finishes [aria-pressed=true]").inner_text() == "Marble"
+    click("#discardDice")
+    click("#dice")
+    find(".diceMini input").fill("d10")
+    page.evaluate("window.dieHits = 0")
+    click(".diceMini .accent")
+    page.wait_for_function("window.dieHits >= 4")
     if not find(".chatLog").is_visible():
         click("[data-activity=chat]")
     find(".chatLog").get_by_text("1d10", exact=False).first.wait_for()
+    click("#noteMode")
+    assert find("#documents i[data-lucide]").count() == 0
+    if not find(".packageTree").first.evaluate("el=>el.open"):
+        click(".packageTree summary")
+    find(".packageTree").get_by_text("Character Options", exact=False).first.click()
+    find("#content").get_by_text("Acrobatic Movement", exact=True).first.click()
+    assert "Portrait" not in find("#content").inner_text()
+    assert find(".ruleTools svg").count() >= 3
+    first, second = [button.bounding_box() for button in find(".libraryCrumbs button").all()]
+    assert first["x"] + first["width"] <= second["x"]
+    click('[aria-label="Back to database"]')
+    find(".databasePage h2").first.wait_for()
     for width in [1440, 650]:
         page.set_viewport_size({"width": width, "height": 850})
         box = find("#quickOpen").bounding_box()

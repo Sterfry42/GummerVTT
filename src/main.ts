@@ -112,7 +112,7 @@ import {
 } from "./tabletop";
 const icons = () => {
   for (const root of document.querySelectorAll(
-    "#sidebar,#bar,#sub,.kind,#results,#scenePicker",
+    "#sidebar,#bar,#documents,#sub,.libraryCrumbs,.ruleTools,.kind,#results,#scenePicker",
   ))
     createIcons({
       root,
@@ -1394,19 +1394,33 @@ function libraryDatabase(
   const title = document.createElement("h2");
   title.textContent = db.title;
   const host = document.createElement("div");
+  const crumbs = document.createElement("div");
+  crumbs.role = "navigation";
+  crumbs.className = "libraryCrumbs";
+  crumbs.ariaLabel = "Library navigation";
   button(
-    article,
+    crumbs,
     "Return to " + ws.active.title,
     "arrow-left",
     render,
     ws.active.title,
   );
-  article.append(title, host);
+  const titleLink = button(
+    crumbs,
+    "Back to database",
+    "database",
+    () => back(),
+    db.title,
+  );
+  titleLink.hidden = true;
+  article.append(crumbs, title, host);
   let closeDoc = () => {};
   const back = () => {
     closeDoc();
     closeDoc = () => {};
     host.hidden = false;
+    title.hidden = false;
+    titleLink.hidden = true;
     detail.replaceChildren();
     pane.scrollTop = previous;
   };
@@ -1416,13 +1430,17 @@ function libraryDatabase(
   function readPage(p: Page) {
     previous = pane.scrollTop;
     host.hidden = true;
-    button(detail, "Back to database", "arrow-left", back, db.title);
+    title.hidden = true;
+    titleLink.hidden = false;
     const heading = document.createElement("h2");
     heading.textContent = p.title;
-    detail.append(heading);
+    heading.className = "ruleTitle";
+    const tools = document.createElement("div");
+    tools.className = "ruleTools";
+    detail.append(heading, tools);
     const entry = entries.get(p.id)!;
     button(
-      detail,
+      tools,
       "Add to Notecards",
       "pin",
       () => requestCard(entry.id),
@@ -1430,21 +1448,21 @@ function libraryDatabase(
     );
     if (placeable(ws, p.typeId))
       button(
-        detail,
+        tools,
         "Place on board",
         "map",
         () => beginPlacement(entry.id),
         "Place on board",
       );
     button(
-      detail,
+      tools,
       "Open actions",
       "ellipsis",
       () => entry.open(ws, revealEntity),
       "Actions",
     );
     const body = document.createElement("div");
-    detail.append(body);
+    tools.append(body);
     details(body, source, p, () => {});
     const doc = document.createElement("div");
     detail.className = "readOnly typedDocument";
@@ -1903,8 +1921,8 @@ async function start() {
   ).id = "playMode";
   click("dice", () => diceTray());
   const dice = $("dice");
-  dice.title = "Roll dice · Right-click for quick rolls and settings";
-  dice.setAttribute("aria-haspopup", "menu");
+  dice.title = "Roll dice · Right-click for dice appearance and sound";
+  dice.setAttribute("aria-haspopup", "dialog");
   dice.oncontextmenu = diceMenu;
   dice.onkeydown = (event) => {
     if (

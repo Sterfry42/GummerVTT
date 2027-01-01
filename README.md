@@ -78,7 +78,7 @@ Use **Change target** while reviewing an action. Escape cancels a targeting step
 
 
 - Type `/` for blocks, `@` for a page link or `[[` to find a page. Drag a block by its grip. Right-click a page or block grip to copy a reference.
-- Click the dice icon for the tray. Right-click it or press Shift+F10 while focused for quick rolls and personal dice preferences. Chat controls the roll audience.
+- Click the dice icon for the tray. Right-click it or press Shift+F10 while focused to preview and save dice colors, finishes and sounds. Chat controls the roll audience.
 - Use the left activity bar to open tools in either mode. Right-click the bar background to move it to the other side. Drag a tab to reorder, drop on a workspace edge to dock, or drop over the board or document to float. Drop near the top or bottom of a side panel to split it. The bottom dock splits left and right. Drag dividers to resize. Right-click a tab for placement options, double-click to maximize and press Escape to restore. Workspace settings includes **Reset workspace layout**.
 - Choose **Add to Notecards** beside the page actions for a page or heading. You can also drag a page or the **Add to Notecards** handle on a floating sheet into **Notecards**. Use **+ Add** to search, drag cards to reorder, and use **⋯** to choose fields, resize, move, duplicate or remove a card. Closing the panel keeps your collection.
 - In Tabletop, click the scene name to find or create a scene. Use its gear to choose a map and adjust the grid. Drag a placeable entity from **Entity Browser** onto the board. Select a token for quick actions or right-click for more.

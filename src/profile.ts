@@ -24,7 +24,8 @@ export const defaults = {
   color: "#73daca",
   skin: "Jade",
   custom: "#803757",
-  sound: false,
+  finish: "Polished",
+  sound: true,
   motion: true,
   visibility: "Everyone",
   presence: false,
@@ -45,7 +46,10 @@ export function normalize(raw: Partial<Profile> = {}): Profile {
       typeof raw.skin === "string" && Object.hasOwn(skins, raw.skin)
         ? raw.skin
         : defaults.skin,
-    sound: raw.sound === true,
+    finish: ["Marble", "Metal", "Glitter"].includes(raw.finish!)
+      ? raw.finish!
+      : defaults.finish,
+    sound: typeof raw.sound === "boolean" ? raw.sound : defaults.sound,
     motion: raw.motion !== false,
     presence: raw.presence === true,
     visibility: ["Mine", "Off"].includes(raw.visibility!)
