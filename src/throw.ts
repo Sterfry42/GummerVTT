@@ -86,22 +86,40 @@ function solid(sides: number) {
   };
 }
 let audio: AudioContext | undefined;
-function clack() {
+// Successive bounces get closer together and quieter. A short resonant knock
+// underneath the high-frequency attack gives each impact a wooden surface.
+export function clatter(count: number) {
   if (!window.AudioContext) return;
   const a = (audio ??= new AudioContext());
   if (a.state === "suspended") void a.resume();
-  const noise = a.createBuffer(
-      1,
-      Math.floor(0.045 * a.sampleRate),
-      a.sampleRate,
-    ),
-    data = noise.getChannelData(0);
-  for (let i = 0; i < data.length; i++)
-    data[i] = (Math.random() - 0.5) * 0.24 * Math.exp((-6 * i) / data.length);
-  const source = a.createBufferSource();
-  source.buffer = noise;
-  source.connect(a.destination);
-  source.start();
+  const amount = Math.min(3, count);
+  for (let die = 0; die < amount; die++) {
+    let time = a.currentTime + die * 0.039;
+    for (let hop = 0; hop < 4; hop++) {
+      const buffer = a.createBuffer(
+        1,
+        Math.ceil(0.085 * a.sampleRate),
+        a.sampleRate,
+      );
+      const samples = buffer.getChannelData(0);
+      const f = 360 + Math.random() * 240;
+      const gain = (0.19 * Math.pow(0.64, hop)) / Math.sqrt(amount);
+      for (let i = 0; i < samples.length; i++) {
+        const t = i / a.sampleRate;
+        samples[i] =
+          gain *
+          ((Math.random() * 2 - 1) * Math.exp(-215 * t) +
+            (0.62 * Math.sin(2 * Math.PI * f * t) +
+              0.26 * Math.sin(4.7 * Math.PI * f * t)) *
+              Math.exp(-74 * t));
+      }
+      const hit = a.createBufferSource();
+      hit.buffer = buffer;
+      hit.connect(a.destination);
+      hit.start(time);
+      time += (0.12 + Math.random() * 0.035) * Math.pow(0.64, hop);
+    }
+  }
 }
 const pending: (() => void)[] = [];
 export function toss(
@@ -211,8 +229,12 @@ export function toss(
       if (motion && mix === 0)
         world.step(1 / 90, Math.min(0.05, (now - last) / 1000), 5);
       last = now;
-      if (!sounded && p.sound && (!motion || world.contacts.length)) {
-        clack();
+      if (
+        !sounded &&
+        p.sound &&
+        (!motion || world.contacts.length || mix > 0)
+      ) {
+        clatter(values.length);
         sounded = true;
       }
       ctx.clearRect(0, 0, width, height);
@@ -263,6 +285,60 @@ export function toss(
           }
           ctx.closePath();
           ctx.fill();
+          if (!fire && p.finish !== "Polished") {
+            ctx.save();
+            ctx.clip();
+            // Project the finish onto the face so it rotates with the die.
+            const a = points[face[0]],
+              b = points[face[1]],
+              c = points[face.at(-1)!];
+            ctx.transform(
+              (b.x - a.x) * size,
+              (a.y - b.y) * size,
+              (c.x - a.x) * size,
+              (a.y - c.y) * size,
+              a.x * size,
+              -a.y * size,
+            );
+            if (p.finish === "Glitter") {
+              for (let k = 1; k <= 42; k++) {
+                ctx.fillStyle = k % 3 ? "#fff7" : "#ffd780cc";
+                ctx.fillRect(
+                  (k * 0.618 + i * 0.31) % 1,
+                  (k * k * 0.331 + i * 0.19) % 1,
+                  0.027,
+                  0.027,
+                );
+              }
+            } else if (p.finish === "Metal") {
+              const sheen = ctx.createLinearGradient(0, 0, 1, 0.45);
+              const peak = 0.45 + 0.27 * v.x;
+              sheen.addColorStop(0, "#0006");
+              sheen.addColorStop(peak, "#fff9");
+              sheen.addColorStop(peak + 0.13, "#fff1");
+              sheen.addColorStop(1, "#0005");
+              ctx.fillStyle = sheen;
+              ctx.fillRect(-2, -2, 5, 5);
+            } else {
+              ctx.lineWidth = 0.032;
+              ctx.strokeStyle = "#ffffff50";
+              for (let k = -1; k < 4; k++) {
+                const path = new Path2D(),
+                  y = k * 0.34;
+                path.moveTo(-0.5, y);
+                path.bezierCurveTo(
+                  0.32,
+                  y + 0.56,
+                  0.28,
+                  y - 0.2,
+                  1.7,
+                  y + 0.39,
+                );
+                ctx.stroke(path);
+              }
+            }
+            ctx.restore();
+          }
           ctx.stroke();
           if (v.z < 0.34 || (i !== 0 && sides !== faces.length)) return;
           ctx.save();

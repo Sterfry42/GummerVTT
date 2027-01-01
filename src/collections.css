@@ -516,3 +516,55 @@ dialog:has(#results) {
   border-radius: 5px;
   padding: 5px;
 }
+.libraryCrumbs,
+.ruleTools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.libraryCrumbs button,
+.ruleTools button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 9px;
+  color: var(--dim);
+  font-size: 13px;
+  border-radius: 6px;
+}
+.libraryCrumbs button:hover,
+.ruleTools button:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+.libraryCrumbs svg,
+.ruleTools svg {
+  width: 16px;
+  height: 16px;
+}
+.libraryCrumbs button + button:before {
+  content: "/";
+  margin-right: 8px;
+  color: var(--dim);
+}
+.databasePage .ruleTitle {
+  font-size: clamp(24px, 3vw, 34px);
+  margin: 20px 0 10px;
+  line-height: 1.25;
+}
+.ruleTools {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 12px;
+  margin-bottom: 22px;
+}
+.ruleTools .infoBar {
+  margin: 0;
+  padding: 0;
+}
+.databasePage
+  .readOnly
+  .prose
+  :is(h2:has(+ .documentImage:empty), .documentImage:empty) {
+  display: none;
+}

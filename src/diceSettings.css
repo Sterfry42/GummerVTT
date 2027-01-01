@@ -1,0 +1,57 @@
+dialog:has(.diceStudio) {
+  width: min(450px, 96vw);
+  max-height: 94dvh;
+  overflow: auto;
+}
+.diceStudio {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.diePreview {
+  height: 150px;
+  background: radial-gradient(ellipse, #364052, #111724);
+  border-radius: 12px;
+  overflow: hidden;
+}
+.diePreview .diceCanvas {
+  position: static;
+  width: 100%;
+  height: 100%;
+}
+dialog .diceStudio :is(.dieLine, label, .swatches, .finishes) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+dialog .diceStudio :is(button, select, input) {
+  width: auto;
+  min-width: 0;
+}
+dialog .diceStudio .swatches :is(button, input) {
+  width: clamp(26px, 8vw, 38px);
+  height: clamp(26px, 8vw, 38px);
+  padding: 1px;
+  border-radius: 50%;
+  border: 1px solid #ffffff40;
+  cursor: pointer;
+}
+.diceStudio .swatches button[aria-pressed="true"] {
+  outline: 2px solid var(--mint);
+  outline-offset: 3px;
+}
+dialog .diceStudio .finishes button {
+  flex: 1;
+  padding: 8px 5px;
+}
+dialog .diceStudio .finishes button[aria-pressed="true"] {
+  background: var(--tint);
+  border-color: var(--mint);
+  color: var(--mint);
+}
+.diceStudio small,
+#colorName {
+  color: var(--dim);
+}

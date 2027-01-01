@@ -1,7 +1,7 @@
 import { preferences } from "./preferences";
-import { contextMenu } from "./commands";
-import { skins, type Profile } from "./profile";
-import { packageDice, prefs, saveProfile } from "./players";
+import { diceSettings } from "./diceSettings";
+
+import { packageDice } from "./players";
 import { shift } from "./modifiers";
 import { rollAudience, submitDice } from "./chat";
 import { notify } from "./tabletop";
@@ -90,51 +90,14 @@ export function diceTray(
   input.select();
 }
 
-// Personal display settings never change the audience selected in Chat.
 export function diceMenu(event: MouseEvent) {
+  event.preventDefault();
+  event.stopPropagation();
   if (
     document.body.dataset.role === "spectator" ||
     document.querySelector(".exitPreview")
   )
     return;
   document.querySelector(".diceMini")?.remove();
-  const update = (change: Partial<Profile>) => {
-    if (!saveProfile({ ...prefs, ...change }))
-      notify("Couldn't save dice settings. Check your connection.");
-  };
-  contextMenu(event, [
-    {
-      label: "Quick roll · " + rollAudience(),
-      run: () => diceTray(),
-      children: [20, 12, 10, 8, 6, 4, 100].map((n) => ({
-        label: "Roll d" + n,
-        run: () => diceTray("d" + n),
-      })),
-    },
-    {
-      label: "Dice skin · " + prefs.skin,
-      run: preferences,
-      children: Object.keys(skins).map((skin) => ({
-        label: skin,
-        run: () => update({ skin }),
-      })),
-    },
-    {
-      label: "3D dice · " + prefs.visibility,
-      run: preferences,
-      children: ["Everyone", "Mine", "Off"].map((visibility) => ({
-        label: visibility,
-        run: () => update({ visibility }),
-      })),
-    },
-    {
-      label: (prefs.motion ? "Disable" : "Enable") + " dice & turn animations",
-      run: () => update({ motion: !prefs.motion }),
-    },
-    {
-      label: (prefs.sound ? "Mute" : "Enable") + " dice sounds",
-      run: () => update({ sound: !prefs.sound }),
-    },
-    { label: "Player & dice preferences", run: preferences },
-  ]);
+  diceSettings();
 }
