@@ -43,7 +43,7 @@
   color: var(--ink);
 }
 #sidebar .sectionlabel {
-  margin: 8px 0 4px 6px;
+  margin: 14px 0 6px 6px;
 }
 #desk #bar {
   position: relative;
@@ -53,10 +53,27 @@
 #desk #bar #brand {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
+  margin-right: 16px;
   font-size: 17px;
   font-weight: 800;
   color: var(--ink);
+}
+@media (min-width: 891px) {
+  #desk #bar {
+    padding-inline: 2px 14px;
+  }
+  #desk #bar #brand {
+    padding-inline: 7px;
+  }
+  #desk #bar #saved {
+    margin-left: 10px;
+  }
+}
+@media (max-width: 890px) {
+  #desk #bar #brand {
+    margin-right: 6px;
+  }
 }
 #bar #brand svg {
   width: 26px;
@@ -86,13 +103,21 @@
 .activityRail {
   width: 44px;
   background: var(--side);
-  border-left: 1px solid var(--line);
+  border-right: 1px solid var(--line);
   padding: 5px 0;
   align-items: center;
   gap: 3px;
   flex: none;
   overflow: auto;
   scrollbar-width: none;
+}
+.activityRail.onRight {
+  border-right: 0;
+  border-left: 1px solid var(--line);
+}
+.activityRail:not(.onRight) button.isOpen:before {
+  left: 0;
+  right: auto;
 }
 .activityIcons {
   overflow: auto;
@@ -167,7 +192,7 @@
   gap: 0;
   align-items: center;
   overflow: hidden;
-  padding: 3px 5px;
+  padding: 5px 7px;
 }
 .tabStrip {
   position: relative;
@@ -273,9 +298,7 @@
   height: 100% !important;
   z-index: 30 !important;
 }
-#desk .panel.fullPanel[data-dock="float"] {
-  width: calc(100% - 44px) !important;
-}
+
 .dropPreview {
   pointer-events: none;
   position: fixed;

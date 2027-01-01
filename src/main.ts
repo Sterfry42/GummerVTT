@@ -60,7 +60,7 @@ import { words, readSheet } from "./sections";
 import { entry } from "./library";
 
 import { companion } from "./companion";
-import { diceTray } from "./tray";
+import { diceTray, diceMenu } from "./tray";
 import { brand } from "./brand";
 import {
   House,
@@ -1902,6 +1902,20 @@ async function start() {
     "Tabletop",
   ).id = "playMode";
   click("dice", () => diceTray());
+  const dice = $("dice");
+  dice.title = "Roll dice · Right-click for quick rolls and settings";
+  dice.setAttribute("aria-haspopup", "menu");
+  dice.oncontextmenu = diceMenu;
+  dice.onkeydown = (event) => {
+    if (
+      event.key === "ContextMenu" ||
+      (event.shiftKey && event.key === "F10")
+    ) {
+      event.preventDefault();
+      event.stopPropagation();
+      dice.dispatchEvent(new MouseEvent("contextmenu", { cancelable: true }));
+    }
+  };
   click("quickOpen", () => palette());
   companion($("summon"));
   click("saved", () => {

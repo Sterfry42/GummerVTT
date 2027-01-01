@@ -62,6 +62,12 @@ export function boardPanels(
     stack = div(body, "workStack"),
     row = div(stack, "boardRow");
   const rail = div(body, "activityRail");
+  function positionRail() {
+    rail.classList.toggle("onRight", !!w.layout.activityRight);
+    if (w.layout.activityRight) stack.after(rail);
+    else stack.before(rail);
+  }
+  positionRail();
   rail.role = "toolbar";
   rail.ariaLabel = "Workspace tools";
   rail.ariaOrientation = "vertical";
@@ -293,9 +299,9 @@ export function boardPanels(
   function fit(e: Entry) {
     const s = e.state,
       p = e.panel;
-    const width = Math.min(body.clientWidth, s.width ?? 360),
+    const width = Math.min(stack.clientWidth, s.width ?? 360),
       height = Math.min(
-        body.clientHeight,
+        stack.clientHeight,
         s.collapsed ? 44 : (s.height ?? 460),
       );
     Object.assign(p.style, {
@@ -305,11 +311,11 @@ export function boardPanels(
         Math.max(
           0,
           Math.min(
-            body.clientWidth - width,
-            s.x ?? body.clientWidth - width - 60,
+            stack.clientWidth - width,
+            s.x ?? stack.clientWidth - width - 16,
           ),
         ) + "px",
-      top: Math.max(0, Math.min(body.clientHeight - height, s.y ?? 50)) + "px",
+      top: Math.max(0, Math.min(stack.clientHeight - height, s.y ?? 50)) + "px",
     });
   }
   let cancelDrag: () => void = () => {};
@@ -515,7 +521,7 @@ export function boardPanels(
       p.classList.toggle("fullPanel", maximized === e);
       p.hidden = !s.open;
       if (float) {
-        if (p.parentElement !== body) body.append(p);
+        if (p.parentElement !== stack) stack.append(p);
         fit(e);
         head.replaceChildren();
         tab(head, e, true);
@@ -646,10 +652,10 @@ export function boardPanels(
         height = panel.clientHeight;
       return (dx, dy) => {
         if (!state.locked) {
-          state.width = Math.max(240, Math.min(body.clientWidth, width + dx));
+          state.width = Math.max(240, Math.min(stack.clientWidth, width + dx));
           state.height = Math.max(
             160,
-            Math.min(body.clientHeight, height + dy),
+            Math.min(stack.clientHeight, height + dy),
           );
         }
       };
@@ -703,12 +709,24 @@ export function boardPanels(
       for (const key in sizes) if (key.startsWith(prefix)) delete sizes[key];
       if (w.layout.navigationFilter)
         delete w.layout.navigationFilter[w.scope ?? "local"];
+      w.layout.activityRight = false;
       w.layout.collapsed = false;
       w.commit();
       window.dispatchEvent(new Event("layout-reset"));
     },
   };
-  rail.oncontextmenu = (ev) => contextMenu(ev, [reset]);
+  function moveRail(): Action {
+    return {
+      label:
+        "Move activity bar to " + (w.layout.activityRight ? "left" : "right"),
+      run: () => {
+        w.layout.activityRight = !w.layout.activityRight;
+        positionRail();
+        w.commit();
+      },
+    };
+  }
+  rail.oncontextmenu = (ev) => contextMenu(ev, [moveRail(), reset]);
   icon(rail, "Help & shortcuts", CircleHelp, () =>
     window.dispatchEvent(new Event("workspace-help")),
   );
@@ -716,7 +734,9 @@ export function boardPanels(
   settings.popoverTargetElement = menu;
   menu.ontoggle = () => {
     if (menu.matches(":popover-open")) {
-      menu.style.right = "46px";
+      const right = w.layout.activityRight;
+      menu.style.right = right ? rail.offsetWidth + 2 + "px" : "auto";
+      menu.style.left = right ? "auto" : rail.offsetWidth + 2 + "px";
       menu.style.bottom = "6px";
     }
   };
@@ -740,6 +760,7 @@ export function boardPanels(
     });
   const commands = (): Action[] => [
     reset,
+    moveRail(),
     ...[...entries.values()].map(({ def }) => ({
       id: "panel.open." + def.id,
       label: "Open " + def.title,
@@ -749,7 +770,7 @@ export function boardPanels(
   const observer = new ResizeObserver(() => {
     for (const e of entries.values()) if (e.state.dock === "float") fit(e);
   });
-  observer.observe(body);
+  observer.observe(stack);
   function escape(ev: KeyboardEvent) {
     if (ev.key === "Escape" && maximized) {
       ev.stopPropagation();
