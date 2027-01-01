@@ -23,17 +23,19 @@ export function brand() {
   document.head.append(icon);
   function show(i: number) {
     const [name, svg] = marks[i];
-    brand.innerHTML = svg + "Gummer";
-    brand.title = "Gummer · Preview logos (" + name + ")";
+    brand.innerHTML = svg + "<span>Gummer</span>";
+    brand.title = "Home · Right-click to change logo (" + name + ")";
     icon.href =
       "data:image/svg+xml," +
       encodeURIComponent(svg.replaceAll("currentColor", "#85efcd"));
   }
   show(current);
-  brand.onclick = () => {
+  brand.oncontextmenu = (event) => {
+    event.preventDefault();
+    event.stopPropagation();
     modal(
       "Choose a mark",
-      '<div id="logos"></div><small>Preview in the sidebar and browser tab. Your choice stays on this device.</small><button class="accent">Use this mark</button>',
+      '<div id="logos"></div><small>Preview in the header and browser tab. Your choice stays on this device.</small><button class="accent">Use this mark</button>',
       () => {
         current = choice;
         try {

@@ -10,6 +10,8 @@ import {
   hidePreview,
   parseReference,
 } from "./references";
+import { Board, type Token } from "./model";
+import { tracker } from "./tracker";
 import { boardPanels, workspacePanels } from "./panels";
 import {
   resolve,
@@ -97,7 +99,17 @@ import {
   type View,
 } from "./packages/registry";
 import { editDocument } from "./editor";
-import { $, click, dialog, input, modal, mountBoard, notify } from "./tabletop";
+import "./activities.css";
+import {
+  showShortcuts,
+  $,
+  click,
+  dialog,
+  input,
+  modal,
+  mountBoard,
+  notify,
+} from "./tabletop";
 const icons = () => {
   for (const root of document.querySelectorAll(
     "#sidebar,#bar,#sub,.kind,#results,#scenePicker",
@@ -151,7 +163,7 @@ function scenePicker() {
   const menu = document.createElement("div");
   menu.id = "scenePicker";
   menu.popover = "auto";
-  menu.innerHTML = `<div class="sceneLine"><input type="search" aria-label="Filter scenes" placeholder="Find a scene…" autofocus><button title="Pin scenes to sidebar" aria-label="Pin scenes to sidebar"><i data-lucide="pin"></i></button></div><div class="sceneList"></div><div class="sceneLine"><button id="makeScene">＋ New scene</button><button id="importScene">Import</button><button id="sample">Sample</button></div>`;
+  menu.innerHTML = `<div class="sceneLine"><input type="search" aria-label="Filter scenes" placeholder="Find a scene…" autofocus><button title="Show scene navigation" aria-label="Show scene navigation"><i data-lucide="pin"></i></button></div><div class="sceneList"></div><div class="sceneLine"><button id="makeScene">＋ New scene</button><button id="importScene">Import</button><button id="sample">Sample</button></div>`;
   if (!ws.referee) (menu.lastElementChild as HTMLElement).hidden = true;
   document.body.append(menu);
   const pos = trigger.getBoundingClientRect();
@@ -170,8 +182,8 @@ function scenePicker() {
   };
   menu.querySelector("button")!.onclick = () => {
     close();
-    if (ws.layout.collapsed) toggleSidebar();
-    else $("hide").focus();
+    setFilter("scenes");
+    workspacePanels?.controls.get("navigation")?.(true);
   };
   click("makeScene", () => {
     close();
@@ -338,10 +350,12 @@ function button(
   return el;
 }
 function toggleSidebar() {
-  ws.layout.collapsed = !ws.layout.collapsed;
+  workspacePanels?.toggle("navigation");
+}
+function setFilter(value: string) {
+  (ws.layout.navigationFilter ??= {})[ws.scope ?? "local"] = value;
   ws.commit();
   chromeUI();
-  $(ws.layout.collapsed ? "reveal" : "hide").focus();
 }
 function open(p: Page, view?: View, record = true) {
   dialog.close();
@@ -593,7 +607,6 @@ function follow(page: Page, id?: string) {
 function revealEntity(p: Page) {
   const shell = document.querySelector("#content.full .tabletop:not(.inline)");
   if (ws.layout.tabletop && shell && sheetFor(ws, p.typeId)) {
-    if (innerWidth < 760 && !ws.layout.collapsed) toggleSidebar();
     shell.dispatchEvent(new CustomEvent("open-entity", { detail: p }));
     return;
   }
@@ -603,6 +616,11 @@ function revealEntity(p: Page) {
 
 function workspaceCommands() {
   const extra: Command[] = [
+    {
+      id: "workspace.shortcuts",
+      label: "Help & keyboard shortcuts",
+      run: showShortcuts,
+    },
     { id: "workspace.home", label: "Go to Campaigns", run: home },
     {
       id: "workspace.appearance",
@@ -611,7 +629,7 @@ function workspaceCommands() {
     },
     {
       id: "workspace.sidebar",
-      label: "Toggle sidebar",
+      label: "Toggle Navigation",
       run: toggleSidebar,
       shortcut: "Mod+B",
     },
@@ -1167,12 +1185,18 @@ function chromeUI() {
   for (const id of ["new", "plusPage"])
     $(id).hidden = !ws.referee && (table || !ws.personalParent(ws.activePC));
   $("dice").hidden = ws.preview || document.body.dataset.role === "spectator";
-  $("treeLabel").textContent = table ? "Scenes" : "Workspace";
+  const filter = $("treeFilter") as HTMLSelectElement;
+  filter.value =
+    l.navigationFilter?.[ws.scope ?? "local"] ?? (table ? "scenes" : "all");
+  filter.onchange = () => setFilter(filter.value);
+  const onlyScenes = filter.value === "scenes";
+  $("treeLabel").textContent = onlyScenes ? "Scenes" : "Workspace";
+  $("treeLabel").parentElement!.hidden = filter.value === "libraries";
   $("new").lastChild!.textContent = table ? "New scene" : "New page";
   $("newroot").title = table ? "New top-level scene" : "New top-level page";
   $("plusPage").title = table ? "Add scene" : "Add page";
   const visible = new Set<string>();
-  if (table)
+  if (onlyScenes)
     for (const p of scenes()) {
       for (
         let node: Page | undefined = p;
@@ -1187,10 +1211,7 @@ function chromeUI() {
   $("pinPage").hidden = !!active.boardOnly;
   updateChat();
   $("pageHeading").textContent = active.title + " · " + mode(active);
-  $("desk").inert = innerWidth < 760 && !l.collapsed;
-  $("reveal").setAttribute("aria-expanded", String(!l.collapsed));
   document.title = active.title + " · Gummer";
-  $("workspace").classList.toggle("collapsed", l.collapsed);
   $("theme").innerHTML = l.light
     ? '<i data-lucide="moon"></i>'
     : '<i data-lucide="sun"></i>';
@@ -1198,7 +1219,7 @@ function chromeUI() {
   input("prev").disabled = !back.some((id) => ws.pages.has(id));
   for (const id of ["tree", "tabs", "crumbs", "modes"]) $(id).replaceChildren();
   const entries = ws.list.filter((p) =>
-    table ? visible.has(p.id) : !p.boardOnly,
+    onlyScenes ? visible.has(p.id) : !p.boardOnly || table,
   );
   function tree(parent: string | null, depth = 0) {
     for (const p of entries.filter((item) => item.parentId === parent)) {
@@ -1227,7 +1248,7 @@ function chromeUI() {
         row,
         p.title,
         definition(p).icon,
-        () => (table && !p.boardId ? arrow.click() : open(p)),
+        () => (onlyScenes && !p.boardId ? arrow.click() : open(p)),
         p.title,
       );
       bindPage(link, p);
@@ -1247,7 +1268,7 @@ function chromeUI() {
       if (!closed) tree(p.id, depth + 1);
     }
   }
-  tree(null);
+  if (filter.value !== "libraries") tree(null);
   let firstLibrary = true;
   for (const collection of collections.values()) {
     if (!ws.enabled(collection.packageId)) continue;
@@ -1278,7 +1299,6 @@ function chromeUI() {
         db.title,
         "database",
         () => {
-          if (innerWidth < 760 && !l.collapsed) toggleSidebar();
           const shell = document.querySelector("#content.full .tabletop");
           if (table && shell)
             shell.dispatchEvent(
@@ -1459,6 +1479,116 @@ function libraryDatabase(
   };
   icons();
 }
+function notebookTools(panels: ReturnType<typeof boardPanels>) {
+  const toolButton = (host: HTMLElement, label: string, run: () => void) =>
+    button(host, label, "", run, label);
+  const browser = document.createElement("div");
+  browser.className = "browse";
+  const query = document.createElement("input");
+  query.type = "search";
+  query.placeholder = "Find an entity…";
+  query.ariaLabel = "Find an entity";
+  const records = document.createElement("div");
+  records.className = "entityList";
+  const filter = document.createElement("select");
+  filter.ariaLabel = "Entity type";
+  filter.add(new Option("All entities", ""));
+  const pages = ws.list.filter((p) => sheetFor(ws, p.typeId));
+  for (const id of new Set([
+    ...creationTypes(ws).map(([id]) => id),
+    ...pages.map((p) => p.typeId),
+  ])) {
+    const spec = sheetFor(ws, id);
+    if (spec) filter.add(new Option(spec.group, id));
+  }
+  browser.append(filter, query, records);
+  function fill() {
+    records.replaceChildren();
+    const match = searchIndex(query.value, ws);
+    for (const p of pages.filter(
+      (p) =>
+        (!filter.value || p.typeId === filter.value) && match(p.title) >= 0,
+    )) {
+      const b = toolButton(records, p.title, () => revealEntity(p));
+      bindPage(b, p);
+    }
+    for (const ref of lookup(ws, query.value, filter.value, 50))
+      toolButton(records, ref.title + " · " + ref.group, () =>
+        openReference(ref),
+      );
+  }
+  query.oninput = filter.onchange = fill;
+  panels.add({
+    id: "entities",
+    title: "Entity Browser",
+    scope: "campaign",
+    content: browser,
+    onOpen: () => {
+      fill();
+      query.focus();
+    },
+  });
+  if (browser.offsetParent) fill();
+  const roster = document.createElement("div");
+  roster.className = "entityList";
+  panels.add({
+    id: "scene",
+    title: "Scene Contents",
+    scope: "view",
+    content: roster,
+  });
+  const available = scenes().filter((p) => ws.boards.has(p.boardId!));
+  const scene =
+    available.find((p) => p.id === ws.layout.other?.active) ??
+    available.find((p) => ws.events.some((e) => e.board === p.boardId)) ??
+    available.find((p) => p === ws.active) ??
+    available[0];
+  if (!scene) {
+    const empty = document.createElement("p");
+    empty.textContent = roster.textContent =
+      "Open a scene to see its tokens and encounters.";
+    panels.add({
+      id: "combat",
+      title: "Combat",
+      scope: "view",
+      content: empty,
+    });
+    return;
+  }
+  const board = new Board(ws.boards.get(scene.boardId!)!);
+  const go = () => open(scene, "board");
+  const sheet = (t: Token) => {
+    const p = ws.pages.get(t.instance?.id ?? t.target?.objectId ?? "");
+    if (p && sheetFor(ws, p.typeId)) revealEntity(p);
+    else notify(t.name + " has no accessible character sheet.");
+  };
+  function draw() {
+    const data = ws.boards.get(scene.boardId!);
+    if (!data) return;
+    board.data = data;
+    roster.replaceChildren();
+    toolButton(roster, "Open scene · " + scene.title, go);
+    for (const t of data.tokens)
+      if (ws.referee || !t.hidden) toolButton(roster, t.name, () => sheet(t));
+    turns.draw();
+  }
+  const turns = tracker(panels, ws, board, undefined, go, notify, draw, {
+    title: scene.title,
+    open: go,
+    sheet,
+  });
+  const cleanup = panels.onDispose;
+  const update = () => {
+    if (ws.boards.get(scene.boardId!) !== board.data) draw();
+  };
+  window.addEventListener("workspace-board-data", update);
+  panels.onDispose = () => {
+    window.removeEventListener("workspace-board-data", update);
+    turns.dispose();
+    cleanup?.();
+  };
+  draw();
+}
 function render() {
   refreshInspector = () => {};
   hidePreview();
@@ -1506,15 +1636,16 @@ function render() {
       propertyRows(inspector, ws, p, follow, refreshInspector);
     };
     refreshInspector();
-    boardPanels($("desk"), ws, [
+    const panels = boardPanels($("desk"), ws, [
       {
-        id: "page-inspector",
+        id: "inspector",
         title: "Inspector",
         scope: "context",
         content: inspector,
       },
     ]);
     mountCards(ws, follow, revealEntity, openReference);
+    notebookTools(panels);
     icons();
   }
   if (ws.layout.tabletop && !p.boardId) {
@@ -1750,12 +1881,9 @@ async function start() {
   }
   if (innerWidth < 760) ws.layout.collapsed = true;
   $("pinPage").title = "Add to Notecards";
-  const chat = button($("sidebar"), "Chat", "", () => {}, "Chat");
   setupActions(ws);
   window.addEventListener("action-board", () => switchMode(true));
   updateChat = setupChat(ws);
-  chat.id = "chatTab";
-  $("treeLabel").parentElement!.before(chat);
   if (!hosted)
     ws.layout.tabletop ??=
       !!ws.active.boardId && ws.layout.views[ws.active.id] === "board";
@@ -1805,9 +1933,6 @@ async function start() {
   });
   click("prev", () => historyMove(back, forward));
   click("next", () => historyMove(forward, back));
-  click("shade", toggleSidebar);
-  click("hide", toggleSidebar);
-  click("reveal", toggleSidebar);
   click("new", () =>
     create(ws.active.database ? ws.active.id : ws.active.parentId),
   );
@@ -1816,7 +1941,8 @@ async function start() {
   $("more").onclick = (e) => contextMenu(e, pageActions(ws.active));
 
   click("theme", () => chooseTheme(ws));
-  click("campaigns", home);
+  click("brand", home);
+  window.addEventListener("workspace-help", showShortcuts);
   click("pinPage", () => chooseCard());
 
   window.addEventListener("scene-picker", scenePicker);
@@ -1869,11 +1995,6 @@ async function start() {
         if (!e.repeat) palette(e.shiftKey || e.key === "F1");
         return;
       }
-      if (e.key === "Escape" && !dialog.open && $("desk").inert) {
-        e.preventDefault();
-        toggleSidebar();
-        return;
-      }
       if (
         (e.metaKey || e.ctrlKey) &&
         e.key.toLowerCase() === "k" &&
@@ -1896,17 +2017,6 @@ async function start() {
     render();
   });
   window.addEventListener("refresh-page", render);
-  matchMedia("(max-width:759px)").addEventListener("change", (e) => {
-    if (
-      !$("home").hidden ||
-      document.querySelector(
-        "dialog.folio[open],dialog.uiPopup[open],.actionsMenu:popover-open",
-      )
-    )
-      return;
-    if (e.matches && !ws.layout.collapsed) toggleSidebar();
-    else $("desk").inert = false;
-  });
   window.addEventListener("beforeunload", (e) => {
     if (ws.unsaved) e.preventDefault();
   });

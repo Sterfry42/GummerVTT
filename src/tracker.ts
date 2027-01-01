@@ -44,12 +44,14 @@ function button(
 export function tracker(
   panels: ReturnType<typeof boardPanels>,
   w: Workspace,
-  table: Table,
+  board: Table["board"],
+  table: Table | undefined,
   locate: (t: Token) => void,
   notify: (msg: string) => void,
   refresh: () => void,
+  notebook?: { title: string; open: () => void; sheet: (token: Token) => void },
 ) {
-  const id = table.board.data.id,
+  const id = board.data.id,
     key = "gummer.combat." + id;
   let local: Combat | undefined = w.remote
     ? undefined
@@ -70,7 +72,7 @@ export function tracker(
   });
   function choose() {
     draft = new Set(
-      table.board.data.tokens.filter((t) => !t.hidden).map((t) => t.id),
+      board.data.tokens.filter((t) => !t.hidden).map((t) => t.id),
     );
     draw();
   }
@@ -88,7 +90,12 @@ export function tracker(
   function actions(t: Token): Action[] {
     const e = get(),
       p = e?.participants.find((p) => p.id === t.id);
-    const mine = !gm && !w.preview && table.canMove(t);
+    const mine =
+      !gm &&
+      !w.preview &&
+      (table
+        ? table.canMove(t)
+        : !!(t as Token & { movable?: boolean }).movable);
     if (!e)
       return gm
         ? [
@@ -153,7 +160,7 @@ export function tracker(
     ];
   }
   function draw() {
-    const tokens = table.board.data.tokens;
+    const tokens = board.data.tokens;
     if (local) {
       const rev = local.revision;
       reconcile(local, tokens);
@@ -168,10 +175,30 @@ export function tracker(
     }
     initial = false;
     if (!e) seen = "";
-    table.activeTurn = e?.phase === "running" ? (e.current ?? "") : "";
-    table.invalidate();
+    if (table) {
+      table.activeTurn = e?.phase === "running" ? (e.current ?? "") : "";
+      table.invalidate();
+    }
+    const activity = document.querySelector<HTMLElement>(
+      '[data-activity="combat"]',
+    );
+    if (activity)
+      activity.classList.toggle(
+        "yourTurn",
+        !!e &&
+          e.phase === "running" &&
+          !gm &&
+          !w.preview &&
+          tokens.some(
+            (t) =>
+              t.id === e.current &&
+              (t as Token & { movable?: boolean }).movable,
+          ),
+      );
     const scroll = panel.querySelector(".turnRows")?.scrollTop ?? 0;
     panel.replaceChildren();
+    if (notebook)
+      button(panel, "Open scene · " + notebook.title, notebook.open);
     function send(
       action: Command["action"],
       token?: string,
@@ -238,10 +265,11 @@ export function tracker(
         draft = new Set();
         draw();
       });
-      button(choices, "Selected", () => {
-        draft = new Set(table.selection);
-        draw();
-      }).disabled = !table.board.find(table.selected);
+      if (table)
+        button(choices, "Selected", () => {
+          draft = new Set(table.selection);
+          draw();
+        }).disabled = !board.find(table.selected);
       const rows = node(panel, "section");
       rows.className = "turnRows";
       for (const t of tokens) {
@@ -280,7 +308,13 @@ export function tracker(
       return;
     }
     const current = tokens.find((t) => t.id === e.current);
-    const mine = (t?: Token) => !!t && !gm && !w.preview && table.canMove(t);
+    const mine = (t?: Token) =>
+      !!t &&
+      !gm &&
+      !w.preview &&
+      (table
+        ? table.canMove(t)
+        : !!(t as Token & { movable?: boolean }).movable);
     const running = e.phase === "running",
       setup = e.phase === "setup";
     const title = setup
@@ -330,8 +364,8 @@ export function tracker(
       const who = button(
         row,
         t.name + (t.hidden ? " · Hidden" : ""),
-        () => locate(t),
-        "Locate " + t.name,
+        () => (notebook ? notebook.sheet(t) : locate(t)),
+        (notebook ? "Inspect " : "Locate ") + t.name,
       );
       who.className = "turnName";
       const menu = (ev: MouseEvent) =>
@@ -440,7 +474,7 @@ export function tracker(
     get,
     async group(add: boolean) {
       const e = get();
-      if (!gm || !table.selection.size) return;
+      if (!table || !gm || !table.selection.size) return;
       if (
         !add &&
         e?.participants.every((p) => table.selection.has(p.id)) &&

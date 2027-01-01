@@ -95,6 +95,8 @@ export type Layout = Navigation & {
   disabled?: Record<string, string[]>;
   libraries?: string[];
   panels?: Record<string, import("./panels").Placement>;
+  navigationFilter?: Record<string, string>;
+  dockSizes?: Record<string, { size?: number; ratio?: number }>;
   notecards?: Record<string, import("./notecards.ts").Card[]>;
   pins?: {
     page: string;

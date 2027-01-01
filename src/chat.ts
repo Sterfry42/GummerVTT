@@ -244,6 +244,7 @@ export function setupChat(w: Workspace) {
     signature = "";
   function badge(count: number) {
     unread = count;
+    panel.dataset.unread = count ? String(count) : "";
     for (const tab of document.querySelectorAll<HTMLElement>(
       "#chatTab,.chatToggle",
     ))
@@ -355,7 +356,7 @@ export function setupChat(w: Workspace) {
       content: panel,
       defaults: {
         dock: layout.position?.toLowerCase() ?? "right",
-        open: layout.manual ? layout.open : !!w.layout.tabletop,
+        open: layout.manual ? layout.open : innerWidth>840,
       },
       onOpen: () => {
         latestMessage();
