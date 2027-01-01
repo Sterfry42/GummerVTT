@@ -6,7 +6,7 @@ Imagine holding up a deck of notecards and saying, “This is my character.” O
 
 ## The power belongs to the user
 
-A player should be able to explain where a number came from. Show the inputs, the rule and the result at the point where they matter. Let the table inspect, customize and override its rules. Make the consequences of an automated action clear before committing scarce resources or changing someone else’s character.
+A player should be able to explain where a number came from. Show the inputs, the rule and the result at the point where they matter. Let the table inspect rules, customize content and override automated outcomes. Make the consequences of an automated action clear before committing scarce resources or changing someone else’s character.
 
 When a player tries to catch a falling ally with a fishing net, the table may need only a roll and a ruling. Leave room for both. Respect the boundaries of what each participant may see and change.
 
@@ -103,3 +103,13 @@ Show the usual action first. Put occasional choices in context menus or settings
 - Can someone finish the task while keeping their place in either workspace?
 - Does the interaction still work in a narrow dock, with a keyboard, with motion disabled and in a different game system?
 - Which control or decoration could we remove without hiding a capability?
+
+## Where Pages meet package code
+
+**The duplication test is an acceptance criterion.** Create an ordinary Page with a new title and ID, the same Page Type, content, references and configured instances. Given the same actor, resources, targets and choices, it must offer the same mechanics. A new spell with Cone of Cold’s content should still request a Constitution save in a 60-foot cone, roll 8d8 cold damage and scale by slot level. Test it without the original import key. The title can change what appears in search or chat.
+
+- **Layer 0** supplies the application, Page Type interpretation and package implementations. A package may understand how spells consume slots. It should never branch on the name of a particular spell.
+- **Layer 0.5** contains package-owned definitions. A Rule is a protected, linkable reference. An Ability is a protected definition with a stable package identity, description and configurable instance fields. Only Abilities support instantiation here. Copying a containing Page keeps the Ability binding and gives its values an independent home.
+- **Layer 1** contains campaign content. A spell, class, species, item or creature can grant several Ability instances. The source controls availability. The Ability owns the configuration for each use. Collection columns describe the relationship.
+
+Statistics describe state. Abilities describe possible changes to state. Notebook stores authored expressions such as `8d8`. A package can preview a cast without rolling or spending a slot. At execution time it uses the actor and the player's choices to build the action. Multiple Abilities on one Page remain independent offers. The table can resolve unsupported instructions manually.

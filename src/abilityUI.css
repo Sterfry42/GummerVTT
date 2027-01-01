@@ -1,0 +1,54 @@
+.abilityPanel {
+  margin: 1rem 0;
+  padding: 0.8rem 0;
+  border-block: 1px solid color-mix(in srgb, currentColor 16%, transparent);
+}
+.abilityPanel :is(header, footer) {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.abilityPanel strong {
+  margin-right: auto;
+}
+.abilityPanel details {
+  margin-top: 0.5rem;
+  padding: 0.5rem;
+  border-radius: 0.4rem;
+  background: color-mix(in srgb, currentColor 4%, transparent);
+}
+.abilityPanel summary {
+  cursor: pointer;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.abilityPanel details > div {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  align-items: end;
+  gap: 0.6rem;
+  margin-block: 0.75rem;
+}
+.abilityPanel label {
+  display: grid;
+  gap: 0.25rem;
+  font-size: 0.82rem;
+  overflow-wrap: anywhere;
+}
+.abilityPanel :is(input:not([type="checkbox"]), textarea, label select) {
+  width: 100%;
+  min-width: 0;
+}
+.abilityPanel label:has(textarea) {
+  grid-column: 1/-1;
+}
+.abilityPanel input[type="checkbox"] {
+  justify-self: start;
+  margin: 0.45rem;
+}
+.abilityPanel :is(p, small) {
+  display: block;
+  margin: 0.4rem 0;
+  opacity: 0.82;
+}

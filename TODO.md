@@ -85,9 +85,9 @@ Build a 5e character from a blank page to a playable sheet. Let players browse c
 
 ### Actions and homebrew
 
-- [ ] Have the 5e package interpret visible tables into Activities for both homebrew and imported content. Changing an imported sword from 1d8 to 2d8 should update the roll. Keep unsupported rules readable and manually resolvable.
+- [ ] Keep Activity projection consistent between homebrew and imported Ability instances. Changing an imported sword from 1d8 to 2d8 should update the roll. Keep unsupported rules readable and manually resolvable.
 - [ ] Show Drain, its description, originating wand, Inspect rule and Roll on Steven’s sheet. Confirm only that wand spends a charge. Keep a shared spell slot pool on the character.
-- [ ] Explore whether linked rules can suggest relevant columns or defaults without requiring schema setup. Test Slash and Two-handed Slash sharing Melee Attack with different damage.
+- [ ] Review Ability field defaults in the Notebook. Test Slash and Two-handed Slash sharing Melee Attack with different damage.
 - [ ] Print test — could someone play from Steven’s page, the wand and the rule with physical dice?
 - [ ] Reuse src/actions.ts discovery for action availability. Preserve the actor, originating membership, target and resource context. Two swords can offer the same move. One sword shown in two tabs must not offer it twice.
 - [ ] Provide an optional live Available Actions reference in Notebook. The sheet, command palette and token menu should work even if the reference is removed. Revalidate costs and eligibility on the server.
@@ -199,25 +199,17 @@ Position and visibility belong to the placement. Give the captain 16 AC and a li
 
 Use the Statistics source picker pattern. Sources determine what can contribute, conditions determine eligibility, and tabs present the results. Filtering a tab must never unequip an item or change a bonus.
 
-### Author abilities in ordinary tables
+### Package-defined Abilities
 
-**The VTT orchestrates the notes.** A table describes something, a Database organizes pages, and a Collection associates pages. A rule link in a cell still leaves the row as ordinary information about the item.
-
-Use an ordinary **Abilities** or **Attacks** table on the source page. Link a Rule page for reusable instructions. Keep Activities as the internal mechanical representation and Actions as runtime offers discovered by the package. Skip a dedicated Actions block and mandatory Action pages.
-
-#### Worked example — Steven and the Wand of Wanding
-
-Steven’s Inventory Collection holds a wand instance with **2 charges remaining** in its own document. Equipped is local to the Inventory entry. The wand page exposes **Strength +3** through Statistics. Its Abilities table contains this row.
-
-| Name | Description | Rule | Range | Amount | Cost |
-|---|---|---|---|---|---|
-| Drain | The Wanding graces you, curses them. | Life Steal | 15 ft | 3d6 | 1 charge |
-
-Life Steal links to a Rule page explaining the Wisdom save. On failure, the target takes damage and the wielder heals by the damage dealt. For this example assume a three-charge capacity and one charge per use.
+Add a configured Ability instance to the owning Page’s Abilities collection. Keep distinct values on each instance and retain the definition binding when the owner is copied. Rule Pages are linkable references. Legacy numbered tables remain readable. The runtime translates each grant into an Activity and offers Actions in context.
 
 ## 3. Parked items
 
 Keep unresolved questions and alternatives here until a real workflow gives us a reason to choose.
+
+### Custom Abilities
+
+Consider allowing the contents of a user-authored Ability Page to define its behavior. A GM could compose existing operations, expose selected instance fields and reuse the result on several sources. Preserve the contract consumed by existing grants. Revisit orchestration, passing results and shared costs separately. Multiple grants alone do not imply a chain.
 
 ### Separate storage for character Collections
 
@@ -227,4 +219,4 @@ Do Features, Inventory and Spellbook need independent Collections? Current group
 
 - Can existing state tables and Statistics cover changing resource pools? Revisit a Resource block if a concrete workflow falls short.
 - How should a conditional modifier such as Sneak Attack affect an existing attack? Explore temporary effects and shared costs before introducing a generic effects engine.
-- How far should users be able to automate a Rule page? Compare written instructions, package-defined behavior and editable sequences of conditions and effects.
+- Which reference concepts would benefit from corresponding executable building blocks if we support custom Abilities?

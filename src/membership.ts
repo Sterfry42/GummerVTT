@@ -1,3 +1,4 @@
+import { isType } from "./packages/policy.ts";
 import { entry } from "./library.ts";
 import type { Workspace } from "./storage.ts";
 import { snapshot, refreshRow, type Instance } from "./instances.ts";
@@ -48,6 +49,8 @@ export function convert(w: Workspace, row: Membership) {
   const p = preview?.page ?? w.pages.get(row.source);
   if (
     !p ||
+    isType(p.typeId, "core.rule") ||
+    isType(p.typeId, "core.ability") ||
     p.boardOnly ||
     p.boardId ||
     p.typeId === "core.campaign" ||

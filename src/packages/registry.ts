@@ -29,7 +29,19 @@ export interface Page extends Identity {
 }
 export type Doc = JSONContent;
 export type View = "document" | "board" | "database";
+export type InstanceDefinition = {
+  title: string;
+  description: string;
+  fields: {
+    id: string;
+    label: string;
+    kind: "text" | "number" | "check" | "rolls";
+  }[];
+  defaults: Fields;
+};
 export type PageType = {
+  packageOnly?: boolean;
+  instanceDefinitions?: ReadonlyMap<string, InstanceDefinition>;
   composition?: {
     initialize: (
       w: import("../storage.ts").Workspace,
@@ -132,11 +144,15 @@ register({
       "Members",
       "Relationships",
     ]),
-    "core.rule": reference("Rule", "Rules", "book-open", [
-      "Description",
-      "Examples",
-      "Related Rules",
-    ]),
+    "core.ability": { ...note("Ability", "zap", []), packageOnly: true },
+    "core.rule": {
+      ...reference("Rule", "Rules", "book-open", [
+        "Description",
+        "Examples",
+        "Related Rules",
+      ]),
+      packageOnly: true,
+    },
     "core.campaign": note("Campaign", "book-open"),
     "core.session": note("Session", "notebook-pen", [
       "Recap",

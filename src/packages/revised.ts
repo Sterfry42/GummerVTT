@@ -1,10 +1,11 @@
+import { abilityDefinitions, installAbilities } from "./abilities.ts";
 import { composition, initialize, project } from "./components.ts";
 import { bonus, slots } from "./pc.ts";
 import { legacyItems } from "./policy.ts";
 import { register, types, type Page, type PageType } from "./registry.ts";
 import type { Sheet } from "./sheets.ts";
 import type { Workspace } from "../storage.ts";
-import { writeSheet, readSheet } from "../sections.ts";
+import { writeSheet, readSheet, table, words } from "../sections.ts";
 import { fiveActions, verdict, installHealth } from "./fiveActions.ts";
 import { appendRules, ruleSections, type Tables } from "./ruleTables.ts";
 export type Record5 = {
@@ -30,6 +31,8 @@ const labels: Record<string, string> = {
   cha: "Charisma",
   cr: "Challenge rating",
   hitDie: "Hit die",
+  initialSpells: "Starting spells",
+  spellsPerLevel: "Spells per level",
   race: "Species",
   npc: "Monster",
   feat: "Feature or feat",
@@ -68,6 +71,8 @@ function extend(kind: string, base: string, columns: string) {
         "level",
         "success",
         "failure",
+        "initialSpells",
+        "spellsPerLevel",
         "speed",
         "cr",
       ].includes(name);
@@ -77,13 +82,16 @@ function extend(kind: string, base: string, columns: string) {
       id: key(name),
       options: [],
       section: stat ? "Attributes" : "5e • " + title(kind),
-      initial: stat
-        ? 10
-        : name === "level" && kind === "pc"
-          ? 1
-          : number
-            ? 0
-            : "",
+      initial:
+        kind === "race" && name === "speed"
+          ? 30
+          : stat
+            ? 10
+            : name === "level" && kind === "pc"
+              ? 1
+              : number
+                ? 0
+                : "",
     });
   }
   sheet.notecard = (data) => {
@@ -172,7 +180,13 @@ for (const k of ["class", "subclass", "feat", "race", "background", "rule"])
   extend(
     k,
     "page",
-    k === "class" ? "hitDie" : k === "subclass" ? "parent" : "",
+    k === "class"
+      ? "hitDie initialSpells spellsPerLevel"
+      : k === "subclass"
+        ? "parent"
+        : k === "race"
+          ? "speed"
+          : "",
   );
 extend(
   "item",
@@ -186,6 +200,13 @@ for (const kind of legacyItems)
   });
 for (const kind of ["item", "pc", "rule"])
   templates["five." + kind].replaces = "core." + kind;
+templates["five.rule"].packageOnly = true;
+templates["five.ability"] = {
+  ...types.get("core.ability")!,
+  parentTypeId: "core.ability",
+  replaces: "core.ability",
+  instanceDefinitions: abilityDefinitions,
+};
 templates["five.rule"].parentTypeId = "core.rule";
 templates["five.npc"].replaces = "core.generic";
 export function recordType(r: Record5) {
@@ -222,6 +243,20 @@ export function materialize(
     data.properties[key("category")] = title(r.kind);
   data.properties[key("description")] = r.text;
   writeSheet(w, p, data);
+  if (r.activities?.length) {
+    installAbilities(p, r.activities);
+    if (
+      p.typeId === "five.item" &&
+      r.activities.length === 1 &&
+      r.activities[0].parts.length === 1
+    ) {
+      const t = table(w.docs.get(p.id)!, "5e • Item");
+      if (t)
+        t.content = t.content?.filter(
+          (row) => words(row.content![0]) !== "Damage",
+        );
+    }
+  }
   appendRules(w.docs.get(p.id)!, r);
   return p;
 }

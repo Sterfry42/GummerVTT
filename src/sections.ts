@@ -1,3 +1,5 @@
+import { grantCollection, diceText, parseDice } from "./packages/abilities.ts";
+import type { Activity } from "./packages/fiveActions.ts";
 import { embedded } from "./instances.ts";
 import type { Sheet } from "./packages/sheets.ts";
 import {
@@ -143,7 +145,11 @@ export function seedDocument(
   const doc = embedded(p)?.doc ?? w.docs.get(p.id)!,
     added: Doc[] = [];
   const values = p.properties;
-  const fields = spec.fields.filter((f) => f.section);
+  const fields = spec.fields.filter(
+    (f) =>
+      f.section &&
+      (legacy || p.typeId !== "five.spell" || f.id !== "five.damage"),
+  );
   for (const name of new Set(fields.map((f) => f.section!))) {
     if (!legacy && section(doc, name)) continue;
     const rows = fields.filter((f) => f.section === name);
@@ -259,8 +265,17 @@ export function readBase(w: Workspace, p: Page): Page {
           : null
         : raw;
   }
+  const rolls = grantCollection(p)?.entries?.flatMap(
+    (e) => (e.instance?.properties.parts ?? []) as Activity["parts"],
+  );
+  if (
+    rolls?.length &&
+    (p.typeId === "five.spell" ||
+      (p.typeId === "five.item" && !cell(doc, "5e • Item", "Damage")))
+  )
+    data.properties["five.damage"] = rolls.map(diceText).join(" + ");
   const rows: Entry[] | undefined = inventory(doc)?.attrs?.rows;
-  if (rows && !p.database?.explicitOnly) {
+  if (rows && (!p.database?.explicitOnly || grantCollection(p))) {
     data.properties[inv] = rows.map((r) => r.id);
     data.properties[equipped] = rows.filter((r) => r.equipped).map((r) => r.id);
     data.quantities[inv] = Object.fromEntries(
@@ -277,6 +292,17 @@ export function writeSheet(w: Workspace, p: Page, data: Page) {
   const derived = definition(p).composition?.calculations(data);
 
   p.title = data.title;
+  if (
+    (p.typeId === "five.spell" || p.typeId === "five.item") &&
+    grantCollection(p) &&
+    data.properties["five.damage"] !== before.properties["five.damage"]
+  ) {
+    const rolls = grantCollection(p)!.entries!.flatMap(
+      (e) => e.instance!.properties.parts as Activity["parts"],
+    );
+    const parsed = parseDice(String(data.properties["five.damage"] ?? ""));
+    if (rolls.length === 1 && parsed) Object.assign(rolls[0], parsed);
+  }
   for (const f of spec.fields) {
     if (
       data.properties[f.id] === before.properties[f.id] ||
@@ -295,7 +321,8 @@ export function writeSheet(w: Workspace, p: Page, data: Page) {
     if (node) setText(node, data.properties[f.id]);
   }
   const db = inventory(doc);
-  if (db && !p.database?.explicitOnly) db.attrs!.rows = rowsOf(data);
+  if (db && (!p.database?.explicitOnly || grantCollection(p)))
+    db.attrs!.rows = rowsOf(data);
 }
 
 // Saving a new type is the explicit moment when visible table labels become

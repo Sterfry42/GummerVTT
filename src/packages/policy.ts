@@ -10,6 +10,7 @@ export const legacyItems = [
 export const parents = new Map<string, string>([
   ["five.pc", "core.pc"],
   ["five.npc", "core.generic"],
+  ["five.ability", "core.ability"],
   ["five.rule", "core.rule"],
   ["five.item", "core.item"],
   ...legacyItems.map((k): [string, string] => ["five." + k, "five.item"]),

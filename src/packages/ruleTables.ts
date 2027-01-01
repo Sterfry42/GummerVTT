@@ -1,3 +1,4 @@
+import { activitiesOf, parseDice } from "./abilities.ts";
 import { block, type Doc, type Page } from "./registry.ts";
 import { table, words, sourceDocument } from "../sections.ts";
 import type { Record5 } from "./revised.ts";
@@ -29,85 +30,8 @@ export const ruleSections = [
 ];
 const str = (v: unknown) =>
   String(v ?? "").replaceAll("@item.level", "slot level");
-const dice = (p: Activity["parts"][number]) =>
-  p.count +
-  "d" +
-  p.sides +
-  (p.bonus ? (p.bonus > 0 ? "+" : "") + p.bonus : "") +
-  (p.type ? " " + p.type : "");
-
-export function ruleTables(r: Record5) {
-  const out: Tables = { ...r.tables };
-  const moves = r.activities ?? [];
-  if (!moves.length) return out;
-  out.Abilities = [];
-  out.Targeting = [];
-  out.Effects = [];
-  for (const [i, a] of moves.entries()) {
-    const Action = String(i + 1);
-    out.Abilities.push({
-      Action,
-      Name: a.name,
-      Rule: a.kind,
-      Attack: str(a.attack),
-      Ability: a.ability,
-      Bonus: str(a.extra),
-      Flat: a.flat ? "Yes" : "",
-      Save: str(a.save),
-      DC: str(a.dc),
-      Success: str(a.onSave),
-      Timing: str(a.timing),
-      Cost: a.spellId ? "" : str(a.cost),
-      Manual: a.manual ? "Yes" : "",
-    });
-    const unit = a.units || "ft";
-    const range =
-      a.origin ||
-      [a.distance ?? a.rangeValue, a.rangeUnits || "ft"]
-        .filter(Boolean)
-        .join(" ");
-    out.Targeting.push({
-      Action,
-      Range:
-        r.kind === "spell" && a.useSpellRange
-          ? "Range"
-          : range === "ft"
-            ? ""
-            : range,
-      Shape: str(a.shape),
-      Size: str(a.size ?? a.sizeFormula),
-      Units: a.shape ? unit : "",
-      Width: str(a.width),
-      Height: str(a.height),
-      Angle: str(a.angle),
-      Length: str(a.length),
-      Radius: str(a.radius),
-      Affects: str(a.affects),
-      Count: str(a.count),
-      Special: str(a.special),
-    });
-    for (const p of a.parts) {
-      const single =
-        moves.length === 1 &&
-        a.parts.length === 1 &&
-        r.fields.damage &&
-        parseDice(String(r.fields.damage));
-      out.Effects.push({
-        Action,
-        Amount:
-          single &&
-          single.count === p.count &&
-          single.sides === p.sides &&
-          single.bonus === p.bonus &&
-          single.type === p.type
-            ? "Damage"
-            : dice(p),
-        Modifier: p.mod ? "Yes" : "",
-        "Dice per level": str(p.scale),
-      });
-    }
-  }
-  return out;
+export function ruleTables(r: Record5): Tables {
+  return r.tables ?? {};
 }
 
 export function columns(rows: Row[]) {
@@ -178,27 +102,20 @@ function readTables(doc: Doc) {
   }
   return out;
 }
-function parseDice(s: string) {
-  const m = /^(\d+)d(\d+)(?:\s*([+-])\s*(\d+))?(?:\s+([a-z][a-z /-]*))?$/i.exec(
-    s.trim(),
-  );
-  if (!m || +m[1] < 1 || +m[1] > 100 || +m[2] < 2 || +m[2] > 1000) return;
-  return {
-    count: +m[1],
-    sides: +m[2],
-    bonus: Number((m[3] || "") + (m[4] || 0)),
-    type: m[5] || "",
-  };
-}
-
 // Only the original activity text and unsupported manual behavior need a fallback.
 // Read edited values on every projection, including nested instance documents.
 export function fromPage(p: Page, r: Record5 | undefined): Record5 | undefined {
   const doc = sourceDocument(p);
   if (!doc || !p.typeId.startsWith("five.")) return r;
   const tables = readTables(doc);
-  if (!Object.keys(tables).length) return r;
-  const authored: Record5 = r ?? {
+  const configured = activitiesOf(p);
+  if (
+    !configured &&
+    !Object.keys(tables).length &&
+    !["five.race", "five.class"].includes(p.typeId)
+  )
+    return r;
+  const authored: Record5 = (configured ? undefined : r) ?? {
     id: p.id,
     kind:
       p.typeId === "five.item" && p.properties["five.category"] === "Weapon"
@@ -211,7 +128,28 @@ export function fromPage(p: Page, r: Record5 | undefined): Record5 | undefined {
     grants: [],
   };
   const fields = { ...authored.fields };
-  for (const k of ["level", "range", "casting", "damage", "parent"]) {
+  for (const k of [
+    "level",
+    "range",
+    "casting",
+    "damage",
+    "parent",
+    "initialSpells",
+    "spellsPerLevel",
+    "speed",
+    "hitDie",
+    "school",
+    "classes",
+    "duration",
+    "components",
+    "materials",
+    "armorType",
+    "armor",
+    "armorBonus",
+    "dexCap",
+    "price",
+    "weight",
+  ]) {
     const v = p.properties[key(k)];
     if (typeof v === "string" || typeof v === "number") fields[k] = v;
   }
@@ -232,6 +170,11 @@ export function fromPage(p: Page, r: Record5 | undefined): Record5 | undefined {
     edited.grants = tables.Progression.filter(
       (row) => row.Optional === "No" && row.Feature,
     ).map((row) => [Number(row.Level), row.Feature]);
+  if (configured) {
+    // A configured Page is authoritative even when its final grant was removed.
+    return { ...edited, id: p.id, activities: configured };
+  }
+  // Pre-Ability campaigns retain their editable, numbered Notebook tables.
   if (!tables.Abilities) return edited;
   edited.activities = tables.Abilities.map((row): Activity => {
     const original = authored.activities?.[Number(row.Action) - 1];
@@ -283,6 +226,8 @@ export function fromPage(p: Page, r: Record5 | undefined): Record5 | undefined {
       shape: target?.Shape,
       units: target?.Units,
       size: size > 0 && Number.isFinite(size) ? size : undefined,
+      sizeFormula:
+        target?.Size && !Number.isFinite(size) ? target.Size : undefined,
       width: target?.Width,
       height: target?.Height,
       angle: target?.Angle,

@@ -476,6 +476,7 @@ export function creationTypes(w: Workspace) {
     ([id]) =>
       w.enabled(types.get(id)?.packageId ?? "") &&
       !types.get(id)?.legacy &&
+      !types.get(id)?.packageOnly &&
       !replaced.has(id) &&
       (w.referee || (w.personalParent(w.activePC) && personalType(id))) &&
       id !== "core.campaign" &&

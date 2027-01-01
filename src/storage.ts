@@ -183,7 +183,7 @@ export class Workspace {
     return null;
   }
   editable(p: Page): boolean {
-    if (this.preview || p.boardOnly) return false;
+    if (this.preview || p.boardOnly || definition(p).packageOnly) return false;
     if (embedded(p)) {
       const owner = this.owner(p.id);
       return (
@@ -615,6 +615,8 @@ export class Workspace {
     parentId: string | null,
     board?: BoardData,
   ) {
+    if (types.get(typeId)?.packageOnly && !this.preview)
+      throw Error("Use the package library for protected definitions");
     if (parentId) parentId = this.owner(parentId)?.root.id ?? parentId;
     if (!this.referee) {
       parentId =
@@ -779,6 +781,8 @@ export class Workspace {
     ]);
   }
   duplicate(root: Page) {
+    if (definition(root).packageOnly)
+      throw Error("Package definitions cannot be duplicated");
     const copies = clonePages(descendants(this.list, root.id), this.docs);
     for (const { original, page, doc, remap } of copies) {
       if (page.id === remap(root.id))

@@ -652,9 +652,10 @@ export function guided(
                 " cantrips · " +
                 (maxPrepared ?? "—") +
                 " prepared" +
-                (klass?.name === "Wizard"
+                (Number(klass?.fields.initialSpells) > 0
                   ? " · " +
-                    (6 + 2 * (level - 1)) +
+                    (Number(klass?.fields.initialSpells) +
+                      Number(klass?.fields.spellsPerLevel ?? 0) * (level - 1)) +
                     " starting and level-up spells"
                   : "")
             : "Choose spells manually.",
@@ -991,8 +992,9 @@ export function guided(
         : hp;
     }
     if (!page)
-      data.properties[key("speed")] =
-        record("race")?.name === "Goliath" ? 35 : 30;
+      data.properties[key("speed")] = Number(
+        record("race")?.fields.speed ?? 30,
+      );
     if (draft.autoSlots && single && caps.some(Boolean)) applySlots(data, caps);
     writeSheet(w, dest, data);
     writePicks(w.docs.get(dest.id)!, draft.picks);

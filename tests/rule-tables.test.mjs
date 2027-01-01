@@ -11,7 +11,13 @@ import {
   prefix,
   progression,
 } from "../src/packages/components.ts";
-import { fromPage } from "../src/packages/ruleTables.ts";
+import {
+  grant,
+  abilityCollection,
+  validAbility,
+} from "../src/packages/abilities.ts";
+import { validateDatabase } from "../server/membership.mjs";
+import { appendRules, fromPage } from "../src/packages/ruleTables.ts";
 import { trained, slots } from "../src/packages/pc.ts";
 import { addMember, link, removeEntry } from "../src/membership.ts";
 import { discover } from "../src/actions.ts";
@@ -71,8 +77,12 @@ test("a customized Cone changes targeting, save and damage on an instance withou
   sheet.properties[key("damage")] = "5d10 fire";
   writeSheet(w, copy, sheet);
   const doc = w.docs.get(copy.id);
-  edit(doc, "Targeting", "Size", "30");
-  edit(doc, "Abilities", "Save", "dex");
+  assert.equal(table(doc, "Abilities"), undefined);
+  const ability = copy.database.entries[0].instance;
+  assert.equal(ability.semanticKey, "five.ability.save");
+  ability.properties.size = 30;
+  ability.properties.save = "dex";
+  delete copy.semanticKey;
   const row = addMember(
     w,
     pc.database,
@@ -89,9 +99,8 @@ test("a customized Cone changes targeting, save and damage on an instance withou
   assert.match(plan.steps[0].label, /fire/);
   assert.equal(original.activities[0].size, 60);
   assert.equal(original.activities[0].save, "con");
-  const changed = structuredClone(doc);
-  edit(changed, "Targeting", "Size", "Radius", 0);
-  assert.match(lostBinding(doc, changed, definition(copy).sheet), /Targeting/);
+  assert.notEqual(row.instance.database.entries[0].instance.id, ability.id);
+  assert.equal(ability.properties.parts[0].count, 5);
 });
 test("a weapon keeps its dice on creation and through repeated reads", () => {
   const { w, pc, actions } = player();
@@ -205,13 +214,25 @@ test("Notebook round trip preserves action targeting and roll inputs across the 
     if (!record.activities?.length) continue;
     const w = new Workspace(),
       page = materialize(w, record);
-    const projected = fromPage(readSheet(w, page), record);
+    delete page.semanticKey;
+    const projected = fromPage(readSheet(w, page), undefined);
+    assert.equal(page.database.entries.length, record.activities.length);
+    for (const row of page.database.entries)
+      assert.ok(validAbility(row.instance));
     const inputs = (a) => ({
       distance: a.distance || null,
       save: a.save || null,
       dc: a.dc || null,
       shape: a.shape || null,
       size: a.size || null,
+      sizeFormula: a.sizeFormula ?? null,
+      spellId: a.spellId ?? null,
+      timing: a.timing ?? null,
+      origin: a.origin ?? null,
+      recovery: a.recovery ?? null,
+      text: a.text ?? null,
+      kind: a.kind,
+      onSave: a.onSave ?? null,
       manual: a.manual,
       ability: a.ability || null,
       multiple: a.multiple,
@@ -232,4 +253,88 @@ test("Notebook round trip preserves action targeting and roll inputs across the 
       record.id,
     );
   }
+});
+
+test("a blank spell can grant multiple independent abilities without a source record", () => {
+  const { w, pc, actions } = player();
+  const s = w.create("five.spell", "New spell", null);
+  const data = readSheet(w, s);
+  data.properties[key("level")] = 0;
+  writeSheet(w, s, data);
+  s.database = abilityCollection();
+  const a = grant("damage"),
+    b = grant("utility");
+  Object.assign(a.instance.properties, {
+    name: "Flash",
+    parts: [{ count: 2, sides: 8, type: "fire", bonus: 0, mod: false }],
+  });
+  Object.assign(b.instance.properties, {
+    name: "Signal",
+    text: "Visible for miles.",
+  });
+  s.database.entries.push(a, b);
+  link(pc.database, s.id, { "local.prepared": true });
+  assert.equal(
+    actions()
+      .find((x) => x.name === "Flash")
+      .plan({}).steps[0].expr,
+    "2d8",
+  );
+  assert.equal(
+    actions()
+      .find((x) => x.name === "Signal")
+      .plan({}).note,
+    "Visible for miles.",
+  );
+  const copy = w.duplicate(s);
+  assert.notEqual(copy.database.entries[0].source, a.source);
+  assert.equal(
+    copy.database.entries[0].instance.semanticKey,
+    a.instance.semanticKey,
+  );
+  copy.database.entries[0].instance.properties.parts[0].count = 4;
+  assert.equal(a.instance.properties.parts[0].count, 2);
+  s.database.entries.length = 0;
+  assert(!actions().some((x) => x.name === "Flash"));
+});
+
+test("package definitions are protected and hosted edits are limited to Ability fields", () => {
+  const w = new Workspace();
+  for (const t of ["five.rule", "core.rule", "five.ability", "core.ability"])
+    assert.throws(() => w.create(t, "Independent", null));
+  const s = materialize(w, find("Cone of Cold", "spell"));
+  const copy = structuredClone(s),
+    row = copy.database.entries[0],
+    i = row.instance;
+  const validate = () => validateDatabase(copy, s, () => true, false, []);
+  i.properties.size = 30;
+  validate();
+  assert.throws(() => w.duplicate(i));
+  i.properties.execute = "arbitrary";
+  assert.throws(validate);
+  delete i.properties.execute;
+  i.semanticKey = i.origin = "five.ability.attack";
+  assert.throws(validate);
+  i.typeId = "five.rule";
+  assert.throws(validate);
+});
+
+test("legacy numbered tables remain readable and protected", () => {
+  const w = new Workspace(),
+    p = w.create("five.spell", "Legacy", null),
+    doc = w.docs.get(p.id);
+  const r = {
+    ...find("Cone of Cold", "spell"),
+    tables: {
+      Abilities: [{ Action: "1", Name: "Legacy", Rule: "save", Save: "con" }],
+      Targeting: [{ Action: "1", Shape: "cone", Size: "60", Units: "ft" }],
+      Effects: [{ Action: "1", Amount: "8d8 cold" }],
+    },
+  };
+  appendRules(doc, r);
+  edit(doc, "Targeting", "Size", "30");
+  assert.equal(fromPage(readSheet(w, p), r).activities[0].size, 30);
+  const changed = structuredClone(doc);
+  edit(changed, "Targeting", "Size", "Radius", 0);
+  assert.match(lostBinding(doc, changed, definition(p).sheet), /Targeting/);
 });

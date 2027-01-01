@@ -1,3 +1,4 @@
+import { abilityPanel } from "./abilityUI";
 import { searchIndex } from "./searchTerms.ts";
 import { addMember } from "./membership";
 import { inform } from "./popup";
@@ -153,7 +154,7 @@ export async function indexLibrary() {
               : [],
           };
         },
-        copy: (w) => materialize(w, r),
+        copy: r.kind === "rule" ? undefined : (w) => materialize(w, r),
         give:
           r.kind === "spell" || isType(recordType(r), "core.item")
             ? (w, pc) => !!giveRecord(w, pc, r)
@@ -245,7 +246,7 @@ export async function browse(
     const chips = add(detail, "nav");
     for (const [k, v] of Object.entries(r.fields))
       add(chips, "span", k + " · " + v);
-    if (w.referee && !context.character)
+    if (r.kind !== "rule" && w.referee && !context.character)
       action(detail, "Customize in campaign", () => {
         const copy = materialize(w, r);
         w.commit(copy);
@@ -284,6 +285,7 @@ export async function browse(
       ))
         dice(w, detail, expr);
     add(detail, "p", String(data.properties[key("description")] || ""));
+    abilityPanel(detail, source, p, true);
     for (const [name, entries] of Object.entries(ruleTables(r))) {
       if (!entries.length) continue;
       const group = add(detail, "details");

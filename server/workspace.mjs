@@ -1,3 +1,4 @@
+import { isDeepStrictEqual as equal } from "node:util";
 import { validateDatabase } from "./membership.mjs";
 import { parseBoard } from "../src/model.ts";
 import { personalType, isType } from "../src/packages/policy.ts";
@@ -122,6 +123,15 @@ export function patch(w, u, m) {
       continue;
     }
     check(!("doc" in page));
+    check(
+      !isType(page.typeId, "core.ability") &&
+        (!isType(page.typeId, "core.rule") ||
+          (old?.typeId === page.typeId &&
+            equal(old.properties, page.properties) &&
+            old.title === page.title &&
+            equal(docs.get(key), doc))),
+      "Package definitions are read-only",
+    );
     check(
       page.id === key &&
         typeof page.title === "string" &&

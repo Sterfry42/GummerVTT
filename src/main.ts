@@ -1,3 +1,5 @@
+import { abilityPanel } from "./abilityUI";
+import { grantCollection } from "./packages/abilities";
 import { searchIndex } from "./searchTerms.ts";
 import { sceneObjectsUI } from "./sceneObjects";
 import { openPageSheet } from "./entityUI";
@@ -989,7 +991,7 @@ function find() {
 }
 function mode(p: Page) {
   if (ws.layout.tabletop && p.boardId) return "board";
-  return p.database
+  return p.database && !grantCollection(p)
     ? (ws.layout.views[p.id] ?? definition(p).defaultView)
     : "document";
 }
@@ -1067,7 +1069,11 @@ function pageActions(p: Page) {
       id: "page.duplicate",
       priority: -1,
       label: "Duplicate…",
-      visible: () => p.id !== ws.scope && ws.referee && !p.boardOnly,
+      visible: () =>
+        p.id !== ws.scope &&
+        ws.referee &&
+        !p.boardOnly &&
+        !definition(p).packageOnly,
       run: async () => {
         const count = descendants(ws.list, p.id).length - 1;
         if (
@@ -1353,7 +1359,7 @@ function chromeUI() {
       () => open(active, "board"),
       "Open scene",
     );
-  if (!table && active.database)
+  if (!table && active.database && !grantCollection(active))
     for (const v of ["document", "database"] as const) {
       const label = v === "database" ? "Database" : "Document";
       const toggle = button(
@@ -1757,6 +1763,7 @@ function render() {
     host = document.createElement("div");
     panel.append(summary, host);
     extra.append(panel);
+    abilityPanel(extra, ws, p);
     const tags = document.createElement("div");
     tags.className = "pageTags";
     refreshTags = () => {

@@ -213,7 +213,10 @@ export function pickEntry(
         for (const instance of choices) {
           if (
             instance &&
-            (page?.boardId ||
+            (entry(w, source)?.typeId === "five.rule" ||
+              page?.typeId === "five.rule" ||
+              page?.typeId === "core.rule" ||
+              page?.boardId ||
               page?.typeId === "core.campaign" ||
               (!page && !entry(w, source)?.preview))
           )
@@ -624,7 +627,10 @@ export function rowMenu(
   )
     add("entry.give", "Give item…", () => give(w, db, row, refresh));
   if (row.instance) {
-    if (w.referee || (personalType(type) && w.personalParent(db.id)))
+    if (
+      !types.get(type)?.packageOnly &&
+      (w.referee || (personalType(type) && w.personalParent(db.id)))
+    )
       add("entry.promote", "Promote to page", () => {
         const parent = w.owner(db.id)?.root ?? db;
         const instance = row.instance!;
@@ -636,10 +642,11 @@ export function rowMenu(
         open?.(p);
       });
   } else if (
-    (w.pages.get(row.source) &&
+    !isType(type, "core.rule") &&
+    ((w.pages.get(row.source) &&
       !w.pages.get(row.source)?.boardId &&
       type !== "core.campaign") ||
-    entry(w, row.source)?.preview
+      entry(w, row.source)?.preview)
   )
     add("entry.convert", "Convert to instance", () => {
       if (convert(w, row)) {

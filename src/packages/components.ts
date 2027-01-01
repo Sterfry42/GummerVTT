@@ -6,6 +6,7 @@ import {
   proficiency,
   spellAbility,
 } from "./fiveMath.ts";
+import { grantCollection } from "./abilities.ts";
 import { fromPage } from "./ruleTables.ts";
 import {
   bonus,
@@ -203,6 +204,7 @@ export type Component = {
   title: string;
   type: string;
   properties: Fields;
+  configured?: boolean;
   record?: Record5;
 };
 export function resolveComponent(
@@ -246,6 +248,7 @@ export function resolveComponent(
     title: p.title,
     type: p.typeId,
     properties: data.properties,
+    configured: !!grantCollection(p),
     record: fromPage(data, compatible ? record : undefined),
   };
 }
@@ -283,7 +286,16 @@ export function project(w: Workspace, p: Page) {
     ? levels.reduce((s, c) => s + c.value, 0)
     : Number(a["five.level"] || 1);
   a["five.level"] = level;
-  const rules = progression(parts, level);
+  const rules = progression(parts, level, (id) => {
+    const target = w.pages.get(id);
+    if (
+      !target ||
+      !w.docs.has(id) ||
+      !["five.feat", "five.spell"].includes(target.typeId)
+    )
+      return;
+    return fromPage(readBase(w, target), undefined);
+  });
   warnings.push(...rules.warnings);
   const document = w.docs.get(p.id);
   if (document) {
@@ -449,7 +461,11 @@ export function project(w: Workspace, p: Page) {
 }
 // Traverse independently per owner. Level gates use the owning class even
 // when a subclass grants a feature which in turn grants spells.
-export function progression(parts: Component[], level: number) {
+export function progression(
+  parts: Component[],
+  level: number,
+  campaignRecord?: (id: string) => Record5 | undefined,
+) {
   const granted = new Map<string, Record5>();
   const origins = new Map<string, Set<string>>();
   const training = new Map<string, Set<string>>();
@@ -540,7 +556,8 @@ export function progression(parts: Component[], level: number) {
         }));
       for (const row of rows) {
         if (!eligible(row) || row.Optional !== "No") continue;
-        const child = definitions.get(row.Feature);
+        const child =
+          definitions.get(row.Feature) ?? campaignRecord?.(row.Feature);
         if (!child) {
           warnings.push(source + " · Unavailable grant " + row.Feature);
           continue;

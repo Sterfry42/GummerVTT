@@ -1,4 +1,12 @@
 import { isDeepStrictEqual as equal } from "node:util";
+import {
+  abilityDocument,
+  abilityDefinitions,
+  validAbility,
+  grantCollection,
+  supportsAbilities,
+} from "../src/packages/abilities.ts";
+import { isType } from "../src/packages/policy.ts";
 import { components, definitions, prefix } from "../src/packages/components.ts";
 
 const kinds = new Set([
@@ -95,6 +103,13 @@ export function validateDatabase(page, old, visible, manage, disabled) {
     );
     schema.set(f.id, f);
   }
+  const grants = grantCollection(page);
+  if (grants)
+    requireValid(
+      supportsAbilities(page) &&
+        db.explicitOnly === true &&
+        db.defaultKind === "instance",
+    );
   const ids = new Set(),
     previous = new Map(prior?.entries?.map((e) => [e.id, e]));
   for (const e of db.entries ?? []) {
@@ -111,7 +126,25 @@ export function validateDatabase(page, old, visible, manage, disabled) {
     requireValid(
       !e.implicit || (!db.explicitOnly && e.id === "auto-" + e.source),
     );
+    if (grants)
+      requireValid(
+        e.instance &&
+          validAbility(e.instance) &&
+          equal(
+            e.instance.doc,
+            abilityDocument(
+              abilityDefinitions.get(e.instance.semanticKey).description,
+            ),
+          ) &&
+          "pkg:five.revised:" + e.instance.semanticKey === e.instance.origin &&
+          (!before?.instance ||
+            before.instance.semanticKey === e.instance.semanticKey),
+      );
     if (e.instance) {
+      requireValid(
+        !isType(e.instance.typeId, "core.rule") &&
+          (!isType(e.instance.typeId, "core.ability") || grants),
+      );
       requireValid(
         !e.implicit &&
           e.instance.id === e.source &&

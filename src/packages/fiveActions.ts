@@ -1,3 +1,4 @@
+import revisedDefaults from "./revisedDefaults.json" with { type: "json" };
 import type { Area } from "../areas.ts";
 import { spellAbility } from "./fiveMath.ts";
 import { composition, definitions } from "./components.ts";
@@ -103,6 +104,8 @@ export function setRecords(rows: Record5[]) {
   byId.clear();
   spells.clear();
   for (const r of rows) {
+    const defaults = revisedDefaults[r.id as keyof typeof revisedDefaults];
+    if (defaults) r.fields = { ...defaults, ...r.fields };
     byId.set(r.id, r);
     if (r.kind === "spell") {
       const name = r.name.toLowerCase();
@@ -401,6 +404,7 @@ export function fiveActions(ctx: Context): PlayAction[] {
       // Preserve the local description and offer manual resolution in that case.
       if (
         r &&
+        !c.configured &&
         !r.tables?.Abilities &&
         !e.source.startsWith("pkg:") &&
         ["spell", "weapon", "consumable"].includes(r.kind)
@@ -434,7 +438,7 @@ export function fiveActions(ctx: Context): PlayAction[] {
           c.properties["five.category"] === "Weapon";
         if (!weapon || e.values["local.equipped"] === true)
           add(r, id, c.title, weapon ? "attack" : "use", true, text, e.id);
-      } else if (c.type === "five.feat")
+      } else if (c.type === "five.feat" || r?.activities?.length)
         add(r, id, c.title, "ability", true, text, e.id);
     }
   } else {
