@@ -31,6 +31,7 @@ def check(page):
         assert find(".right .turnTracker").is_visible()
         assert find(".right #chatPanel").is_visible()
 
+    assert find(".activityRail").bounding_box()["x"] == 0
     click("#playMode")
     find(".playfield canvas").first.wait_for()
     drag("[data-activity=combat]", 1180, 145)
@@ -47,7 +48,7 @@ def check(page):
     assert find(".bottom [data-tab=entities]").is_visible()
     drag("[data-tab=entities]", 570, 303)
     assert find('[data-dock="float"] [data-tab=entities]').is_visible()
-    drag("[data-tab=entities]", 8, 65)
+    drag("[data-tab=entities]", 49, 65)
     assert find(".left [data-tab]").all_text_contents() == ["Entity Browser", "Navigation"]
     click("[data-activity=navigation]")
     click("#playMode")
@@ -63,6 +64,27 @@ def check(page):
     click('[title="Workspace settings"]')
     find(".panelMenu").get_by_text("Reset workspace layout").click()
     assert find(".right .dockGroup:visible").count() == 1
+    click(".activityRail", button="right", position={"x": 5, "y": 450})
+    page.get_by_role("menuitem", name="Move activity bar to right").click()
+    assert find(".activityRail").bounding_box()["x"] > 1300
+    click(".activityRail", button="right", position={"x": 5, "y": 450})
+    page.get_by_role("menuitem", name="Move activity bar to left").click()
+    mark = find("#brand span").bounding_box()
+    assert find("#perspective").bounding_box()["x"] - mark["x"] - mark["width"] >= 20
+    click("#dice")
+    find(".diceMini").wait_for()
+    page.keyboard.press("Escape")
+    click("#dice", button="right")
+    find(".actionsMenu").get_by_text("3D dice", exact=False).hover()
+    page.get_by_role("menuitem", name="Off", exact=True).click()
+    find("#dice").focus()
+    page.keyboard.press("Shift+F10")
+    page.get_by_role("menuitem", name="3D dice · Off").wait_for()
+    page.get_by_role("menuitem", name="Quick roll").hover()
+    page.get_by_role("menuitem", name="Roll d10", exact=True).click()
+    if not find(".chatLog").is_visible():
+        click("[data-activity=chat]")
+    find(".chatLog").get_by_text("1d10", exact=False).first.wait_for()
     for width in [1440, 650]:
         page.set_viewport_size({"width": width, "height": 850})
         box = find("#quickOpen").bounding_box()
