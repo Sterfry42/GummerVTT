@@ -6,6 +6,8 @@ import { prefix } from "./packages/components";
 import { requestCard } from "./references";
 import { localArt, loadLocalArt } from "./localArt";
 import { beginPlacement, placeable } from "./placement";
+import { category, selectable } from "./packages/choices";
+import { ruleText } from "./choiceUI";
 import { registerEntries, collections, type Entry } from "./library";
 import { recordType, pkg } from "./packages/revised";
 import { isType } from "./packages/policy";
@@ -71,7 +73,12 @@ function dice(
   action(host, label, () => diceTray(expr, actor, 0, label));
 }
 function giveRecord(w: Workspace, pc: Page, r: Record5) {
-  if (!w.editable(pc) || !isType(pc.typeId, "five.pc") || !w.enabled(pkg))
+  if (
+    !selectable(r) ||
+    !w.editable(pc) ||
+    !isType(pc.typeId, "five.pc") ||
+    !w.enabled(pkg)
+  )
     return false;
   if (
     r.kind !== "spell" &&
@@ -134,6 +141,8 @@ export async function indexLibrary() {
     rows.map((r) => [
       r.id,
       {
+        category: category(r),
+        selectable: selectable(r),
         source: r.id,
         preview: () => {
           const page = libraryPage(r);
@@ -156,7 +165,8 @@ export async function indexLibrary() {
         },
         copy: r.kind === "rule" ? undefined : (w) => materialize(w, r),
         give:
-          r.kind === "spell" || isType(recordType(r), "core.item")
+          r.kind === "spell" ||
+          (selectable(r) && isType(recordType(r), "core.item"))
             ? (w, pc) => !!giveRecord(w, pc, r)
             : undefined,
         id: "pkg:" + pkg + ":" + r.id,
@@ -262,6 +272,7 @@ export async function browse(
     );
     if (
       party.length &&
+      selectable(r) &&
       (isType(recordType(r), "core.item") || r.kind === "spell")
     ) {
       const bar = add(detail, "nav"),
@@ -284,7 +295,7 @@ export async function browse(
         String(r.fields.damage ?? "").match(/\d+d\d+(?: *[+-] *\d+)?/g),
       ))
         dice(w, detail, expr);
-    add(detail, "p", String(data.properties[key("description")] || ""));
+    ruleText(detail, r, rows, inspect);
     abilityPanel(detail, source, p, true);
     for (const [name, entries] of Object.entries(ruleTables(r))) {
       if (!entries.length) continue;
@@ -391,10 +402,11 @@ export async function builder(
   show: (p: Page) => void,
   p?: Page,
   onboard?: { key: string; name: string },
+  initialName = "",
 ) {
   if (p ? !w.editable(p) : !w.referee) return;
   const rows = await library();
-  if (w.enabled(pkg)) guided(w, rows, show, p, onboard);
+  if (w.enabled(pkg)) guided(w, rows, show, p, onboard, initialName);
 }
 
 export function checks(w: Workspace, host: HTMLElement, data: Page) {

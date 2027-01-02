@@ -1,3 +1,4 @@
+import throwSound from "./sounds/kenney-dice-throw.ogg";
 import { flame, type Die } from "./effects";
 import { World, Body, Plane, Vec3, ConvexPolyhedron } from "cannon-es";
 import {
@@ -85,41 +86,11 @@ function solid(sides: number) {
     }),
   };
 }
-let audio: AudioContext | undefined;
-// Successive bounces get closer together and quieter. A short resonant knock
-// underneath the high-frequency attack gives each impact a wooden surface.
 export function clatter(count: number) {
-  if (!window.AudioContext) return;
-  const a = (audio ??= new AudioContext());
-  if (a.state === "suspended") void a.resume();
-  const amount = Math.min(3, count);
-  for (let die = 0; die < amount; die++) {
-    let time = a.currentTime + die * 0.039;
-    for (let hop = 0; hop < 4; hop++) {
-      const buffer = a.createBuffer(
-        1,
-        Math.ceil(0.085 * a.sampleRate),
-        a.sampleRate,
-      );
-      const samples = buffer.getChannelData(0);
-      const f = 360 + Math.random() * 240;
-      const gain = (0.19 * Math.pow(0.64, hop)) / Math.sqrt(amount);
-      for (let i = 0; i < samples.length; i++) {
-        const t = i / a.sampleRate;
-        samples[i] =
-          gain *
-          ((Math.random() * 2 - 1) * Math.exp(-215 * t) +
-            (0.62 * Math.sin(2 * Math.PI * f * t) +
-              0.26 * Math.sin(4.7 * Math.PI * f * t)) *
-              Math.exp(-74 * t));
-      }
-      const hit = a.createBufferSource();
-      hit.buffer = buffer;
-      hit.connect(a.destination);
-      hit.start(time);
-      time += (0.12 + Math.random() * 0.035) * Math.pow(0.64, hop);
-    }
-  }
+  const clip = new Audio(throwSound);
+  clip.volume = Math.min(0.56, 0.32 + count * 0.035);
+  clip.playbackRate = 0.95 + Math.random() * 0.1;
+  void clip.play().catch(() => {});
 }
 const pending: (() => void)[] = [];
 export function toss(

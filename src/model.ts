@@ -1,3 +1,4 @@
+import { validLayers, type Layers } from "./layers.ts";
 import { embedded, snapshot } from "./instances.ts";
 export const colors = [
   "#6de4bc",
@@ -28,7 +29,7 @@ export interface Token extends Point {
   color: string;
   art: string;
 }
-export interface BoardData {
+export interface BoardData extends Layers {
   version: 1;
   id: string;
   name: string;
@@ -81,10 +82,10 @@ export class Board {
   find(key: string) {
     return this.data.tokens.find((t) => t.id === key);
   }
-  place(token: Token, p: Point, free = false) {
+  place(token: Token, p: Point, free = false, invert = false) {
     const { step, offsetX, offsetY, snap } = this.data.grid;
     const align = (v: number, offset: number) =>
-      snap && !free
+      snap !== invert && !free
         ? (Math.round((v - offset) / step - token.size / 2) + token.size / 2) *
             step +
           offset
@@ -137,6 +138,7 @@ export function parseBoard(json: string): BoardData {
   const ids = new Set();
   if (
     !g ||
+    !validLayers(b) ||
     b.version !== 1 ||
     !valid(b.id) ||
     !valid(b.name) ||

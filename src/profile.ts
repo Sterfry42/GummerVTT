@@ -67,5 +67,5 @@ export function dieColor(p: Profile) {
 }
 export function publicProfile(p: Profile) {
   const { display, avatar, color } = p;
-  return { display, avatar, color, dice: dieColor(p) };
+  return { display, avatar, color, finish: p.finish, dice: dieColor(p) };
 }

@@ -124,6 +124,7 @@ export interface WorkspaceWriter {
     token?: string,
     point?: import("./model.ts").Point,
   ): void;
+  ink?(board: string, edit: import("./layers.ts").InkEdit): void;
   moveGroup?(
     board: string,
     from: { id: string; x: number; y: number }[],

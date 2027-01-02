@@ -173,7 +173,7 @@ body[data-theme]
 .folio .f-overview > div {
   min-width: 0;
 }
-body[data-theme] .five header {
+body[data-theme] .five:not(.guide) header {
   background: transparent;
   height: auto;
   padding: 6px 0 14px;

@@ -1,3 +1,4 @@
+import impact from "./sounds/kenney-impact-metal.ogg";
 import { modal, dialog } from "./tabletop";
 import art from "./mcgummer.svg?raw";
 import "./companion.css";
@@ -22,7 +23,8 @@ export function companion(call: HTMLElement) {
   let journey = 0,
     nextForge = 0,
     activity = localStorage.getItem("gummer.activity") ?? "Normal";
-  const clang = new Audio();
+  const clang = new Audio(impact);
+  clang.muted = localStorage.getItem("gummer.muteAnvil") === "true";
   clang.volume = 0.2;
   pet.querySelector(".hammer")!.addEventListener("animationiteration", () => {
     if (clang.src && pet.className === "working" && !document.hidden) {
@@ -273,14 +275,9 @@ export function companion(call: HTMLElement) {
     option("McGummer settings", () => {
       modal(
         "McGummer settings",
-        '<label>Activity<select id="petActivity"><option>Quiet</option><option>Normal</option><option>Lively</option></select></label><label>Anvil sound for this session<input id="anvilSound" type="file" accept="audio/*"></label><label>Mute anvil<input id="muteAnvil" type="checkbox"></label><button class="accent">Save</button>',
+        '<label>Activity<select id="petActivity"><option>Quiet</option><option>Normal</option><option>Lively</option></select></label><label>Mute anvil<input id="muteAnvil" type="checkbox"></label><button class="accent">Save</button>',
         () => {
-          const file =
-            document.querySelector<HTMLInputElement>("#anvilSound")!.files?.[0];
-          if (file) {
-            if (clang.src) URL.revokeObjectURL(clang.src);
-            clang.src = URL.createObjectURL(file);
-          }
+          localStorage.setItem("gummer.muteAnvil", String(mute.checked));
           clang.muted = mute.checked;
           setActivity(select.value);
           dialog.close();

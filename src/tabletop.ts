@@ -1,3 +1,6 @@
+import { editArtwork } from "./artworkUI";
+import { layerTools } from "./layerUI";
+import "./playtest.css";
 import { giveActions } from "./entryUI";
 import { healthEditor } from "./health";
 import {
@@ -33,6 +36,9 @@ import {
   Redo2,
   MousePointer2,
   Hand,
+  Pencil,
+  BrickWall,
+  EyeOff,
   Ruler,
   Magnet,
   ChevronUp,
@@ -66,6 +72,9 @@ export const icons = (root: HTMLElement) =>
 
       MousePointer2,
       Hand,
+      Pencil,
+      BrickWall,
+      EyeOff,
       Ruler,
 
       Magnet,
@@ -267,6 +276,7 @@ export function mountBoard(
     dismiss();
     table.resetPreviews();
     board.data = structuredClone(ws.boards.get(id)!);
+    table.layers?.controls();
     library?.sync(true);
     last = structuredClone(board.data);
     render();
@@ -711,6 +721,13 @@ export function mountBoard(
         ...(play?.menu(t) ?? []),
         ...transfers,
         {
+          id: "token.artwork",
+          label: "Edit portrait & token",
+          keywords: ["image", "upload", "artwork"],
+          visible: () => !!linked && !!spec?.document && ws.editable(linked),
+          run: () => linked && editArtwork(ws, linked, render),
+        },
+        {
           priority: 2,
           id: spec ? "token.openSheet" : "token.edit",
           label: spec ? "Open sheet" : "Edit token",
@@ -1086,13 +1103,25 @@ export function mountBoard(
         commit();
       },
     );
-    if (draft.target) $("portrait").style.display = "none";
+    const target = ws.pages.get(
+      draft.instance?.id ?? draft.target?.objectId ?? "",
+    );
+    const linkedArt =
+      target && sheetFor(ws, target.typeId)?.document ? target : undefined;
+    if (linkedArt) {
+      $("portrait").textContent = "Edit portrait & token";
+      $("portrait").hidden = !ws.editable(linkedArt);
+    } else if (draft.target) $("portrait").hidden = true;
     input("status").value = String(draft.properties?.status ?? "");
     input("title").value = draft.name;
     input("title").select();
     input("color").value = draft.color;
     input("size").value = String(draft.size);
-    const preview = () => avatar($("preview"), draft);
+    const preview = () =>
+      avatar(
+        $("preview"),
+        linkedArt ? { ...draft, art: resolveArt(draft) } : draft,
+      );
     input("color").oninput = () => {
       draft.color = input("color").value;
       preview();
@@ -1103,10 +1132,15 @@ export function mountBoard(
     };
     preview();
     click("portrait", () =>
-      pick(formats, async (f) => {
-        draft.art = await readImage(f);
-        preview();
-      }),
+      linkedArt
+        ? editArtwork(ws, linkedArt, () => {
+            preview();
+            render();
+          })
+        : pick(formats, async (f) => {
+            draft.art = await readImage(f);
+            preview();
+          }),
     );
     if (t) {
       click("duplicate", () => {
@@ -1245,6 +1279,7 @@ export function mountBoard(
   click("plus", () => table.scaleAt(table.zoom * 1.2));
   click("percent", () => table.scaleAt(1));
   click("fit", () => table.fit());
+  table.layers = layerTools(table, ws, $("layerOptions"), commit, notify);
   const tools = shell.querySelectorAll<HTMLButtonElement>("[data-tool]");
   function select(tool: Tool) {
     if (table.tool !== tool) {
@@ -1253,15 +1288,27 @@ export function mountBoard(
       table.tool = tool;
       render();
     }
+    table.layers?.controls(true);
     tools.forEach((el) => {
+      if (["wall", "fog"].includes(el.dataset.tool!)) el.hidden = !ws.referee;
       el.classList.toggle("active", el.dataset.tool === tool);
       el.setAttribute("aria-pressed", String(el.dataset.tool === tool));
     });
   }
-  tools.forEach((el) => (el.onclick = () => select(el.dataset.tool as Tool)));
+  tools.forEach(
+    (el) =>
+      (el.onclick = () => {
+        select(el.dataset.tool as Tool);
+        shell.focus({ preventScroll: true });
+      }),
+  );
   const previous = toolsByScene.get(key);
   table.selected = previous?.selected ?? "";
-  select(previous?.tool ?? "select");
+  select(
+    ws.referee || !["wall", "fog"].includes(previous?.tool ?? "")
+      ? (previous?.tool ?? "select")
+      : "select",
+  );
   shell.addEventListener(
     "pointerdown",
     (e) => {
@@ -1330,6 +1377,15 @@ export function mountBoard(
       return;
     const key = e.key === "{" ? "[" : e.key === "}" ? "]" : e.key.toLowerCase(),
       t = board.find(table.selected);
+    if (e.target === shell && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+      if (key === "d") return select("draw");
+      if (ws.referee && key === "w") return select("wall");
+      if (ws.referee && key === "f" && !t) return select("fog");
+      if (key === "escape" && !table.aim) {
+        table.cancel();
+        if (table.tool !== "select") return select("select");
+      }
+    }
     if (e.key === "Escape" && table.interacting) {
       table.cancel();
       table.stopAim();
@@ -1472,7 +1528,7 @@ export function mountBoard(
       notify("Drop a PNG, WebP or JPEG portrait.");
     }
   };
-  if (inline) window.addEventListener("art-change", render);
+  window.addEventListener("art-change", render);
   table.onChange = commit;
   table.onSelect = render;
   table.edit = inspect;
@@ -1578,6 +1634,6 @@ export function syncBoard(id: string) {
 export function showShortcuts() {
   modal(
     "Help & shortcuts",
-    "<label>Quick open<b>Ctrl / ⌘ P</b></label><label>Commands<b>Ctrl / ⌘ Shift P</b></label><label>Navigation<b>Ctrl / ⌘ B</b></label><label>Move panels<b>Drag tabs or right-click</b></label><label>Cycle tokens<b>[ / ]</b></label><label>Move token<b>Drag or arrows</b></label><label>Deselect<b>Esc</b></label><label>Pan without selection<b>Arrows</b></label><label>Zoom<b>+ / −</b></label><label>Open sheet<b>Double-click or Enter</b></label><label>Edit token<b>Selection or Scene Contents</b></label><label>Pan<b>Right / middle drag or Space + drag</b></label><label>Select group<b>Drag empty space · Shift adds</b></label><label>Focus selection<b>G · Shift + G keeps zoom</b></label><label>Attack in combat<b>Drag onto enemy · Shift moves</b></label><label>Place again<b>Shift + click</b></label><label>Configure rolls<b>Hold Shift</b></label><label>Zoom<b>Scroll or pinch</b></label><label>Select / Pan / Measure<b>V / H / M</b></label><label>Entity Browser<b>T</b></label><label>Duplicate<b>Ctrl / ⌘ D</b></label><label>Delete selected<b>Delete</b></label><label>Toggle snap<b>S</b></label><label>Ignore snap<b>Alt + drag</b></label><label>Flip token<b>F</b></label><label>Act as (GM)<b>Ctrl / ⌘ + click</b></label><label>Context menu<b>Shift + F10</b></label><label>Back / forward<b>Alt + ← / →</b></label><label>Cancel movement<b>Esc</b></label><label>Rings<b>White selected · Gold turn · Arrow above actor</b></label><label>Recenter<b>Shift + F</b></label><label>Board files<b>Scene menu & settings</b></label>",
+    "<label>Quick open<b>Ctrl / ⌘ P</b></label><label>Commands<b>Ctrl / ⌘ Shift P</b></label><label>Navigation<b>Ctrl / ⌘ B</b></label><label>Move panels<b>Drag tabs or right-click</b></label><label>Cycle tokens<b>[ / ]</b></label><label>Move token<b>Drag or arrows</b></label><label>Deselect<b>Esc</b></label><label>Pan without selection<b>Arrows</b></label><label>Zoom<b>+ / −</b></label><label>Open sheet<b>Double-click or Enter</b></label><label>Edit token<b>Selection or Scene Contents</b></label><label>Pan<b>Right / middle drag or Space + drag</b></label><label>Select group<b>Drag empty space · Shift adds</b></label><label>Focus selection<b>G · Shift + G keeps zoom</b></label><label>Attack in combat<b>Drag onto enemy · Shift moves</b></label><label>Place again<b>Shift + click</b></label><label>Configure rolls<b>Hold Shift</b></label><label>Zoom<b>Scroll or pinch</b></label><label>Select / Pan / Measure<b>V / H / M</b></label><label>Entity Browser<b>T</b></label><label>Duplicate<b>Ctrl / ⌘ D</b></label><label>Delete selected<b>Delete</b></label><label>Toggle snap<b>S</b></label><label>Draw / Walls / Fog<b>D / W / F (deselect first)</b></label><label>Invert snap<b>Shift + drag · Alt ignores snap</b></label><label>Flip token<b>F</b></label><label>Act as (GM)<b>Ctrl / ⌘ + click</b></label><label>Context menu<b>Shift + F10</b></label><label>Back / forward<b>Alt + ← / →</b></label><label>Cancel movement<b>Esc</b></label><label>Rings<b>White selected · Gold turn · Arrow above actor</b></label><label>Recenter<b>Shift + F</b></label><label>Board files<b>Scene menu & settings</b></label>",
   );
 }

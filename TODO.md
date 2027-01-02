@@ -220,3 +220,7 @@ Do Features, Inventory and Spellbook need independent Collections? Current group
 - Can existing state tables and Statistics cover changing resource pools? Revisit a Resource block if a concrete workflow falls short.
 - How should a conditional modifier such as Sneak Attack affect an existing attack? Explore temporary effects and shared costs before introducing a generic effects engine.
 - Which reference concepts would benefit from corresponding executable building blocks if we support custom Abilities?
+
+### Playtest diagnostics (deferred)
+
+- [ ] Add opt-in client journey events and a verbose server log. Capture successful actions, canceled dialogs, unhandled context menus, failed drags, repeated clicks, empty searches and mode changes. Group by session and compare paths to JOURNEYS.md. Treat repetition as a clue, never proof of confusion. Disclose recording, bound retention and exclude chat, private notes, search text, credentials and raw inputs.

@@ -1,3 +1,4 @@
+import { editArtwork } from "./artworkUI";
 import { abilityPanel } from "./abilityUI";
 import { grantCollection } from "./packages/abilities";
 import { searchIndex } from "./searchTerms.ts";
@@ -755,7 +756,9 @@ function palette(commands = false) {
           field.value,
           (id) => {
             const inside = ws.active.database ? ws.active.id : ws.scope || null;
-            create(inside, id === "table.scene", id);
+            if (id === "five.pc" && ws.layout.tabletop)
+              void builder(ws, revealEntity);
+            else create(inside, id === "table.scene", id);
           },
           diceTray,
           extra,
@@ -834,6 +837,56 @@ function palette(commands = false) {
           follow(ws.pages.get(ref.objectId)!, ref.blockId ?? undefined),
       });
     if (!cmd) options = options.filter(executable);
+    const query = field.value.trim();
+    if (ws.layout.tabletop && ws.enabled(pkg) && !ws.preview) {
+      const artQuery =
+        /^(?:(?:add|edit|upload|change) )?(?:token |character )?(?:portrait|artwork|image|picture|photo)$/i.test(
+          query,
+        );
+      const pc =
+        /^(?:(?:create|new|build|make)\s+)*(?:5e[ ·]+)?(?:pc|player character|character|character builder|builder)$/i.test(
+          query,
+        );
+      const own = ws.pages.get(ws.activePC ?? "");
+      if (pc && !ws.referee && own?.typeId === "five.pc" && ws.editable(own))
+        options.unshift({
+          label: "Build character · " + own.title,
+          run: () => void builder(ws, revealEntity, own),
+        });
+      if (
+        ws.referee &&
+        (pc ||
+          (!cmd &&
+            !artQuery &&
+            !options.length &&
+            /^[\p{L}][\p{L}\p{M} .’'-]{0,59}$/u.test(query)))
+      ) {
+        const name = pc ? "" : query;
+        options = options.filter((o) => o.id !== "five.build");
+        options.unshift({
+          label: name
+            ? "Create character “" + name + "”"
+            : "Create player character",
+          hint: "5e · Character builder",
+          run: () => void builder(ws, revealEntity, undefined, undefined, name),
+        });
+      }
+      if (artQuery) {
+        const pcs = ws.list
+          .filter((p) => p.typeId === "five.pc" && ws.editable(p))
+          .sort(
+            (a, b) =>
+              Number(b.id === ws.activePC) - Number(a.id === ws.activePC),
+          );
+        options.unshift(
+          ...pcs.map((page) => ({
+            label: "Edit portrait & token · " + page.title,
+            portraitPage: page,
+            run: () => editArtwork(ws, page),
+          })),
+        );
+      }
+    }
     if (!options.length) list.textContent = "No matches";
     options.forEach((option, i) => {
       const {
@@ -1883,9 +1936,30 @@ async function start() {
   } catch {
     notify("Package library unavailable");
   }
+  let delay = 0;
   ws.status = (text) => {
+    clearTimeout(delay);
+    const dot = $("saved");
+    const show = () => {
+      dot.dataset.state =
+        ws.failed || /fail|stopped|disconnect|interrupted/i.test(text)
+          ? "error"
+          : /saving/i.test(text)
+            ? "saving"
+            : /saved/i.test(text)
+              ? "saved"
+              : "waiting";
+      dot.ariaLabel = dot.dataset.message = ws.failed
+        ? "Save stopped · options"
+        : text;
+      dot.textContent = "";
+    };
+    if (!ws.failed && /saving/i.test(text))
+      delay = window.setTimeout(show, 260);
+    else show();
+
     if ($("homeSave")) $("homeSave").hidden = !ws.failed;
-    $("saved").textContent = ws.failed ? "Save stopped · options" : text;
+
     $("saved").classList.toggle("danger", ws.failed);
   };
   try {
@@ -1963,12 +2037,7 @@ async function start() {
         a.click();
         setTimeout(() => URL.revokeObjectURL(a.href), 15000);
       });
-    } else
-      notify(
-        ws.remote
-          ? "Changes save on the campaign server"
-          : "Autosaves to this browser on this device",
-      );
+    } else notify($("saved").dataset.message ?? "Connecting…");
   });
   click("prev", () => historyMove(back, forward));
   click("next", () => historyMove(forward, back));

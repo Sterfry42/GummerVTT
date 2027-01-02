@@ -1,3 +1,4 @@
+import messageSound from "./sounds/kenney-drop-002.ogg";
 import { builder } from "./fiveUI";
 import { actionButton } from "./commands";
 import { openPageSheet } from "./entityUI";
@@ -514,9 +515,15 @@ export function joinHosted(
         .map(([id, t]) => [id, t.label]),
     );
     function submitCharacter(temp: Workspace) {
+      const refs = new Set(
+        JSON.stringify([...temp.docs.values()]).match(
+          /asset:[a-f0-9-]{36}/gi,
+        ) ?? [],
+      );
       send({
         op: "patch",
         onboarding: true,
+        assets: [...assets].filter(([key]) => refs.has(key) && !known.has(key)),
         pages: temp.list.map((p) => ({
           key: p.id,
           page: p,
@@ -653,6 +660,7 @@ export function joinHosted(
       get busy() {
         return hasWork();
       },
+      ink: (board, edit) => send({ op: "ink", board, edit }),
       event: (board, command) => send({ op: "event", board, command }),
       control,
       choose,
@@ -839,7 +847,9 @@ export function joinHosted(
         local &&
         JSON.stringify(local.tokens) === JSON.stringify(b.tokens)
       ) {
+        const inkChanged = JSON.stringify(local.ink) !== JSON.stringify(b.ink);
         Object.assign(local, { ...b, tokens: local.tokens });
+        if (inkChanged) syncBoard(id);
         continue;
       }
       const copy = structuredClone(b);
@@ -852,7 +862,7 @@ export function joinHosted(
           (!w.layout.tabletop && w.active?.boardId === id))
       )
         full = true;
-      if (!full && ((!own && changed) || pagesChanged)) syncBoard(id);
+      if (!full && (changed || pagesChanged)) syncBoard(id);
     }
     if (eventsChanged) window.dispatchEvent(new Event("combat-update"));
     else if (!full && !w.layout.tabletop)
@@ -982,6 +992,21 @@ export function joinHosted(
       window.dispatchEvent(new Event("property-update"));
     const entry = next.feed?.at(-1);
     if (started) {
+      if (
+        !preview &&
+        localStorage.getItem("gummer.muteChat") !== "true" &&
+        next.feed?.some(
+          (e) =>
+            e.kind === "chat" &&
+            e.sender !== me.id &&
+            !prior.has(e.id) &&
+            (!prevRoll || e.at >= prevRoll.at),
+        )
+      ) {
+        const ping = new Audio(messageSound);
+        ping.volume = 0.22;
+        void ping.play().catch(() => {});
+      }
       for (const e of next.feed ?? [])
         if (e.card && (prior.has(e.id) || !prevRoll || e.at >= prevRoll.at)) {
           const from = prior.get(e.id) ?? 0;
@@ -1034,6 +1059,7 @@ export function joinHosted(
       join.disabled = false;
       login.hidden = false;
       header.hidden = false;
+      w.status("Disconnected");
       title.textContent = "Disconnected";
       w.referencePages = new Set();
       w.refreshCards?.();
