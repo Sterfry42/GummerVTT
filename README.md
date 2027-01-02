@@ -44,7 +44,7 @@ Open the character sheet from Notebook or a linked token. Use **Advance** to cha
 
 ## Vampire: The Masquerade V5
 
-Enable **Vampire: The Masquerade · V5** in campaign settings. Search for **Build V5 vampire character** with Ctrl+Shift+P. Joining players can select **V5 · Vampire** and choose **Build V5 vampire**. The builder checks the starting Attribute, Skill and Discipline distributions for full-blooded vampires, including Caitiff. Closing the builder discards unfinished choices.
+Enable **Vampire: The Masquerade · V5** in campaign settings. Search for **Build V5 vampire character** with Ctrl+Shift+P. Joining players can select **V5 · Vampire** and choose **Build V5 vampire**. The builder checks the starting Attribute, Skill and Discipline distributions for full-blooded vampires, including Caitiff. Use **Suggest ratings** to fit a distribution to your priorities. Review the result and undo it if needed. **Save draft & close** keeps the build in this tab. **Discard** clears it.
 
 On **Play**, choose an Attribute and an optional second trait. Set the difficulty and adjust the modifier for specialties or circumstances. Red d10s are Hunger dice. Chat shows the result and the dice, using your current visibility setting. A failed **Rouse check** raises Hunger. The sheet shares the character’s Notebook data. Find short rules summaries with Ctrl+P or **V5 rules** on the sheet.
 

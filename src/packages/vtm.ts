@@ -289,3 +289,12 @@ export function testV5(data: Page, t: Test, random = Math.random) {
     changed: false,
   };
 }
+
+// Preserve the player's ranking. Break ties in sheet order.
+export function distribute(f: Fields, names: string[], pattern: number[]) {
+  const ratings = pattern
+    .flatMap((count, i) => Array<number>(count).fill(i + 1))
+    .reverse();
+  const ranked = [...names].sort((a, b) => dots(f, b) - dots(f, a));
+  return Object.fromEntries(ranked.map((n, i) => [key(n), ratings[i] ?? 0]));
+}

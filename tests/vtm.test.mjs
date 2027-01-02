@@ -4,6 +4,9 @@ import { Workspace } from "../src/storage.ts";
 import { readSheet, writeSheet } from "../src/sections.ts";
 import {
   attributes,
+  distribute,
+  clans,
+  attributePattern,
   skills,
   patterns,
   creationErrors,
@@ -132,4 +135,31 @@ test("Hosted onboarding, ownership, visibility, server rolls and saved Hunger", 
   assert.equal(saved.properties[key("Hunger")], 2);
   world.disabled = [v5];
   assert.throws(() => act(player, request));
+});
+
+test("The Count can repair overallocated ratings while preserving priorities and notes", () => {
+  const f = {
+    [key("Clan")]: "Nosferatu",
+    [key("Concept")]: "The Count from the Street",
+  };
+  attributes.forEach((n, i) => (f[key(n)] = [3, 2, 3, 2, 4, 2, 2, 3, 4][i]));
+  skills.forEach((n) => (f[key(n)] = 4));
+  clans.Nosferatu.forEach((n) => (f[key(n)] = 2));
+  assert.deepEqual(creationErrors(f, "Balanced"), [
+    "Attributes",
+    "Skills",
+    "Disciplines",
+  ]);
+  for (const [style, pattern] of Object.entries(patterns)) {
+    const repaired = {
+      ...f,
+      ...distribute(f, attributes, attributePattern),
+      ...distribute(f, skills, pattern),
+      ...distribute(f, clans.Nosferatu, [1, 1]),
+    };
+    assert.deepEqual(creationErrors(repaired, style), []);
+    assert.equal(repaired[key("Manipulation")], 4);
+    assert.equal(repaired[key("Concept")], f[key("Concept")]);
+    assert.equal(f[key("Resolve")], 4);
+  }
 });

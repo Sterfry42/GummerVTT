@@ -1,3 +1,4 @@
+import { characterGuide } from "./characterGuide";
 import { pictures, savePictures, type Pictures } from "./artworkUI";
 import { portrait } from "./sections";
 import { url } from "./view";
@@ -41,7 +42,6 @@ import {
   type Picks,
 } from "./packages/advancement";
 import { roll } from "./dice";
-import "./guided.css";
 
 type Draft = {
   name: string;
@@ -168,22 +168,28 @@ export function guided(
     );
   }
   let draft = structuredClone(initial);
-  const dialog = el(document.body, "dialog", "", "five guide");
-  dialog.ariaLabel = "Guided 5e character";
-  dialog.onclose = () => dialog.remove();
-  dialog.showModal();
-  const header = el(dialog, "header");
-  el(header, "h2", classes.length ? "Advance character" : "Build a character");
-  const notice = el(header, "small");
-  notice.role = "status";
-  const layout = el(dialog, "div", "", "guideBody"),
-    steps = el(layout, "div", "", "guideSteps"),
-    preview = el(layout, "aside");
-  const jumps = el(layout, "div", "", "stepLinks");
-  layout.prepend(jumps);
-  const footer = el(dialog, "footer");
-  const error = el(footer, "small");
-  error.role = "alert";
+  const {
+    reviewLink,
+    dialog,
+    steps,
+    preview,
+    jumps,
+    footer,
+    error,
+    groups,
+    tabs,
+    activate,
+    group,
+    save,
+    clear,
+    restore,
+  } = characterGuide(
+    "Guided 5e character",
+    classes.length ? "Advance character" : "Build a character",
+    storage,
+    () => draft,
+    (tab) => (draft.tab = tab),
+  );
   const search: Record<string, string> = {};
   const filters: Record<string, string> = {};
   const browsing = new Set<string>();
@@ -246,28 +252,7 @@ export function guided(
     if (!inspect.open) inspect.showModal();
     inspect.scrollTop = 0;
   };
-  function save() {
-    try {
-      sessionStorage.setItem(storage, JSON.stringify(draft));
-      notice.textContent = "Draft saved in this tab";
-      return true;
-    } catch {
-      notice.textContent = "Draft storage unavailable";
-      return false;
-    }
-  }
-  function clear() {
-    try {
-      sessionStorage.removeItem(storage);
-    } catch {}
-  }
-  try {
-    const saved = JSON.parse(sessionStorage.getItem(storage) ?? "null");
-    if (saved && saved.revision === initial.revision) {
-      draft = saved;
-      notice.textContent = "Draft restored";
-    }
-  } catch {}
+  draft = restore((saved) => saved.revision === initial.revision) ?? draft;
   function number(
     host: HTMLElement,
     label: string,
@@ -378,35 +363,6 @@ export function guided(
       maxPrepared: scale("max-prepared"),
       cantrips: scale("cantrips-known"),
     };
-  }
-  const groups = new Map<string, HTMLDetailsElement>();
-  const tabs = new Map<string, HTMLButtonElement>();
-  function activate(name: string, reset = true) {
-    if (!groups.has(name)) name = "Class";
-    draft.tab = name;
-    for (const [key, panel] of groups) {
-      panel.hidden = key !== name;
-      const tab = tabs.get(key)!;
-      tab.setAttribute("aria-pressed", String(key === name));
-    }
-    if (reset) {
-      steps.scrollTop = 0;
-      save();
-      tabs.get(name)?.scrollIntoView({ block: "nearest", inline: "nearest" });
-    }
-  }
-  function group(name: string, summary: string) {
-    const panel = el(steps, "details");
-    panel.open = true;
-    groups.set(name, panel);
-    const tab = button(jumps, name, () => activate(name));
-    tabs.set(name, tab);
-    const head = el(panel, "summary");
-    head.tabIndex = -1;
-    head.onclick = (e) => e.preventDefault();
-    el(head, "strong", name);
-    el(head, "span", summary);
-    return el(panel, "div", "", "stepBody");
   }
   function draw() {
     const scroll = steps.scrollTop;
@@ -1298,10 +1254,7 @@ export function guided(
                     ? "Spellbook"
                     : undefined;
       const detail = target && groups.get(target);
-      if (detail)
-        button(review, line + " →", () => {
-          if (target) activate(target);
-        });
+      if (detail) reviewLink(review, target!, line);
       else el(review, "p", line);
     }
     if (rules.granted.length) el(review, "h3", "What you gained");
@@ -1440,13 +1393,6 @@ export function guided(
     dialog.close();
     show(dest);
   }
-  button(footer, "Discard", () => {
-    clear();
-    dialog.close();
-  });
-  button(footer, "Save draft & close", () => {
-    if (save()) dialog.close();
-  });
   button(footer, page ? "Save changes" : "Create character", submit).className =
     "accent";
   draw();

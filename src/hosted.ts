@@ -549,7 +549,12 @@ export function joinHosted(
     });
     const kindred = button(d, "Build V5 vampire", () => {
       const temp = new Workspace();
-      buildVampire(temp, () => submitCharacter(temp), name.value.trim(), true);
+      buildVampire(
+        temp,
+        () => submitCharacter(temp),
+        name.value.trim(),
+        [world, me.id, "join"].join("."),
+      );
     });
     type.onchange = () => {
       guided.hidden = type.value !== "five.pc";

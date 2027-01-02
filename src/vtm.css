@@ -16,7 +16,7 @@ dialog.v5[open] {
 .v5head,
 .v5foot,
 .v5actions,
-.v5 nav {
+.v5 .v5tabs {
   display: flex;
   gap: 10px;
   align-items: center;
@@ -46,15 +46,15 @@ dialog.v5[open] {
   font-size: 1rem;
   margin: 16px 0 6px;
 }
-.v5 nav {
+.v5 .v5tabs {
   width: 100%;
   gap: 5px;
 }
-.v5 nav button {
+.v5 .v5tabs button {
   font-size: 13px;
   padding: 7px 10px;
 }
-.v5 nav [aria-current="true"],
+.v5 .v5tabs [aria-current="true"],
 .v5 button.accent {
   background: #992344;
   color: white;
@@ -147,10 +147,38 @@ dialog.v5[open] {
   .v5body {
     padding: 12px;
   }
-  .v5 nav button {
+  .v5 .v5tabs button {
     padding: 5px;
   }
   .v5count {
     top: -12px;
   }
+}
+
+.guide .v5build label {
+  min-width: 0;
+}
+.guide .v5build :is(select, input) {
+  width: 100%;
+  min-width: 0;
+}
+.guide .v5build .v5grid {
+  margin: 0;
+}
+.guide .v5build .v5count {
+  position: static;
+  color: var(--mint);
+  background: none;
+}
+.guide .v5build .undoRatings {
+  grid-row: 2;
+}
+.guide .guideBody > aside button {
+  white-space: normal;
+  height: auto;
+  overflow-wrap: anywhere;
+}
+.v5 .v5tabs button {
+  width: auto;
+  flex: none;
 }

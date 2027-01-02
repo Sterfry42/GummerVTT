@@ -1,3 +1,10 @@
+import { characterGuide } from "./characterGuide";
+import { distribute } from "./packages/vtm";
+import {
+  clanRules,
+  predatorRules,
+  disciplineRules,
+} from "./packages/vtmReferences";
 import { type Fields, type Page, types, block } from "./packages/registry";
 import { Workspace } from "./storage";
 import { readSheet, writeSheet } from "./sections";
@@ -163,15 +170,13 @@ export function buildVampire(
   w: Workspace,
   show: (p: Page) => void,
   initial = "",
-  joining = false,
+  joining?: string,
 ) {
   if (!w.referee || w.preview || !w.enabled(v5)) return;
-  const { d, body, foot, header } = dialog("Build a vampire");
-  const nav = el(header, "nav");
   let step = 0,
     name = initial,
     style = "Balanced";
-  const f: Fields = Object.fromEntries(
+  let f: Fields = Object.fromEntries(
     Object.entries(state).map(([k, v]) => [key(k), v]),
   );
   for (const n of attributes) f[key(n)] = 1;
@@ -184,16 +189,41 @@ export function buildVampire(
     "Chronicle",
     "Review",
   ];
-  const status = el(foot, "small");
-  status.setAttribute("role", "status");
-  const back = button(foot, "Back", () => {
-    step--;
-    draw();
-  });
-  const next = button(foot, "Next", () => {
-    if (step < stages.length - 1) {
-      step++;
+  const current = () => ({ step, name, style, f });
+  const {
+    reviewLink,
+    dialog: d,
+    preview,
+    footer: foot,
+    error: status,
+    group,
+    activate,
+    save,
+    restore,
+    clear,
+  } = characterGuide(
+    "Build a vampire",
+    "Build a vampire",
+    "gummer.build.v5." + (joining ?? [w.user, w.scope, initial].join(".")),
+    current,
+    (label) => {
+      step = stages.indexOf(label);
       draw();
+    },
+  );
+  const draft = restore(
+    (x) => !!stages[x.step] && Object.hasOwn(patterns, x.style) && !!x.f,
+  );
+  if (draft) ({ step, name, style, f } = draft);
+  const panels = stages.map((label) => group(label, ""));
+  for (const panel of panels) panel.classList.add("v5build");
+  d.oncancel = (e) => {
+    if (!save()) e.preventDefault();
+  };
+  const back = button(foot, "Back", () => activate(stages[step - 1]));
+  const next = button(foot, "Next", () => {
+    if (step < 5) {
+      activate(stages[step + 1]);
       return;
     }
     if (
@@ -212,43 +242,81 @@ export function buildVampire(
     Object.assign(data.properties, f);
     writeSheet(w, p, data);
     if (!joining) w.commit(p);
+    clear();
     d.close();
     show(p);
   });
   next.className = "accent";
-  const tabs = stages.map((title, i) =>
-    button(nav, title, () => {
-      step = i;
-      draw();
-    }),
-  );
   function draw() {
+    const body = panels[step];
     body.replaceChildren();
-    body.scrollTop = 0;
-    tabs.forEach((b, i) => b.setAttribute("aria-current", String(step === i)));
+
     back.disabled = !step;
     next.textContent = step === 5 ? "Create vampire" : "Next";
     const clan = String(f[key("Clan")] ?? "");
     function update() {
       const errors = creationErrors(f, style);
       if (!clan || !name.trim()) errors.unshift("Identity");
-      status.textContent = errors.length
-        ? "Still needed · " + errors.join(", ")
-        : summary(f);
       next.disabled = step === 5 && !!errors.length;
-      if (step === 1 || step === 2) {
-        const attr = step === 1;
-        const left = allocation(
-          f,
-          attr ? attributes : skills,
-          attr ? attributePattern : patterns[style],
-        );
-        counter.textContent = left
-          .map((n, i) => i + 1 + "●  " + (n < 0 ? -n + " over" : n + " left"))
-          .join("    ·    ");
+      status.textContent = errors.length
+        ? errors.length + " steps to review"
+        : "Ready";
+      preview.replaceChildren();
+      el(preview, "h2", name || "New vampire");
+      el(preview, "strong", clan || "Choose a clan");
+      el(preview, "p", summary(f));
+      const issues: Record<string, string> = {
+        Identity: [
+          !name.trim() ? "Enter a name" : "",
+          !clan ? "Choose a clan" : "",
+        ]
+          .filter(Boolean)
+          .join(" · "),
+        Disciplines: "Set one Discipline to 2, another to 1 and the rest to 0.",
+      };
+      for (const [title, names, pattern] of [
+        ["Attributes", attributes, attributePattern],
+        ["Skills", skills, patterns[style]],
+      ] as const) {
+        const left = allocation(f, names, pattern);
+        issues[title] = left
+          .map((n, i) =>
+            n === 0
+              ? ""
+              : (n > 0 ? "Need " : "Remove ") +
+                Math.abs(n) +
+                " at rating " +
+                (i + 1),
+          )
+          .filter(Boolean)
+          .join(" · ");
       }
+      if (errors.length) el(preview, "h3", "Finish your character");
+      for (const label of errors) {
+        const hint = issues[label];
+        reviewLink(preview, label, label + " · " + hint);
+      }
+      if (step > 0 && step <= 3)
+        counter.textContent =
+          issues[stages[step]] && errors.includes(stages[step])
+            ? issues[stages[step]]
+            : "Allocation complete";
+      if (clan) button(preview, "About " + clan, () => reference(clan));
+      button(preview, "Creation rules", () => reference("Building a vampire"));
     }
     const counter = el(body, "strong", "", "v5count");
+    function suggest(names: string[], pattern: number[]) {
+      const old = { ...f };
+      const action = button(body, "Suggest ratings", () => {
+        Object.assign(f, distribute(f, names, pattern));
+        draw();
+        button(panels[step], "Undo suggestion", () => {
+          for (const n of names) f[key(n)] = old[key(n)] ?? 0;
+          draw();
+        }).className = "undoRatings";
+      });
+      action.className = "suggestRatings";
+    }
     if (step === 0) {
       el(
         body,
@@ -273,14 +341,47 @@ export function buildVampire(
         },
         ["", ...Object.keys(clans)],
       );
-      if (clan)
-        el(body, "p", "Starting Disciplines · " + clans[clan].join(", "));
-      textFields(
-        body,
-        f,
-        identity.filter((n) => n !== "Clan"),
-        update,
+      if (clan) el(body, "p", clanRules[clan]);
+      const feeding = String(f[key("Predator type")] ?? "");
+      const options = el(body, "div", "", "v5grid");
+      input(
+        options,
+        "Generation",
+        String(f[key("Generation")]),
+        (v) => {
+          f[key("Generation")] = v;
+          update();
+        },
+        Array.from({ length: 10 }, (_, i) => String(i + 4)),
       );
+      input(
+        options,
+        "Predator type",
+        feeding,
+        (v) => {
+          f[key("Predator type")] = v;
+          draw();
+        },
+        ["", ...Object.keys(predatorRules)],
+      );
+      if (feeding)
+        el(
+          body,
+          "p",
+          predatorRules[feeding] + " Record bonuses and costs under Chronicle.",
+        );
+      for (const [n, hint] of Object.entries({
+        Concept: "Who were you before the Embrace?",
+        Sire: "Who turned you into a vampire?",
+        Ambition: "Your long-term goal",
+        Desire: "What do you want tonight?",
+      })) {
+        const field = input(body, n, String(f[key(n)] ?? ""), (v) => {
+          f[key(n)] = v;
+          update();
+        }) as HTMLInputElement;
+        field.placeholder = hint;
+      }
       if (!name) title.focus();
     } else if (step === 1 || step === 2) {
       const attr = step === 1,
@@ -296,11 +397,19 @@ export function buildVampire(
           },
           Object.keys(patterns),
         );
+      const pattern = attr ? attributePattern : patterns[style];
       el(
         body,
         "p",
-        "Click a dot to set a rating. Click the last filled dot to lower it. Match all four counts above.",
+        pattern.map((n, i) => n + " at rating " + (i + 1)).join(" · ") +
+          (attr ? "." : ". Leave the rest at zero."),
       );
+      el(
+        body,
+        "small",
+        "Click the last filled dot to lower a rating. Suggest ratings keeps your highest choices first and breaks ties in sheet order.",
+      );
+      suggest(names, pattern);
       const groups = ["Physical", "Social", "Mental"];
       const size = names.length / 3;
       groups.forEach((group, i) => {
@@ -323,7 +432,13 @@ export function buildVampire(
           "p",
           "Assign two dots to one Discipline and one to another. Choose one power per dot and record their names below.",
         );
+        suggest(clans[clan], [1, 1]);
         dotGrid(body, f, clans[clan], 2, update);
+        for (const n of clans[clan]) {
+          const row = el(body, "p");
+          el(row, "strong", n + " · ");
+          row.append(disciplineRules[n]);
+        }
         textFields(body, f, ["Powers"], update);
       }
     } else if (step === 4) {
@@ -367,7 +482,7 @@ export function buildVampire(
     }
     update();
   }
-  draw();
+  activate(stages[step], false);
 }
 
 function describe(
@@ -395,7 +510,7 @@ types.get(vampire)!.sheet!.open = (w, page, refresh) => {
     modifier = 0,
     difficulty = 2,
     last = "";
-  const nav = el(header, "nav");
+  const nav = el(header, "div", "", "v5tabs");
   const tabs = [
     "Play",
     "Attributes",
@@ -572,7 +687,7 @@ types.get(vampire)!.sheet!.open = (w, page, refresh) => {
   draw();
 };
 
-const rules: Record<string, string> = {
+const basics: Record<string, string> = {
   "Building a vampire":
     "Assign one Attribute at 4, three at 3, four at 2 and one at 1. Choose a Skill distribution. Split three starting Discipline dots 2 and 1 across two clan Disciplines. Choose a power for each dot. Record specialties, Advantages, Flaws and the effects of your feeding style separately.",
   "Skill distributions":
@@ -590,6 +705,12 @@ const rules: Record<string, string> = {
   "Health and Willpower":
     "Base Health equals Stamina plus three. Base Willpower equals Resolve plus Composure. Track superficial and aggravated damage separately on each track. Apply bonuses, impairment and damage conversion manually.",
 };
+const rules: Record<string, string> = {
+  ...basics,
+  ...clanRules,
+  ...disciplineRules,
+  ...predatorRules,
+};
 function reference(selected = Object.keys(rules)[0]) {
   const { body } = dialog("V5 rules");
   function draw(title: string) {
@@ -603,40 +724,42 @@ function reference(selected = Object.keys(rules)[0]) {
 function indexRules() {
   const source = new Workspace();
   source.preview = true;
-  const db = source.create("core.database", "V5 rules", null);
-  const entries = new Map<string, Entry>();
-  for (const [title, text] of Object.entries(rules)) {
-    const page = source.create("vtm.rule", title, db.id);
-    source.docs.set(page.id, {
-      type: "doc",
-      content: [
-        block("heading", "Description", { level: 2 }),
-        block("paragraph", text),
-      ],
-    });
-    entries.set(page.id, {
-      id: "pkg:" + v5 + ":" + key(title),
-      packageId: v5,
-      title,
-      typeId: page.typeId,
-      group: db.title,
-      preview: () => ({ page, workspace: source }),
-      open: () => reference(title),
-    });
-  }
-  db.database!.views[0].columns = ["type"];
-  collections.set(v5, {
-    packageId: v5,
-    title: "Vampire · V5",
-    groups: [
-      {
-        title: db.title,
-        count: entries.size,
-        open: () => reference(),
-        load: () => ({ source, db, entries }),
-      },
-    ],
+  const groups = Object.entries({
+    "V5 rules": basics,
+    Clans: clanRules,
+    Disciplines: disciplineRules,
+    "Predator types": predatorRules,
+  }).map(([group, records]) => {
+    const db = source.create("core.database", group, null);
+    const entries = new Map<string, Entry>();
+    for (const [title, text] of Object.entries(records)) {
+      const page = source.create("vtm.rule", title, db.id);
+      source.docs.set(page.id, {
+        type: "doc",
+        content: [
+          block("heading", "Description", { level: 2 }),
+          block("paragraph", text),
+        ],
+      });
+      entries.set(page.id, {
+        id: "pkg:" + v5 + ":" + key(title),
+        packageId: v5,
+        title,
+        typeId: page.typeId,
+        group: db.title,
+        preview: () => ({ page, workspace: source }),
+        open: () => reference(title),
+      });
+    }
+    db.database!.views[0].columns = ["type"];
+    registerEntries([...entries.values()]);
+    return {
+      title: group,
+      count: entries.size,
+      open: () => reference(Object.keys(records)[0]),
+      load: () => ({ source, db, entries }),
+    };
   });
-  registerEntries([...entries.values()]);
+  collections.set(v5, { packageId: v5, title: "Vampire · V5", groups });
 }
 indexRules();
