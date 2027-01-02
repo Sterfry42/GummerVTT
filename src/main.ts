@@ -1,6 +1,6 @@
 import { editArtwork } from "./artworkUI";
 import { abilityPanel } from "./abilityUI";
-import { grantCollection } from "./packages/abilities";
+import { grantCollection, grantsView } from "./packages/abilities";
 import { searchIndex } from "./searchTerms.ts";
 import { sceneObjectsUI } from "./sceneObjects";
 import { openPageSheet } from "./entityUI";
@@ -1044,7 +1044,7 @@ function find() {
 }
 function mode(p: Page) {
   if (ws.layout.tabletop && p.boardId) return "board";
-  return p.database && !grantCollection(p)
+  return p.database && p.database !== grantCollection(p)
     ? (ws.layout.views[p.id] ?? definition(p).defaultView)
     : "document";
 }
@@ -1412,7 +1412,7 @@ function chromeUI() {
       () => open(active, "board"),
       "Open scene",
     );
-  if (!table && active.database && !grantCollection(active))
+  if (!table && active.database && active.database !== grantCollection(active))
     for (const v of ["document", "database"] as const) {
       const label = v === "database" ? "Database" : "Document";
       const toggle = button(
@@ -1816,7 +1816,18 @@ function render() {
     host = document.createElement("div");
     panel.append(summary, host);
     extra.append(panel);
-    abilityPanel(extra, ws, p);
+    // Older documents have no inline Grants view.
+    if (
+      !ws.docs
+        .get(p.id)
+        ?.content?.some(
+          (n) =>
+            n.type === "databaseView" &&
+            n.attrs?.objectId === p.id &&
+            n.attrs.viewId === grantsView,
+        )
+    )
+      abilityPanel(extra, ws, p);
     const tags = document.createElement("div");
     tags.className = "pageTags";
     refreshTags = () => {

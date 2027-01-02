@@ -3,7 +3,7 @@ import { types, type Page } from "./packages/registry";
 import {
   abilityDefinitions,
   grantCollection,
-  abilityCollection,
+  ensureGrants,
   grant,
   supportsAbilities,
   diceText,
@@ -57,11 +57,7 @@ export function abilityPanel(
 ) {
   if (!supportsAbilities(page) || !w.enabled("five.revised")) return;
   const doc = w.docs.get(page.id);
-  if (
-    !grantCollection(page) &&
-    (page.database || (doc && table(doc, "Abilities")))
-  )
-    return;
+  if (!grantCollection(page) && doc && table(doc, "Abilities")) return;
   const editable = !preview && w.editable(page);
   if (!editable && !grantCollection(page)?.entries?.length) return;
   const panel = element(host, "section");
@@ -72,14 +68,14 @@ export function abilityPanel(
   function draw(openId?: string) {
     panel.replaceChildren();
     const header = element(panel, "header");
-    element(header, "strong", "Abilities");
+    element(header, "strong", "Grants");
     if (editable) {
       const picker = element(header, "select");
       picker.setAttribute("aria-label", "Ability to add");
       for (const [key, def] of abilityDefinitions)
         picker.add(new Option(def.title, key));
       button(header, "Add ability", () => {
-        const db = (page.database ??= abilityCollection());
+        const db = ensureGrants(page);
         const added = grant(picker.value.slice("five.ability.".length));
         (db.entries ??= []).push(added);
         save();

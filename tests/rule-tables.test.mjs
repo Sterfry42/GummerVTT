@@ -14,6 +14,10 @@ import {
 import {
   grant,
   abilityCollection,
+  grantCollection,
+  grantsView,
+  installAbilities,
+  activitiesOf,
   validAbility,
 } from "../src/packages/abilities.ts";
 import { validateDatabase } from "../server/membership.mjs";
@@ -78,7 +82,7 @@ test("a customized Cone changes targeting, save and damage on an instance withou
   writeSheet(w, copy, sheet);
   const doc = w.docs.get(copy.id);
   assert.equal(table(doc, "Abilities"), undefined);
-  const ability = copy.database.entries[0].instance;
+  const ability = grantCollection(copy).entries[0].instance;
   assert.equal(ability.semanticKey, "five.ability.save");
   ability.properties.size = 30;
   ability.properties.save = "dex";
@@ -99,7 +103,10 @@ test("a customized Cone changes targeting, save and damage on an instance withou
   assert.match(plan.steps[0].label, /fire/);
   assert.equal(original.activities[0].size, 60);
   assert.equal(original.activities[0].save, "con");
-  assert.notEqual(row.instance.database.entries[0].instance.id, ability.id);
+  assert.notEqual(
+    grantCollection(row.instance).entries[0].instance.id,
+    ability.id,
+  );
   assert.equal(ability.properties.parts[0].count, 5);
 });
 test("a weapon keeps its dice on creation and through repeated reads", () => {
@@ -216,8 +223,11 @@ test("Notebook round trip preserves action targeting and roll inputs across the 
       page = materialize(w, record);
     delete page.semanticKey;
     const projected = fromPage(readSheet(w, page), undefined);
-    assert.equal(page.database.entries.length, record.activities.length);
-    for (const row of page.database.entries)
+    assert.equal(
+      grantCollection(page).entries.length,
+      record.activities.length,
+    );
+    for (const row of grantCollection(page).entries)
       assert.ok(validAbility(row.instance));
     const inputs = (a) => ({
       distance: a.distance || null,
@@ -287,12 +297,12 @@ test("a blank spell can grant multiple independent abilities without a source re
     "Visible for miles.",
   );
   const copy = w.duplicate(s);
-  assert.notEqual(copy.database.entries[0].source, a.source);
+  assert.notEqual(grantCollection(copy).entries[0].source, a.source);
   assert.equal(
-    copy.database.entries[0].instance.semanticKey,
+    grantCollection(copy).entries[0].instance.semanticKey,
     a.instance.semanticKey,
   );
-  copy.database.entries[0].instance.properties.parts[0].count = 4;
+  grantCollection(copy).entries[0].instance.properties.parts[0].count = 4;
   assert.equal(a.instance.properties.parts[0].count, 2);
   s.database.entries.length = 0;
   assert(!actions().some((x) => x.name === "Flash"));
@@ -304,7 +314,7 @@ test("package definitions are protected and hosted edits are limited to Ability 
     assert.throws(() => w.create(t, "Independent", null));
   const s = materialize(w, find("Cone of Cold", "spell"));
   const copy = structuredClone(s),
-    row = copy.database.entries[0],
+    row = grantCollection(copy).entries[0],
     i = row.instance;
   const validate = () => validateDatabase(copy, s, () => true, false, []);
   i.properties.size = 30;
@@ -337,4 +347,53 @@ test("legacy numbered tables remain readable and protected", () => {
   const changed = structuredClone(doc);
   edit(changed, "Targeting", "Size", "Radius", 0);
   assert.match(lostBinding(doc, changed, definition(p).sheet), /Targeting/);
+});
+
+test("owned collections coexist through grants, nesting, copying and hosted validation", () => {
+  const { w, pc } = player();
+  const spell = w.create("five.spell", "Independent", null);
+  const ordinary = () => ({
+    ...abilityCollection(),
+    defaultType: "five.item",
+    defaultKind: "link",
+  });
+  const inventory = (spell.database = ordinary());
+  const other = ordinary();
+  spell.collections = { other };
+  const item = w.create("five.item", "Focus", null);
+  link(inventory, item.id);
+  const focus = addMember(w, other, item.id, {}, "instance");
+  const before = structuredClone(spell);
+  installAbilities(spell, find("Cone of Cold", "spell").activities);
+  assert.equal(spell.database, inventory);
+  assert.equal(spell.collections.other, other);
+  const ability = grantCollection(spell).entries[0].instance;
+  assert.equal(w.pages.get(ability.id), ability);
+  assert.equal(w.pages.get(focus.instance.id), focus.instance);
+  assert.equal(activitiesOf(spell)[0].save, "con");
+  validateDatabase(spell, before, () => true, false, []);
+  const copy = w.duplicate(spell);
+  const nested = addMember(w, pc.database, spell.id, {}, "instance").instance;
+  for (const p of [copy, nested]) {
+    const view = w.docs
+      .get(p.id)
+      .content.find((n) => n.attrs?.viewId === grantsView);
+    assert.equal(view.attrs.objectId, p.id);
+    assert.equal(p.database.entries[0].source, item.id);
+    assert.notEqual(p.collections.other.entries[0].source, focus.source);
+    const a = grantCollection(p).entries[0].instance;
+    assert.notEqual(a.id, ability.id);
+    assert.equal(w.pages.get(a.id), a);
+    a.properties.save = "dex";
+    assert.equal(activitiesOf(p)[0].save, "dex");
+    assert.equal(activitiesOf(spell)[0].save, "con");
+    validateDatabase(p, undefined, () => true, true, []);
+  }
+  const forged = structuredClone(spell);
+  forged.collections.other.entries.push(grant("damage"));
+  assert.throws(() => validateDatabase(forged, spell, () => true, true, []));
+  grantCollection(spell).entries.length = 0;
+  assert.deepEqual(activitiesOf(spell), []);
+  assert.equal(inventory.entries.length, 1);
+  assert.equal(other.entries.length, 1);
 });

@@ -19,6 +19,8 @@ import { url } from "./view";
 import { campaign } from "./entities";
 import { lostBinding, allowCustomization, type Entry } from "./sections";
 import { Plugin } from "@tiptap/pm/state";
+import { abilityPanel } from "./abilityUI";
+import { grantsView, supportsAbilities } from "./packages/abilities";
 import { collection } from "./collections";
 import {
   Editor,
@@ -362,7 +364,9 @@ export function editDocument(
         dom.contentEditable = "false";
         const db = ws.pages.get(node.attrs.objectId);
         let dispose: (() => void) | undefined;
-        if (db?.database)
+        if (node.attrs.viewId === grantsView && node.attrs.objectId === page.id)
+          abilityPanel(dom, ws, page);
+        else if (db?.database)
           dispose = collection(dom, ws, db, open, true, node.attrs.viewId);
         else dom.textContent = "Database unavailable";
         return {
@@ -600,6 +604,10 @@ export function editDocument(
       chain()
         .insertContent(block("databaseView", "", { objectId: p.id, viewId }))
         .run();
+    if (supportsAbilities(page) && ws.enabled("five.revised"))
+      add("▦", "Grants · Show this page’s abilities", () =>
+        embedDB(page, grantsView),
+      );
     add("▦", "Statistics", () =>
       chain()
         .insertContent(

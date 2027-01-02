@@ -1,5 +1,5 @@
 import { searchIndex } from "./searchTerms.ts";
-import { refreshRow } from "./instances.ts";
+import { databases, memberships, refreshRow } from "./instances.ts";
 import { blocks, statistics, normalize } from "./statistics.ts";
 import { upgrade, resolveSource, type Membership } from "./membership.ts";
 import { readSheet } from "./sections.ts";
@@ -383,8 +383,7 @@ export function references(w: Workspace, p: Page) {
     }
     n.content?.forEach((c) => scan(c, n));
   }
-  for (const e of p.database?.entries ?? [])
-    add(e.source, "Membership", p.title);
+  for (const e of memberships(p)) add(e.source, "Membership", p.title);
   scan(w.docs.get(p.id)!);
   for (const f of w.schema.fields)
     if (f.kind === "relation")
@@ -430,7 +429,7 @@ export function search(w: Workspace, query: string, scope = "") {
 }
 export function remapLinks(
   w: Workspace,
-  p: Pick<Page, "properties" | "quantities" | "database">,
+  p: Pick<Page, "properties" | "quantities" | "database" | "collections">,
   remap: (id: string) => string,
 ) {
   for (const f of w.schema.fields)
@@ -441,8 +440,7 @@ export function remapLinks(
       p.quantities[key] = Object.fromEntries(
         Object.entries(counts).map(([id, n]) => [remap(id), n]),
       );
-  if (p.database) {
-    const db = p.database;
+  for (const db of databases(p)) {
     for (const e of upgrade(db)) {
       if (e.instance) {
         refreshRow(e);
@@ -454,7 +452,7 @@ export function remapLinks(
           e.values[f.id] = (e.values[f.id] as string[]).map(remap);
     }
     db.excluded = db.excluded?.map(remap);
-    for (const v of p.database.views) {
+    for (const v of db.views) {
       v.scope = remap(v.scope);
       for (const r of v.rules)
         if (

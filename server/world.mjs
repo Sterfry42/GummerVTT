@@ -383,27 +383,37 @@ export function project(w, u, members) {
       if (!visible.has(copy.origin) && !copy.origin?.startsWith("pkg:"))
         delete copy.origin;
     }
-    if (p.database?.entries)
-      copy.database = {
-        ...p.database,
-        entries: p.database.entries.map((e) => {
-          if (
-            !e.instance &&
-            !visible.has(e.source) &&
-            !e.source.startsWith("pkg:") &&
-            !e.source.startsWith("missing:")
-          )
-            return { id: e.id, source: "restricted:" + e.id, values: {} };
-          const values = { ...e.values };
-          for (const f of p.database.localFields ?? [])
-            if (f.kind === "relation" && Array.isArray(values[f.id]))
-              values[f.id] = values[f.id].filter((id) => visible.has(id));
-          return e.instance
-            ? { ...e, values, instance: projectPage(e.instance) }
-            : { ...e, values };
-        }),
-      };
+    if (p.collections)
+      copy.collections = Object.fromEntries(
+        Object.entries(p.collections).map(([key, database]) => [
+          key,
+          projectDatabase(database),
+        ]),
+      );
+    if (p.database) copy.database = projectDatabase(p.database);
     return copy;
+  }
+  function projectDatabase(database) {
+    if (!database.entries) return database;
+    return {
+      ...database,
+      entries: database.entries.map((e) => {
+        if (
+          !e.instance &&
+          !visible.has(e.source) &&
+          !e.source.startsWith("pkg:") &&
+          !e.source.startsWith("missing:")
+        )
+          return { id: e.id, source: "restricted:" + e.id, values: {} };
+        const values = { ...e.values };
+        for (const f of database.localFields ?? [])
+          if (f.kind === "relation" && Array.isArray(values[f.id]))
+            values[f.id] = values[f.id].filter((id) => visible.has(id));
+        return e.instance
+          ? { ...e, values, instance: projectPage(e.instance) }
+          : { ...e, values };
+      }),
+    };
   }
   const documents = w.documents
     .filter(([id]) => visible.has(id))

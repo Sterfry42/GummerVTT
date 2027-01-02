@@ -1,4 +1,10 @@
-import { grantCollection, diceText, parseDice } from "./packages/abilities.ts";
+import {
+  grantsView,
+  supportsAbilities,
+  grantCollection,
+  diceText,
+  parseDice,
+} from "./packages/abilities.ts";
 import type { Activity } from "./packages/fiveActions.ts";
 import { embedded } from "./instances.ts";
 import type { Sheet } from "./packages/sheets.ts";
@@ -220,6 +226,10 @@ export function seedDocument(
   )
     added.push(heading("Backstory"));
   doc.content = [...added, ...(doc.content ?? [])];
+  if (!legacy && supportsAbilities(p) && !table(doc, "Abilities"))
+    doc.content.push(
+      block("databaseView", "", { objectId: p.id, viewId: grantsView }),
+    );
   for (const f of spec.fields) delete values[f.id];
   delete values[equipped];
   if (p.quantities) delete p.quantities[inv];
@@ -275,7 +285,10 @@ export function readBase(w: Workspace, p: Page): Page {
   )
     data.properties["five.damage"] = rolls.map(diceText).join(" + ");
   const rows: Entry[] | undefined = inventory(doc)?.attrs?.rows;
-  if (rows && (!p.database?.explicitOnly || grantCollection(p))) {
+  if (
+    rows &&
+    (!p.database?.explicitOnly || p.database === grantCollection(p))
+  ) {
     data.properties[inv] = rows.map((r) => r.id);
     data.properties[equipped] = rows.filter((r) => r.equipped).map((r) => r.id);
     data.quantities[inv] = Object.fromEntries(
@@ -321,7 +334,7 @@ export function writeSheet(w: Workspace, p: Page, data: Page) {
     if (node) setText(node, data.properties[f.id]);
   }
   const db = inventory(doc);
-  if (db && (!p.database?.explicitOnly || grantCollection(p)))
+  if (db && (!p.database?.explicitOnly || p.database === grantCollection(p)))
     db.attrs!.rows = rowsOf(data);
 }
 

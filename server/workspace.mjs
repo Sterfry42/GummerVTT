@@ -1,4 +1,5 @@
 import { isDeepStrictEqual as equal } from "node:util";
+import { memberships } from "../src/instances.ts";
 import { validateDatabase } from "./membership.mjs";
 import { parseBoard } from "../src/model.ts";
 import { personalType, isType } from "../src/packages/policy.ts";
@@ -150,8 +151,12 @@ export function patch(w, u, m) {
     );
     if (page.typeId === "five.pc" && !old)
       check(page.database, "Missing character components");
-    if (page.database || page.typeId === "core.database") {
-      const db = page.database;
+    for (const db of [
+      ...(page.database || page.typeId === "core.database"
+        ? [page.database]
+        : []),
+      ...Object.values(page.collections ?? {}),
+    ]) {
       check(
         (page.typeId === "core.database" || db?.explicitOnly === true) &&
           db &&
@@ -179,6 +184,9 @@ export function patch(w, u, m) {
         copy.properties["five.migrationBackup"] =
           old.properties["five.migrationBackup"];
       function restoreNested(copy, old) {
+        for (const [key, database] of Object.entries(copy.collections ?? {})) {
+          restoreNested({ database }, { database: old?.collections?.[key] });
+        }
         if (old?.database?.entries) {
           for (const e of copy.database?.entries ?? []) {
             const previous = old.database.entries.find((x) => x.id === e.id);
@@ -307,24 +315,30 @@ export function patch(w, u, m) {
         if (!old) check(!hasSecret(p.doc));
       }
     }
-    for (const row of p.database?.entries ?? [])
+    for (const row of memberships(p))
       if (row.instance)
         validateNested(
           row.instance,
           depth + 1,
           changed,
-          old?.database?.entries?.find((e) => e.id === row.id)?.instance,
+          old &&
+            memberships(old).find(
+              (e) => e.id === row.id && e.source === row.source,
+            )?.instance,
         );
   }
   for (const p of pages.values()) {
     const old = w.pages.find((x) => x.id === p.id);
-    for (const row of p.database?.entries ?? [])
+    for (const row of memberships(p))
       if (row.instance)
         validateNested(
           row.instance,
           1,
           touched.has(p.id),
-          old?.database?.entries?.find((e) => e.id === row.id)?.instance,
+          old &&
+            memberships(old).find(
+              (e) => e.id === row.id && e.source === row.source,
+            )?.instance,
         );
   }
   for (const b of boards.values())

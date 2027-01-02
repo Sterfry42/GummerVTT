@@ -119,12 +119,21 @@ export const abilityDefinitions = new Map<string, InstanceDefinition>(
     },
   ]),
 );
+export const grantsView = "five.grants";
 export const supportsAbilities = (p: Page) =>
   /^five\.(spell|item|npc|feat|class|subclass|race|background|weapon|equipment|consumable|tool|loot)$/.test(
     p.typeId,
   );
 export const grantCollection = (p: Page) =>
-  p.database?.defaultType === "five.ability" ? p.database : undefined;
+  p.database?.defaultType === "five.ability"
+    ? p.database
+    : p.collections?.grants;
+
+export function ensureGrants(p: Page) {
+  const existing = grantCollection(p);
+  if (existing) return existing;
+  return ((p.collections ??= {}).grants = abilityCollection());
+}
 export function abilityCollection(): Database {
   return {
     version: 2,
@@ -135,8 +144,8 @@ export function abilityCollection(): Database {
     localFields: [],
     views: [
       {
-        id: crypto.randomUUID(),
-        name: "Abilities",
+        id: grantsView,
+        name: "Grants",
         layout: "table",
         scope: "children",
         columns: ["title"],
@@ -187,11 +196,8 @@ export function grant(kind: string, activity?: Activity): Membership {
   return { id: crypto.randomUUID(), source: id, values: {}, instance };
 }
 export function installAbilities(p: Page, moves: Activity[]) {
-  if (p.database && !grantCollection(p))
-    throw Error("This page already owns a different collection.");
-  const db = abilityCollection();
-  db.entries = moves.map((a) => grant(a.kind, a));
-  p.database = db;
+  const entries = moves.map((a) => grant(a.kind, a));
+  ensureGrants(p).entries = entries;
 }
 export function validAbility(p: Page) {
   const def = abilityDefinitions.get(p.semanticKey ?? "");
@@ -199,6 +205,7 @@ export function validAbility(p: Page) {
     !def ||
     p.typeId !== "five.ability" ||
     p.database ||
+    p.collections ||
     p.title !== def.title ||
     !p.properties
   )
