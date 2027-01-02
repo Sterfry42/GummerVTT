@@ -8,6 +8,8 @@ export const legacyItems = [
   "consumable",
 ];
 export const parents = new Map<string, string>([
+  ["vtm.pc", "core.pc"],
+  ["vtm.rule", "core.rule"],
   ["five.pc", "core.pc"],
   ["five.npc", "core.generic"],
   ["five.ability", "core.ability"],

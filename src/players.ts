@@ -56,11 +56,20 @@ export function animateRoll(
   label: string,
   mine = true,
   color = dieColor(prefs),
+  hungerDice = 0,
 ) {
   if (prefs.visibility === "Off" || (!mine && prefs.visibility === "Mine"))
     return;
+  const sides = Number(/d(\d+)/i.exec(label)?.[1] || 20);
+  const mixed = hungerDice
+    ? values.map((value, i) => ({
+        sides,
+        value,
+        effect: i >= values.length - hungerDice ? "hunger" : undefined,
+      }))
+    : undefined;
   void import("./throw").then((m) =>
-    m.toss(values, Number(/d(\d+)/i.exec(label)?.[1] || 20), color, prefs),
+    m.toss(values, sides, color, prefs, undefined, mixed),
   );
 }
 

@@ -181,7 +181,15 @@ export function toss(
       );
       body.angularVelocity.set(8 + Math.random() * 8, 10, 5);
       world.addBody(body);
-      return { body, value, x, y, shape, fire: mixed?.[i].effect === "fire" };
+      return {
+        body,
+        value,
+        x,
+        y,
+        shape,
+        fire: mixed?.[i].effect === "fire",
+        hunger: mixed?.[i].effect === "hunger",
+      };
     });
     let start = performance.now(),
       last = start,
@@ -209,7 +217,7 @@ export function toss(
         sounded = true;
       }
       ctx.clearRect(0, 0, width, height);
-      for (const { body, value, x, y, shape, fire } of dice.sort(
+      for (const { body, value, x, y, shape, fire, hunger } of dice.sort(
         (a, b) => a.body.position.z - b.body.position.z,
       )) {
         const { vertices, faces, bodyShape, sides, end } = shape;
@@ -237,7 +245,7 @@ export function toss(
             v = new Vector3(n.x, n.y, n.z).applyQuaternion(r);
           if (v.z <= 0) return;
           const light = 0.38 + 0.6 * v.z - 0.25 * v.x + 0.24 * v.y;
-          const tint = new Color(fire ? "#e94d13" : color)
+          const tint = new Color(fire ? "#e94d13" : hunger ? "#bb1035" : color)
             .multiplyScalar(light)
             .addScalar(0.016 * light);
           ctx.fillStyle = tint.getStyle();

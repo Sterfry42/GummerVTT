@@ -1,3 +1,6 @@
+import { testV5, type Test } from "./packages/vtm";
+import type { Page } from "./packages/registry";
+import { readSheet, writeSheet } from "./sections";
 import { registerChat } from "./panels";
 import { contextMenu, resolve, copyText } from "./commands";
 import { roll, rollMode, parseDice } from "./dice";
@@ -35,6 +38,7 @@ export type Entry = {
   kind: "chat" | "roll" | "event" | "action";
   text?: string;
   emote?: boolean;
+  hungerDice?: number;
   caption?: string;
   audience: string;
   to?: string;
@@ -72,7 +76,14 @@ function append(entry: Partial<Entry>, animate = true) {
     ...entry,
   });
   if (entry.roll) {
-    if (animate) animateRoll(entry.roll.values, entry.roll.label);
+    if (animate)
+      animateRoll(
+        entry.roll.values,
+        entry.roll.label,
+        true,
+        undefined,
+        entry.hungerDice,
+      );
     window.dispatchEvent(
       new CustomEvent("workspace-roll", { detail: entry.roll }),
     );
@@ -170,6 +181,27 @@ export function recordInitiative(
 export function recordEvent(text: string) {
   if (!session && text)
     append({ kind: "event", who: "Combat", audience: "public", text });
+}
+export function submitV5(w: Workspace, page: Page, test: Test) {
+  if (
+    w.preview ||
+    !w.editable(page) ||
+    document.body.dataset.role === "spectator"
+  )
+    throw Error("View only");
+  if (session) {
+    if (!session.send({ op: "roll", actor: page.id, v5: test, ...audience() }))
+      throw Error("Reconnect to roll.");
+    return;
+  }
+  const data = readSheet(w, page);
+  const { changed, ...result } = testV5(data, test);
+  if (changed) {
+    writeSheet(w, page, data);
+    w.commit(page);
+  }
+  append({ ...result, actor: page.id, who: page.title });
+  return result;
 }
 export function submitDice(
   expr: string,
@@ -458,7 +490,8 @@ export function setupChat(w: Workspace) {
             { label: "Copy message", run: () => copyText(block.innerText) },
             {
               label: "Use dice expression",
-              visible: () => !!item.roll && !form.hidden,
+              visible: () =>
+                !!item.roll && item.hungerDice === undefined && !form.hidden,
               run: () => {
                 input.value =
                   "/roll " + item.roll!.label.replace(/ (ADV|DIS)$/, "");
@@ -588,6 +621,7 @@ export function setupChat(w: Workspace) {
           chip.classList.add(v === 20 ? "natural" : "fumble");
           chip.title = "Natural " + v;
         }
+        return chip;
       }
       if (item.card) {
         const card = item.card,
@@ -714,7 +748,13 @@ export function setupChat(w: Workspace) {
           card = make(block, "div");
         card.className = "chatRoll";
         const label = make(card, "span", item.caption || r.label);
-        if (item.caption) make(label, "small", r.label);
+        if (item.caption)
+          make(
+            label,
+            "small",
+            r.label +
+              (item.hungerDice ? " · " + item.hungerDice + " Hunger" : ""),
+          );
         const pool = make(label, "div");
         pool.className = "rollPool";
         const keep = r.label.endsWith(" ADV")
@@ -723,12 +763,17 @@ export function setupChat(w: Workspace) {
             ? Math.min(...r.values)
             : undefined;
         r.values.forEach((v, i) => {
-          die(
+          const chip = die(
             pool,
             v,
             r.label,
             keep !== undefined && i !== r.values.indexOf(keep),
           );
+          if (i >= r.values.length - (item.hungerDice ?? 0)) {
+            chip.style.setProperty("--die", "#ab1837");
+            chip.title = "Hunger · " + v;
+            chip.classList.add("hungerDie");
+          }
         });
         card.style.borderLeft =
           "3px solid " + (item.dice || player?.color || "var(--mint)");

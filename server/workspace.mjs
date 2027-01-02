@@ -219,6 +219,7 @@ export function patch(w, u, m) {
       if (!old) {
         check(
           !copy.boardId &&
+            !(copy.typeId === "vtm.pc" && w.disabled.includes("vtm.v5")) &&
             !(
               copy.typeId.startsWith("five.") &&
               w.disabled.includes("five.revised")

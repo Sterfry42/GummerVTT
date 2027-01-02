@@ -1,0 +1,156 @@
+dialog.v5 {
+  width: min(860px, 96vw);
+  max-height: 92dvh;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 15px;
+  background: var(--surface);
+  color: inherit;
+  box-shadow: 0 20px 70px #0006;
+}
+dialog.v5[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+.v5head,
+.v5foot,
+.v5actions,
+.v5 nav {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.v5head,
+.v5foot {
+  padding: 16px 22px;
+  border-bottom: 1px solid var(--line);
+}
+.v5head {
+  background: linear-gradient(115deg, #a31d3f24, transparent);
+}
+.v5head > div,
+.v5foot > :first-child {
+  flex: 1;
+}
+.v5head small {
+  font-weight: 800;
+  letter-spacing: 0.16em;
+}
+.v5 h2 {
+  margin: 4px 0;
+  font-size: 1.45rem;
+}
+.v5 h3 {
+  font-size: 1rem;
+  margin: 16px 0 6px;
+}
+.v5 nav {
+  width: 100%;
+  gap: 5px;
+}
+.v5 nav button {
+  font-size: 13px;
+  padding: 7px 10px;
+}
+.v5 nav [aria-current="true"],
+.v5 button.accent {
+  background: #992344;
+  color: white;
+  border-color: #cc5976;
+}
+.v5body {
+  padding: 18px 22px;
+  overflow: auto;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.v5count {
+  display: block;
+  position: sticky;
+  top: -18px;
+  background: var(--surface);
+  z-index: 1;
+  white-space: pre-wrap;
+}
+.v5count:not(:empty) {
+  padding: 8px 0;
+}
+.v5grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 235px), 1fr));
+  gap: 6px 16px;
+  margin: 8px 0 14px;
+}
+.v5 label {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 650;
+}
+.v5 input,
+.v5 select {
+  width: 100%;
+  min-width: 0;
+}
+.v5dots {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+}
+.v5dots span:last-child {
+  display: flex;
+}
+.v5dots button {
+  display: grid;
+  place-items: center;
+  background: none;
+  border: 0;
+  padding: 4px;
+  width: 24px;
+  height: 32px;
+}
+.v5dots button:after {
+  content: "";
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 1px solid currentColor;
+  opacity: 0.52;
+}
+.v5dots button[aria-pressed="true"]:after {
+  background: #d74a6d;
+  border-color: #d74a6d;
+  opacity: 1;
+}
+.v5dots button:hover:after {
+  outline: 1px solid currentColor;
+  outline-offset: 2px;
+}
+.v5foot {
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+}
+.v5foot small {
+  font-size: 13px;
+}
+.rollPool .faceDie.hungerDie {
+  outline: 1px solid #f75879;
+}
+@media (max-width: 560px) {
+  .v5head,
+  .v5foot,
+  .v5body {
+    padding: 12px;
+  }
+  .v5 nav button {
+    padding: 5px;
+  }
+  .v5count {
+    top: -12px;
+  }
+}

@@ -4,6 +4,7 @@ import { embedded } from "../src/instances.ts";
 import { definition } from "../src/packages/registry.ts";
 import { upgrade } from "../src/membership.ts";
 import "../src/packages/revised.ts";
+import { testV5, v5, vampire } from "../src/packages/vtm.ts";
 import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 import { setRecords } from "../src/packages/fiveActions.ts";
@@ -966,6 +967,13 @@ export function apply(w, u, m, users) {
           ))
       )
         entry.audience = "self";
+    } else if (m.op === "roll" && m.v5) {
+      const actor = w.pages.find((page) => page.id === entry.actor);
+      check(actor?.typeId === vampire && !m.token && sheets.enabled(v5));
+      const data = readSheet(sheets, actor);
+      const { changed, ...result } = testV5(data, m.v5);
+      if (changed) saveSheet(actor, undefined, data);
+      Object.assign(entry, result);
     } else if (m.op === "chat") {
       check(
         typeof m.text === "string" && m.text.trim() && m.text.length <= 2000,

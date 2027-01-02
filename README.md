@@ -42,6 +42,16 @@ On **Advance**, use **Level up** for the primary class. Check the hit point prev
 
 Open the character sheet from Notebook or a linked token. Use **Advance** to change selections, **Skills** for training, **Gear** for equipment and **Spells** for slots. Use **Actions** for rolls and targeting. Clear the State table’s AC cell to use automatic armor and Dexterity. A filled AC cell sets the base before a shield. The Level cell is a fallback when no class resolves.
 
+## Vampire: The Masquerade V5
+
+Enable **Vampire: The Masquerade · V5** in campaign settings. Search for **Build V5 vampire character** with Ctrl+Shift+P. Joining players can select **V5 · Vampire** and choose **Build V5 vampire**. The builder checks the starting Attribute, Skill and Discipline distributions for full-blooded vampires, including Caitiff. Closing the builder discards unfinished choices.
+
+On **Play**, choose an Attribute and an optional second trait. Set the difficulty and adjust the modifier for specialties or circumstances. Red d10s are Hunger dice. Chat shows the result and the dice, using your current visibility setting. A failed **Rouse check** raises Hunger. The sheet shares the character’s Notebook data. Find short rules summaries with Ctrl+P or **V5 rules** on the sheet.
+
+Powers, predator effects, Advantages, Flaws and specialties are notes. Apply their changes manually after creation. Health and Willpower show base capacities. Handle damage conversion, Willpower rerolls, forced checks at Hunger 5, frenzy, XP spending and Thin-blood creation at the table.
+
+The [Foundry WoD5e system](https://github.com/WoD5E-Developers/wod5e) served as a behavior reference for the character fields and Hunger mechanics. This native package runs independently and includes no Foundry assets or importer.
+
 ## Getting started
 
 Joining someone’s game? Open your private invitation, sign in or create an account, and choose a character if prompted. You only need a modern browser.

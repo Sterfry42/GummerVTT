@@ -26,6 +26,8 @@ import {
 type Scene = BoardData & { versionCounter?: number };
 type Member = { name: string; id: string; role: string };
 type Shared = Page & { right: string };
+import { buildVampire } from "./vtmUI";
+import { vampire, v5 } from "./packages/vtm";
 import { syncChat, type Entry } from "./chat";
 type State = {
   events: import("./events").Combat[];
@@ -240,7 +242,11 @@ export async function lobby() {
       const w = new Workspace(),
         root = w.createCampaign(title.value.trim());
       const scene = w.create("table.scene", "Starting scene", root.id);
-      await host({ ...w.campaignSnapshot(root.id), present: scene.boardId });
+      await host({
+        ...w.campaignSnapshot(root.id),
+        disabled: [v5],
+        present: scene.boardId,
+      });
     });
     const upload = el(settings, "div"),
       file = field(upload, "Campaign export", "file");
@@ -379,9 +385,10 @@ export function joinHosted(
     }
     // Serialize sheet/board changes ahead of any operation that reads them.
     if (
-      ["action", "applyEffect", "event", "moveGroup"].includes(
-        String(data.op),
-      ) &&
+      (data.v5 ||
+        ["action", "applyEffect", "event", "moveGroup"].includes(
+          String(data.op),
+        )) &&
       hasWork()
     ) {
       flush();
@@ -540,8 +547,15 @@ export function joinHosted(
         key: [world, me.id, "join"].join("."),
       });
     });
-    guided.hidden = type.value !== "five.pc";
-    type.onchange = () => (guided.hidden = type.value !== "five.pc");
+    const kindred = button(d, "Build V5 vampire", () => {
+      const temp = new Workspace();
+      buildVampire(temp, () => submitCharacter(temp), name.value.trim(), true);
+    });
+    type.onchange = () => {
+      guided.hidden = type.value !== "five.pc";
+      kindred.hidden = type.value !== vampire;
+    };
+    type.dispatchEvent(new Event("change"));
     button(d, "Create character", () => {
       if (!name.value.trim()) return name.focus();
       const temp = new Workspace();
@@ -1037,7 +1051,11 @@ export function joinHosted(
             e.roll!.label,
             e.sender === me.id,
             e.dice,
+            e.hungerDice,
           );
+      for (const e of fresh)
+        if (e.hungerDice !== undefined && e.sender === me.id)
+          window.dispatchEvent(new CustomEvent("v5-result", { detail: e }));
     }
     if (started && entry?.roll && entry.id !== prevRoll?.id) {
       window.dispatchEvent(

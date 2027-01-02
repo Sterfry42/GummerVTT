@@ -35,6 +35,8 @@ import {
   type LibraryDatabase,
 } from "./library";
 import { builder, indexLibrary } from "./fiveUI";
+import { buildVampire } from "./vtmUI";
+import { v5, vampire } from "./packages/vtm";
 import { pkg } from "./packages/revised";
 import "./collections.css";
 import { collection, details, propertyRows, saveType } from "./collections";
@@ -667,6 +669,12 @@ function workspaceCommands() {
       }))
       .filter((a) => a.id !== "page.notebook" && a.id !== "page.tabletop"),
   );
+  if (ws.enabled(v5) && ws.referee && !ws.preview)
+    extra.push({
+      id: "vtm.build",
+      label: "Build V5 vampire character",
+      run: () => buildVampire(ws, revealEntity),
+    });
   if (ws.enabled(pkg)) {
     if (ws.referee)
       extra.push({
@@ -756,7 +764,8 @@ function palette(commands = false) {
           field.value,
           (id) => {
             const inside = ws.active.database ? ws.active.id : ws.scope || null;
-            if (id === "five.pc" && ws.layout.tabletop)
+            if (id === vampire) buildVampire(ws, revealEntity);
+            else if (id === "five.pc" && ws.layout.tabletop)
               void builder(ws, revealEntity);
             else create(inside, id === "table.scene", id);
           },
@@ -836,9 +845,29 @@ function palette(commands = false) {
         run: () =>
           follow(ws.pages.get(ref.objectId)!, ref.blockId ?? undefined),
       });
+    if (options.some((o) => o.id === "vtm.build"))
+      options = options.filter((o) => o.id !== "create." + vampire);
     if (!cmd) options = options.filter(executable);
     const query = field.value.trim();
-    if (ws.layout.tabletop && ws.enabled(pkg) && !ws.preview) {
+    const wantsV5 =
+      /^(?:(?:create|new|build|make) +)*(?:v5|vtm|vampire|v5 vampire|vtm v5|vampire v5)(?: +(?:character|builder|character builder))?$/i.test(
+        query,
+      );
+    if (
+      !cmd &&
+      ws.enabled(v5) &&
+      ws.referee &&
+      !ws.preview &&
+      (wantsV5 ||
+        /^(?:(?:create|new|build|make) +)*(?:pc|character|character builder|builder)$/i.test(
+          query,
+        ))
+    )
+      options.unshift({
+        label: "Build V5 vampire character",
+        run: () => buildVampire(ws, revealEntity),
+      });
+    if (ws.layout.tabletop && ws.enabled(pkg) && !ws.preview && !wantsV5) {
       const artQuery =
         /^(?:(?:add|edit|upload|change) )?(?:token |character )?(?:portrait|artwork|image|picture|photo)$/i.test(
           query,

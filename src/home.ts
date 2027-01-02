@@ -119,7 +119,10 @@ export function landing(w: Workspace, enter: (id: string) => void) {
       check.value = pkg.id;
       check.disabled = pkg.id === "gummer.standard";
       check.checked =
-        check.disabled || !p || !w.layout.disabled?.[p.id]?.includes(pkg.id);
+        check.disabled ||
+        (p
+          ? !w.layout.disabled?.[p.id]?.includes(pkg.id)
+          : pkg.id !== "vtm.v5");
       row.append(
         (
           {
@@ -127,7 +130,9 @@ export function landing(w: Workspace, enter: (id: string) => void) {
             "gummer.tabletop": "Tabletop",
             "five.revised": "5e Revised · SRD 5.2",
           } as Record<string, string>
-        )[pkg.id] ?? pkg.id,
+        )[pkg.id] ??
+          pkg.name ??
+          pkg.id,
         check,
       );
       $("packageList").append(row);
