@@ -1,3 +1,4 @@
+import { lineages } from "./choices.ts";
 import { readPicks, skillPlan } from "./advancement.ts";
 import {
   abilities,
@@ -559,13 +560,20 @@ export function progression(
         const child =
           definitions.get(row.Feature) ?? campaignRecord?.(row.Feature);
         if (!child) {
-          if (!/\.\w*unarmedstrike$/i.test(row.Feature))
+          const choices = lineages[r.id];
+          if (
+            choices &&
+            [
+              "origins24.phbsptGnomishLin",
+              "origins24.phbsptElvenLinea",
+            ].includes(row.Feature)
+          ) {
+            if (!parts.some((c) => choices.includes(c.record?.id ?? "")))
+              warnings.push(source + " · Choose a lineage under Species.");
+          } else if (!/\.\w*unarmedstrike$/i.test(row.Feature))
             warnings.push(
               source +
-                " · " +
-                (row.Feature === "origins24.phbsptGnomishLin"
-                  ? "Choose a Gnomish Lineage with your GM. This library has no choices for it."
-                  : "A linked feature is missing. Check the source rule with your GM."),
+                " · A linked feature is missing. Check the source rule with your GM.",
             );
           continue;
         }

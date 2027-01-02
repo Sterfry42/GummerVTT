@@ -423,3 +423,81 @@ body[data-theme] dialog.five.guide > header {
   outline: 2px solid var(--mint);
   outline-offset: -2px;
 }
+.guide .guideSteps > details[hidden] {
+  display: none;
+}
+.guide .guideSteps > details > summary {
+  cursor: default;
+  background: transparent;
+  font-size: 17px;
+}
+.guide .guideSteps > details > summary::before {
+  display: none;
+}
+.guide .stepLinks button[aria-pressed="true"] {
+  background: var(--tint);
+  color: var(--mint);
+  box-shadow: inset 3px 0 var(--mint);
+  font-weight: 700;
+}
+.guide .spellCounts {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 6px;
+  background: var(--paper);
+}
+.guide .spellCounts strong {
+  padding: 8px;
+  background: var(--hover);
+  border-radius: 7px;
+}
+.guide .spellCounts .complete {
+  color: var(--mint);
+}
+.guide .guideSteps > details {
+  overflow: visible;
+}
+.guide .guideBody > aside button.portraitButton {
+  height: auto;
+  min-height: 42px;
+  padding: 10px;
+  flex-wrap: wrap;
+}
+.guide .guideBody > aside button.portraitButton img {
+  height: 62px;
+  width: 62px;
+  float: none;
+  margin: 0;
+}
+.guide .guideResults button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+@media (max-width: 1039px) {
+  .guide .stepLinks {
+    display: flex;
+    overflow: auto;
+    gap: 5px;
+    padding: 8px;
+    grid-column: 1/-1;
+    grid-row: 1;
+  }
+  .guide .stepLinks button {
+    flex: none;
+  }
+  .guide .guideBody {
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+}
+@media (max-width: 660px) {
+  .guide .guideBody {
+    grid-template-rows: auto auto minmax(0, 1fr);
+  }
+  .guide .guideBody > aside {
+    grid-row: 2;
+  }
+}

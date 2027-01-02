@@ -1,3 +1,4 @@
+import { lineageIds } from "./packages/choices";
 import { editArtwork } from "./artworkUI";
 import { contextMenu, resolve } from "./commands";
 import {
@@ -185,7 +186,8 @@ export function characterSheet(
     name.textContent = pc.title;
     line.textContent = [
       "Level " + v("level"),
-      v("race"),
+      composition(pc)?.parts.find((c) => lineageIds.has(c.record?.id ?? ""))
+        ?.title ?? v("race"),
       v("class"),
       v("subclass"),
       v("background"),
@@ -650,7 +652,7 @@ export function characterSheet(
           reference(list, r.name, r.text);
         }
         if (!list.querySelector("details"))
-          node(list, "p", "Choose a class and level in Advance.");
+          node(list, "p", "Choose a class and level in the character builder.");
       });
     }
     if (tab === "Notes") {

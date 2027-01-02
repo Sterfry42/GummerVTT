@@ -1,7 +1,14 @@
 import { pictures, savePictures, type Pictures } from "./artworkUI";
 import { portrait } from "./sections";
 import { url } from "./view";
-import { category, selectable } from "./packages/choices";
+import {
+  category,
+  selectable,
+  lineageIds,
+  lineages,
+  featAvailable,
+  spellPicks,
+} from "./packages/choices";
 import { categories, paragraphs, ruleText } from "./choiceUI";
 import { columns } from "./packages/ruleTables";
 import { searchIndex } from "./searchTerms.ts";
@@ -38,6 +45,8 @@ import "./guided.css";
 
 type Draft = {
   name: string;
+  tab?: string;
+  allFeats?: boolean;
   roles: Record<string, string>;
   scores: Record<string, number>;
   levels: number[];
@@ -104,9 +113,13 @@ export function guided(
   const parts = prior ? (composition(prior)?.parts ?? []) : [];
   const classes = parts.filter((c) => c.type === "five.class");
   const existing = (kind: string) =>
-    parts.find((c) => c.type === "five." + kind);
+    parts.find((c) =>
+      kind === "lineage"
+        ? lineageIds.has(c.record?.id ?? "")
+        : c.type === "five." + kind,
+    );
   const index = new Map(rows.map((r) => [prefix + r.id, r]));
-  const kinds = ["class", "race", "background", "subclass"];
+  const kinds = ["class", "race", "background", "subclass", "lineage"];
   const items = rows
     .filter((r) => selectable(r) && isType(recordType(r), "core.item"))
     .sort((a, b) => a.name.localeCompare(b.name));
@@ -317,9 +330,13 @@ export function guided(
     classes.slice(1).forEach((c, i) => add(c.record, draft.levels[i + 1]));
     add(index.get(draft.extra), draft.extraLevel);
     add(record("race"));
+    add(record("lineage"));
     add(record("background"));
     if (validSub) add(sub);
-    for (const c of parts.filter((c) => c.type === "five.feat")) add(c.record);
+    for (const c of parts.filter(
+      (c) => c.type === "five.feat" && !lineageIds.has(c.record?.id ?? ""),
+    ))
+      add(c.record);
     for (const id of draft.feats) add(index.get(id));
     const rules = progression(proposed, total);
     const plan = skillPlan(
@@ -363,36 +380,33 @@ export function guided(
     };
   }
   const groups = new Map<string, HTMLDetailsElement>();
-  function group(name: string, summary: string) {
-    const details = el(steps, "details");
-    groups.set(name, details);
-    button(jumps, name, () => {
-      details.open = true;
-      toggle(draft.open, name, true);
+  const tabs = new Map<string, HTMLButtonElement>();
+  function activate(name: string, reset = true) {
+    if (!groups.has(name)) name = "Class";
+    draft.tab = name;
+    for (const [key, panel] of groups) {
+      panel.hidden = key !== name;
+      const tab = tabs.get(key)!;
+      tab.setAttribute("aria-pressed", String(key === name));
+    }
+    if (reset) {
+      steps.scrollTop = 0;
       save();
-      steps.scrollTop +=
-        details.getBoundingClientRect().top -
-        steps.getBoundingClientRect().top -
-        12;
-      details.querySelector("summary")?.focus({ preventScroll: true });
-    });
-    const head = el(details, "summary");
+      tabs.get(name)?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
+  }
+  function group(name: string, summary: string) {
+    const panel = el(steps, "details");
+    panel.open = true;
+    groups.set(name, panel);
+    const tab = button(jumps, name, () => activate(name));
+    tabs.set(name, tab);
+    const head = el(panel, "summary");
+    head.tabIndex = -1;
+    head.onclick = (e) => e.preventDefault();
     el(head, "strong", name);
     el(head, "span", summary);
-    details.open = draft.open.includes(name);
-    head.onclick = (e) => {
-      e.preventDefault();
-      details.open = !details.open;
-      toggle(draft.open, name, details.open);
-      save();
-    };
-    details.ontoggle = () => {
-      if (!details.isConnected || draft.open.includes(name) === details.open)
-        return;
-      toggle(draft.open, name, details.open);
-      save();
-    };
-    return el(details, "div", "", "stepBody");
+    return el(panel, "div", "", "stepBody");
   }
   function draw() {
     const scroll = steps.scrollTop;
@@ -421,6 +435,7 @@ export function guided(
     steps.replaceChildren();
     preview.replaceChildren();
     groups.clear();
+    tabs.clear();
     jumps.replaceChildren();
     error.textContent = "";
     function choice(
@@ -445,6 +460,7 @@ export function guided(
         k === "subclass" && !validSub ? "" : (draft.roles[k] ?? "");
       select.onchange = () => {
         draft.roles[k] = select.value;
+        if (k === "race") draft.roles.lineage = "";
         if (k === "class") {
           delete draft.hp;
           delete draft.rolls;
@@ -470,10 +486,12 @@ export function guided(
               ]
                 .filter(Boolean)
                 .join("   /   ")
-            : paragraphs(r)
-                .filter((s) => !s.endsWith(" Traits"))
-                .slice(0, 3)
-                .join(" · "),
+            : k === "race" && lineages[r.id]
+              ? "Choose a lineage below for additional traits and spells."
+              : paragraphs(r)
+                  .filter((s) => !s.endsWith(" Traits"))
+                  .slice(0, 3)
+                  .join(" · "),
         );
         button(host, "Read " + r.name, () => info(r));
       }
@@ -495,7 +513,7 @@ export function guided(
         draft.levels[0]++;
         delete draft.hp;
         delete draft.rolls;
-        toggle(draft.open, "Hit points", true);
+
         redraw();
       });
     if (canSub)
@@ -564,12 +582,23 @@ export function guided(
       ["race", "Species"],
       ["background", "Background"],
     ]) {
+      const panel = group(label, record(kind)?.name ?? "Choose later");
       choice(
-        group(label, record(kind)?.name ?? "Choose later"),
+        panel,
         kind,
         label,
         rows.filter((r) => r.kind === kind),
       );
+      const options = lineages[record(kind)?.id ?? ""];
+      if (options) {
+        el(panel, "h3", "Choose one lineage");
+        choice(
+          panel,
+          "lineage",
+          "Lineage",
+          rows.filter((r) => options.includes(r.id)),
+        );
+      }
     }
     const scores = group(
       "Ability scores",
@@ -697,6 +726,36 @@ export function guided(
           );
       }
     }
+    const known = parts.filter((c) => c.type === "five.spell");
+    const prepared =
+      known.filter(
+        (c) =>
+          c.entry.values["local.prepared"] &&
+          Number(c.properties[key("level")]) > 0,
+      ).length + draft.prepared.length;
+    const tricks =
+      draft.book.filter((id) => Number(index.get(id)?.fields.level) === 0)
+        .length +
+      known.filter((c) => Number(c.properties[key("level")]) === 0).length;
+    const bookCount = known.length + draft.book.length - tricks;
+    const maxRank = caps.reduce((m, n, i) => (n ? i + 1 : m), 0);
+    const bookLimit = single
+      ? spellPicks(
+          klass,
+          level,
+          oldLevel,
+          known.filter((c) => Number(c.properties[key("level")]) > 0).length,
+        )
+      : undefined;
+    const limited = single && !allSpells;
+    const prepFull =
+      limited && maxPrepared !== undefined && prepared >= maxPrepared;
+    const eligibleFeat = (r: Record5) =>
+      featAvailable(
+        r,
+        total,
+        rules.granted.some((g) => g.name === "Fighting Style"),
+      );
     function picker(
       name: string,
       pool: Record5[],
@@ -766,29 +825,63 @@ export function guided(
       filter.ariaLabel = filter.placeholder;
       filter.value = search[name] ?? "";
       if (spell) {
-        const max = caps.reduce((m, n, i) => (n ? i + 1 : m), 0);
-        checkbox(host, "Show all levels and classes", allSpells, (v) => {
-          allSpells = v;
-          redraw();
-        });
+        checkbox(
+          host,
+          "House rules · Allow other classes, levels and extra picks",
+          allSpells,
+          (v) => {
+            allSpells = v;
+            redraw();
+          },
+        );
+        if (single && maxRank) {
+          el(
+            host,
+            "p",
+            "Choose cantrips separately. " +
+              (bookLimit
+                ? "Learn spells for your book, then mark the ones you want ready to cast."
+                : "Mark the spells you want ready to cast."),
+          );
+          const counts = el(host, "div", "", "spellCounts");
+          for (const [label, n, max] of [
+            ["Cantrips", tricks, cantrips],
+            ["In book", bookCount, bookLimit],
+            ["Prepared", prepared, maxPrepared],
+          ] as const) {
+            if (max !== undefined)
+              el(
+                counts,
+                "strong",
+                label + " · " + n + " / " + max,
+                n === max ? "complete" : "",
+              );
+          }
+          el(
+            host,
+            "small",
+            "Showing " +
+              (allSpells
+                ? "all spells"
+                : klass?.name + " spells through level " + maxRank) +
+              ". Cantrips need no preparation.",
+          );
+        }
+      }
+      if (name === "Feats") {
+        checkbox(
+          host,
+          "House rules · Show all feats",
+          !!draft.allFeats,
+          (v) => {
+            draft.allFeats = v;
+            redraw();
+          },
+        );
         el(
           host,
           "small",
-          single && max
-            ? "Through level " +
-                max +
-                " · " +
-                (cantrips ?? 0) +
-                " cantrips · " +
-                (maxPrepared ?? "—") +
-                " prepared" +
-                (Number(klass?.fields.initialSpells) > 0
-                  ? " · " +
-                    (Number(klass?.fields.initialSpells) +
-                      Number(klass?.fields.spellsPerLevel ?? 0) * (level - 1)) +
-                    " starting and level-up spells"
-                  : "")
-            : "Choose spells manually.",
+          "Your background already includes its feat. General feats start at level 4 and Epic Boons at 19. Fighting Styles require the class feature.",
         );
       }
       if (spell) {
@@ -802,16 +895,32 @@ export function guided(
               ". Edit existing preparations on the sheet.",
           );
       }
-      if (list.length)
+      if (list.length && !spell)
         el(
           host,
           "h3",
           pool === items ? "Your equipment" : "Selected " + name.toLowerCase(),
         );
       const chosen = el(host, "div", "", "chosen");
-      for (const id of list) {
+      let lastHeading = "";
+      const ordered = spell
+        ? [...list].sort(
+            (a, b) =>
+              Number(index.get(a)?.fields.level) -
+              Number(index.get(b)?.fields.level),
+          )
+        : list;
+      for (const id of ordered) {
         const r = index.get(id);
         if (!r) continue;
+        if (spell && category(r) !== lastHeading) {
+          lastHeading = category(r);
+          el(
+            chosen,
+            "h3",
+            lastHeading === "Cantrip" ? "Cantrips" : lastHeading + " spells",
+          );
+        }
         const row = el(chosen, "div", "", "guideLine");
         button(row, r.name, () => info(r));
         if (pool === items) {
@@ -845,7 +954,7 @@ export function guided(
           checkbox(row, "Prepared", draft.prepared.includes(id), (v) => {
             toggle(draft.prepared, id, v);
             redraw();
-          });
+          }).disabled = prepFull && !draft.prepared.includes(id);
       }
       const browse = button(host, "Browse " + name.toLowerCase(), () => {
         browsing.add(name);
@@ -856,8 +965,21 @@ export function guided(
           )
           ?.focus();
       });
+      if (spell) {
+        const granted = rules.granted.filter((g) => g.kind === "spell");
+        if (granted.length)
+          el(
+            host,
+            "small",
+            "From other features · " +
+              granted.map((g) => g.name).join(", ") +
+              ". These do not use your picks.",
+          );
+        el(host, "h3", "Choose spells");
+      }
       host.append(catalog);
-      if (!browsing.has(name)) {
+      if (spell) browse.hidden = true;
+      if (!spell && !browsing.has(name)) {
         catalog.hidden = true;
         return;
       }
@@ -866,32 +988,43 @@ export function guided(
         browsing.delete(name);
         redraw();
       };
+      const available = pool.filter((r) => {
+        if (
+          name === "Feats" &&
+          !draft.allFeats &&
+          (!eligibleFeat(r) || rules.granted.some((g) => g.id === r.id))
+        )
+          return false;
+        if (!spell || allSpells) return true;
+        if (rules.granted.some((g) => g.id === r.id)) return false;
+        return (
+          !single ||
+          !maxRank ||
+          (Number(r.fields.level) <= maxRank &&
+            String(r.fields.classes).split(", ").includes(klass!.name))
+        );
+      });
       const type = categories(
         catalog,
-        pool.map(category),
+        available.map(category),
         filters[name] ?? "",
         (v) => {
           filters[name] = v;
           refresh();
         },
       );
+      if (type.selectedIndex < 0) type.selectedIndex = 0;
       const results = el(host, "div", "", "guideResults");
       function refresh() {
         results.replaceChildren();
-        const max = caps.reduce((m, n, i) => (n ? i + 1 : m), 0);
         const matchName = searchIndex(filter.value, w);
-        const matches = pool.filter((r) => {
-          if (type.value && type.value !== category(r)) return false;
-          if (matchName(r.name) < 0 || list.includes(prefix + r.id))
-            return false;
-          if (pool !== items && parts.some((c) => c.record?.id === r.id))
-            return false;
-          if (!spell || allSpells || !single || !max) return true;
-          return (
-            Number(r.fields.level) <= max &&
-            String(r.fields.classes).split(", ").includes(klass!.name)
-          );
-        });
+        const matches = available.filter(
+          (r) =>
+            (!type.value || type.value === category(r)) &&
+            matchName(r.name) >= 0 &&
+            !list.includes(prefix + r.id) &&
+            (pool === items || !parts.some((c) => c.record?.id === r.id)),
+        );
         if (!matches.length) el(results, "small", "No matching choices.");
         let limit = 30;
         function render(start: number) {
@@ -907,11 +1040,27 @@ export function guided(
             );
             const add = button(row, "Add", () => {
               list.push(prefix + r.id);
-              if (spell && Number(r.fields.level) > 0)
+              if (
+                spell &&
+                Number(r.fields.level) > 0 &&
+                !bookLimit &&
+                !prepFull
+              )
                 draft.prepared.push(prefix + r.id);
               redraw();
             });
             add.ariaLabel = "Add " + r.name;
+            if (
+              spell &&
+              limited &&
+              (Number(r.fields.level) === 0
+                ? cantrips !== undefined && tricks >= cantrips
+                : bookLimit !== undefined && bookCount >= bookLimit)
+            ) {
+              add.disabled = true;
+              add.textContent = "Full";
+              add.title = "Remove a selection or enable house rules";
+            }
           }
           if (matches.length > limit) {
             const more = button(results, "Show more", () => {
@@ -944,9 +1093,9 @@ export function guided(
     ) {
       picker("Spellbook", spells, draft.book, true);
     } else
-      button(steps, "Add spells from another source", () => {
+      button(jumps, "Add spells from another source", () => {
         allSpells = true;
-        draft.open.push("Spellbook");
+        draft.tab = "Spellbook";
         redraw();
       });
     if (single && caps.some(Boolean)) {
@@ -1010,7 +1159,7 @@ export function guided(
       preview,
       "p",
       [
-        record("race")?.name,
+        record("lineage")?.name ?? record("race")?.name,
         klass?.name,
         validSub ? record("subclass")?.name : null,
         record("background")?.name,
@@ -1045,12 +1194,13 @@ export function guided(
       ...draft.items.filter((id) => index.get(id)?.kind === "weapon"),
     ];
     if (actions.length) {
-      el(preview, "h3", "Spells & weapons");
+      const actionList = el(preview, "details", "", "previewFeatures");
+      el(actionList, "summary", "Spells & weapons · " + actions.length);
       for (const id of actions) {
         const r = index.get(id);
         if (r)
           button(
-            preview,
+            actionList,
             r.name + (r.kind === "weapon" ? " · equip to use" : ""),
             () => info(r),
           );
@@ -1074,17 +1224,25 @@ export function guided(
         notes.push(
           c.id + " · " + c.valid.length + " of " + c.count + " eligible.",
         );
-    const known = parts.filter((c) => c.type === "five.spell");
-    const prepared =
-      known.filter(
-        (c) =>
-          c.entry.values["local.prepared"] &&
-          Number(c.properties[key("level")]) > 0,
-      ).length + draft.prepared.length;
-    const tricks =
-      draft.book.filter((id) => Number(index.get(id)?.fields.level) === 0)
-        .length +
-      known.filter((c) => Number(c.properties[key("level")]) === 0).length;
+    if (bookLimit && bookCount > bookLimit)
+      notes.push(
+        "Spellbook · " +
+          bookCount +
+          " of " +
+          bookLimit +
+          " leveled spells. Check house rules.",
+      );
+    if (bookLimit && bookCount < bookLimit)
+      notes.push(
+        "Spellbook · Choose " +
+          (bookLimit - bookCount) +
+          " more leveled spells.",
+      );
+    if (
+      !draft.allFeats &&
+      draft.feats.some((id) => index.has(id) && !eligibleFeat(index.get(id)!))
+    )
+      notes.push("Review feats after changing class or level.");
     if (maxPrepared && prepared !== maxPrepared)
       notes.push("Prepared spells · " + prepared + " of " + maxPrepared + ".");
     if (cantrips && tricks !== cantrips)
@@ -1124,22 +1282,25 @@ export function guided(
     groups.get("Review")!.querySelector("summary span")!.textContent =
       notes.length ? notes.length + " to review" : "Ready";
     for (const line of notes) {
-      const target = /class/i.test(line)
-        ? "Class"
-        : /species|gnom/i.test(line)
+      const target = /eligible/i.test(line)
+        ? "Training"
+        : /lineage/i.test(line)
           ? "Species"
-          : /background/i.test(line)
-            ? "Background"
-            : /eligible/i.test(line)
-              ? "Training"
-              : /spell|cantrip/i.test(line)
-                ? "Spells"
-                : undefined;
+          : /feat/i.test(line)
+            ? "Feats"
+            : /class/i.test(line)
+              ? "Class"
+              : /species|gnom/i.test(line)
+                ? "Species"
+                : /background/i.test(line)
+                  ? "Background"
+                  : /spell|cantrip/i.test(line)
+                    ? "Spellbook"
+                    : undefined;
       const detail = target && groups.get(target);
       if (detail)
         button(review, line + " →", () => {
-          detail.open = true;
-          detail.scrollIntoView({ block: "nearest" });
+          if (target) activate(target);
         });
       else el(review, "p", line);
     }
@@ -1159,12 +1320,12 @@ export function guided(
     );
     if (notes.length)
       button(preview, "Review " + notes.length + " notes", () => {
-        groups.get("Review")!.open = true;
-        review.scrollIntoView({ block: "nearest" });
+        activate("Review");
       });
     steps
       .querySelectorAll<HTMLElement>(".guideResults")
       .forEach((node, i) => (node.scrollTop = savedResults[i] ?? 0));
+    activate(draft.tab ?? "Class", false);
     steps.scrollTop = scroll;
   }
   function redraw() {
@@ -1176,7 +1337,7 @@ export function guided(
       compute();
     if (!klass) {
       error.textContent = "Choose a class first.";
-      groups.get("Class")!.open = true;
+      activate("Class");
       return;
     }
     if (
@@ -1237,7 +1398,9 @@ export function guided(
     }
     if (!page)
       data.properties[key("speed")] = Number(
-        record("race")?.fields.speed ?? 30,
+        record("lineage")?.id === "origins24.phbsptWoodElfLin"
+          ? 35
+          : (record("race")?.fields.speed ?? 30),
       );
     if (draft.autoSlots && single && caps.some(Boolean)) applySlots(data, caps);
     writeSheet(w, dest, data);

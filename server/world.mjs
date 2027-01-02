@@ -21,7 +21,7 @@ setRecords(
   ),
 );
 import { execute, applyEffect, rollDeferredDamage } from "../src/actions.ts";
-import { readSheet, writeSheet } from "../src/sections.ts";
+import { readSheet, writeSheet, section } from "../src/sections.ts";
 import {
   transition,
   initiative,
@@ -308,6 +308,21 @@ export function project(w, u, members) {
       });
     }
   }
+  // The rendered token may be visible even when its character sheet is private.
+  const docsById = new Map(w.documents);
+  function visibleArt(t) {
+    const doc = t.instance?.doc ?? docsById.get(t.target?.objectId);
+    if (doc) {
+      const safe = publicDoc(doc);
+      for (const title of ["Token", "Portrait"]) {
+        const src = section(safe, title)?.direct.find((n) => n.type === "image")
+          ?.attrs?.src;
+        if (typeof src === "string" && /^asset:[a-f0-9-]{36}$/i.test(src))
+          return src;
+      }
+    }
+    return t.art;
+  }
   const boards = w.boards
     .filter(([, b]) => seesBoard(w, u, b))
     .map(([id, b]) => [
@@ -317,7 +332,7 @@ export function project(w, u, members) {
         tokens: b.tokens
           .filter((t) => visibleToken(w, u, b, t))
           .map((t) => {
-            const { name, x, y, color, size, art } = t;
+            const { name, x, y, color, size } = t;
             return {
               ...(gm
                 ? t
@@ -344,7 +359,7 @@ export function project(w, u, members) {
                             ? "party"
                             : undefined,
                     },
-                    art,
+                    art: visibleArt(t),
                     target:
                       !t.instance && visible.has(t.target?.objectId)
                         ? t.target
