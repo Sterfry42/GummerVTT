@@ -3,7 +3,12 @@ import assert from "node:assert/strict";
 import { apply, project } from "../server/world.mjs";
 import { Board, newBoard, parseBoard } from "../src/model.ts";
 import { editInk, inSight, sightPolygon } from "../src/layers.ts";
-import { selectable, category } from "../src/packages/choices.ts";
+import {
+  selectable,
+  category,
+  featAvailable,
+  spellPicks,
+} from "../src/packages/choices.ts";
 import { gunzipSync } from "node:zlib";
 import { readFileSync } from "node:fs";
 const player = { role: "player", id: "alex" };
@@ -105,6 +110,67 @@ test("5e selection separates granted and intrinsic abilities from inventory and 
   );
   for (const name of ["Extra Attack", "Unarmed Strike", "Rage"])
     assert(rows.filter((r) => r.name === name).every((r) => !selectable(r)));
-  assert.equal(category(rows.find((r) => r.name === "Alert")), "Feat");
+  assert.equal(category(rows.find((r) => r.name === "Alert")), "Origin");
   assert(selectable(rows.find((r) => r.name === "Handaxe")));
+});
+test("visible token artwork travels without the linked sheet, GM sections or hidden token", () => {
+  const board = new Board(newBoard()),
+    w = world(board.data),
+    t = board.add(a);
+  const image = () => ({
+    type: "image",
+    attrs: { src: "asset:" + crypto.randomUUID() },
+  });
+  const portrait = image(),
+    token = image(),
+    secret = image();
+  const heading = (text) => ({
+    type: "heading",
+    attrs: { level: 2 },
+    content: [{ type: "text", text }],
+  });
+  const doc = {
+    type: "doc",
+    content: [
+      heading("Portrait"),
+      portrait,
+      heading("Token"),
+      { type: "gmSection", content: [secret] },
+    ],
+  };
+  w.pages.push({
+    id: "pc",
+    title: "Private notes",
+    typeId: "five.pc",
+    properties: {},
+  });
+  w.documents.push(["pc", doc]);
+  t.target = { objectId: "pc" };
+  const view = () => project(w, player);
+  assert.equal(view().boards[0][1].tokens[0].art, portrait.attrs.src);
+  doc.content.push(token);
+  const snapshot = view();
+  assert.equal(snapshot.boards[0][1].tokens[0].art, token.attrs.src);
+  assert(!snapshot.boards[0][1].tokens[0].target);
+  for (const value of [portrait.attrs.src, secret.attrs.src, "Private notes"])
+    assert(!JSON.stringify(snapshot).includes(value));
+  t.hidden = true;
+  assert(!JSON.stringify(view()).includes(token.attrs.src));
+});
+test("revised wizard spellbook allowances and feat prerequisites", () => {
+  const rows = JSON.parse(
+    gunzipSync(
+      Buffer.from(readFileSync("src/packages/revised.txt", "utf8"), "base64"),
+    ),
+  );
+  const wizard = rows.find((r) => r.name === "Wizard");
+  assert.equal(spellPicks(wizard, 1, 0, 0), 6);
+  assert.equal(spellPicks(wizard, 3, 0, 0), 10);
+  assert.equal(spellPicks(wizard, 2, 1, 12), 14);
+  const boon = rows.find((r) => r.name === "Boon of Fate"),
+    style = rows.find((r) => r.name === "Archery");
+  assert(!featAvailable(boon, 18, true));
+  assert(featAvailable(boon, 19, false));
+  assert(!featAvailable(style, 1, false));
+  assert(featAvailable(style, 1, true));
 });
