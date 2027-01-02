@@ -807,14 +807,18 @@ export function joinHosted(
         !remote &&
         old &&
         old.right === p.right &&
-        p.database?.entries?.some((e) => e.instance)
+        (p.collections || p.database?.entries?.some((e) => e.instance))
       ) {
         if (
-          JSON.stringify(previousPage.database) === JSON.stringify(p.database)
+          JSON.stringify(previousPage.database) ===
+            JSON.stringify(p.database) &&
+          JSON.stringify(previousPage.collections) ===
+            JSON.stringify(p.collections)
         ) {
           Object.assign(previousPage, {
             ...p,
             database: previousPage.database,
+            collections: previousPage.collections,
           });
           continue;
         }
@@ -976,7 +980,8 @@ export function joinHosted(
     }
     document.title = state.title + " · Gummer";
     document.getElementById("workspace")!.hidden = false;
-    if (pagesChanged && w.active.database) full = true;
+    if (pagesChanged && (w.active.database || w.active.collections))
+      full = true;
     if (full || own || pagesChanged) refresh(full);
     if (!full && changedReferences.size) {
       w.refreshCards?.(changedReferences);

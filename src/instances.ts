@@ -2,6 +2,16 @@
 import type { Membership } from "./membership.ts";
 import type { Token, BoardData } from "./model.ts";
 
+type Owner = Pick<Page, "database" | "collections">;
+export function databases(p: Owner) {
+  const extra = Object.values(p.collections ?? {});
+  return p.database ? [p.database, ...extra] : extra;
+}
+export function memberships(p: Owner) {
+  if (!p.collections) return p.database?.entries ?? [];
+  return databases(p).flatMap((db) => db.entries ?? []);
+}
+
 export type Instance = Page & { doc: Doc; origin?: string };
 
 export function embedded(p?: Page | Token["instance"]): Instance | undefined {
@@ -33,7 +43,7 @@ export function snapshot(
     n.content?.forEach(visit);
   }
   visit(copy.doc);
-  for (const row of copy.database?.entries ?? []) refreshRow(row);
+  for (const row of memberships(copy)) refreshRow(row);
   return copy;
 }
 export function refreshRow(row: Membership) {
@@ -44,7 +54,7 @@ export function refreshRow(row: Membership) {
   }
 }
 export function* owned(p: Page): Generator<Instance> {
-  for (const row of p.database?.entries ?? [])
+  for (const row of memberships(p))
     if (row.instance) {
       yield row.instance;
       yield* owned(row.instance);

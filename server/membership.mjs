@@ -23,8 +23,44 @@ function requireValid(ok) {
 }
 const plain = (x) => x && typeof x === "object" && !Array.isArray(x);
 export function validateDatabase(page, old, visible, manage, disabled) {
-  const db = page.database,
-    prior = old?.database;
+  if (page.collections !== undefined) requireValid(plain(page.collections));
+  const named = page.collections ?? {};
+  const previous = old?.collections ?? {};
+  if (!manage)
+    for (const key of Object.keys(previous))
+      requireValid(Object.hasOwn(named, key));
+  validateOne(
+    page,
+    page.database,
+    old?.database,
+    true,
+    visible,
+    manage,
+    disabled,
+  );
+  for (const [key, db] of Object.entries(named)) {
+    requireValid(
+      /^[a-zA-Z0-9_-][a-zA-Z0-9_.-]*$/.test(key) &&
+        plain(db) &&
+        db.explicitOnly === true &&
+        db.version === 2 &&
+        Array.isArray(db.views) &&
+        db.views.length > 0 &&
+        (key === "grants") === (db.defaultType === "five.ability") &&
+        !(key === "grants" && page.database?.defaultType === "five.ability"),
+    );
+    validateOne(
+      page,
+      db,
+      Object.hasOwn(previous, key) ? previous[key] : undefined,
+      false,
+      visible,
+      manage,
+      disabled,
+    );
+  }
+}
+function validateOne(page, db, prior, primary, visible, manage, disabled) {
   if (!db) {
     requireValid(!prior || manage);
     return;
@@ -38,7 +74,7 @@ export function validateDatabase(page, old, visible, manage, disabled) {
         db.directOnly === prior.directOnly &&
         db.explicitOnly === prior.explicitOnly,
     );
-  if (page.typeId === "five.pc") {
+  if (primary && page.typeId === "five.pc") {
     requireValid(db.explicitOnly === true && db.version === 2);
     for (const core of components().localFields) {
       const f = db.localFields?.find((x) => x.id === core.id);
@@ -103,7 +139,7 @@ export function validateDatabase(page, old, visible, manage, disabled) {
     );
     schema.set(f.id, f);
   }
-  const grants = grantCollection(page);
+  const grants = db === grantCollection(page);
   if (grants)
     requireValid(
       supportsAbilities(page) &&

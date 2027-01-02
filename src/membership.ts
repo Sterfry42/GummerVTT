@@ -1,7 +1,12 @@
 import { isType } from "./packages/policy.ts";
 import { entry } from "./library.ts";
 import type { Workspace } from "./storage.ts";
-import { snapshot, refreshRow, type Instance } from "./instances.ts";
+import {
+  memberships,
+  snapshot,
+  refreshRow,
+  type Instance,
+} from "./instances.ts";
 import type { Database, Field } from "./catalog.ts";
 import { uid, type Page, type Fields } from "./packages/registry.ts";
 
@@ -126,7 +131,7 @@ export function removeEntry(db: Database, row: Membership) {
     (db.excluded ??= []).push(row.source);
 }
 export function dependsOn(p: Page | undefined, ids: ReadonlySet<string>) {
-  return p?.database?.entries?.some((e) => ids.has(e.source));
+  return p && memberships(p).some((e) => ids.has(e.source));
 }
 
 // Page IDs and qualified library IDs occupy separate namespaces. Callers supply

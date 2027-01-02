@@ -15,6 +15,8 @@ export interface Page extends Identity {
   parentId: string | null;
   boardOnly?: boolean;
   database?: import("../catalog.ts").Database;
+  // Stable keys identify owned Collections independently of their view titles.
+  collections?: Record<string, import("../catalog.ts").Database>;
   documentVersion?: number;
   templateUnlocked?: boolean;
   cover?: string;
