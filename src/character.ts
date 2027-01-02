@@ -1,3 +1,4 @@
+import { editArtwork } from "./artworkUI";
 import { contextMenu, resolve } from "./commands";
 import {
   composition,
@@ -83,19 +84,43 @@ export function characterSheet(
     refresh();
   };
   const header = node(d, "div", "", "f-head");
-  header.append(face(w, { page: p }));
+  const changeArt = () => editArtwork(w, p, draw);
+  function avatar() {
+    const pic = face(w, {
+      page: p,
+      ...(w.editable(p)
+        ? { action: changeArt, title: "Edit portrait and token artwork" }
+        : {}),
+    });
+    if (w.editable(p))
+      pic.oncontextmenu = (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        changeArt();
+      };
+    return pic;
+  }
+  header.append(avatar());
   const identity = node(header, "div");
   const name = node(identity, "h2"),
     line = node(identity, "small");
   const editable = w.editable(p);
   if (hasActions(w, p, token))
     btn(header, "Actions", () => sheetActions(w, p, token));
-  if (editable) btn(header, "Advance", () => void builder(w, () => draw(), p));
+  const build = editable
+    ? btn(header, "Build character", () => void builder(w, draw, p))
+    : undefined;
   const more = btn(header, "⋯", () => {}, "More sheet actions");
   more.onclick = header.oncontextmenu = (e: MouseEvent) =>
     contextMenu(
       e,
       resolve(w, { kind: "entity", page: p, token }, [
+        {
+          id: "sheet.artwork",
+          label: "Edit portrait & token",
+          visible: () => w.editable(p),
+          run: changeArt,
+        },
         {
           id: "sheet.card",
           label: "Add to Notecards",
@@ -151,6 +176,12 @@ export function characterSheet(
           ["conditions", "temp"].includes(k) ? "standard." + k : key(k)
         ],
       num = (k: string) => Number(v(k) ?? 0);
+    header.firstElementChild!.replaceWith(avatar());
+    if (build) {
+      build.textContent = v("class") ? "Edit character" : "Build character";
+      build.ariaLabel = build.textContent;
+      build.title = "Build character or level up";
+    }
     name.textContent = pc.title;
     line.textContent = [
       "Level " + v("level"),

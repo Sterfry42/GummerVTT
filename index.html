@@ -125,11 +125,23 @@
           <button data-tool="measure" title="Measure (M)">
             <i data-lucide="ruler"></i>
           </button>
-          <hr />
-          <button id="snap" title="Snap to grid (S)">
+          <button data-tool="draw" title="Draw (D)">
+            <i data-lucide="pencil"></i>
+          </button>
+          <button data-tool="wall" title="Walls & doors (W)">
+            <i data-lucide="brick-wall"></i>
+          </button>
+          <button
+            data-tool="fog"
+            title="Conceal or reveal areas (F without selection)"
+          >
+            <i data-lucide="eye-off"></i>
+          </button>
+          <button hidden id="snap" title="Snap to grid (S)">
             <i data-lucide="magnet"></i>
           </button>
         </nav>
+        <div id="layerOptions" class="panel" hidden></div>
         <aside aria-label="Tokens" class="panel">
           <div class="heading">
             <b>Tokens</b><small id="count"></small>

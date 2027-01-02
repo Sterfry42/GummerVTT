@@ -362,7 +362,12 @@ export async function server({
           u.world,
         );
         r.w = next;
-        if (m.op === "move") {
+        if (
+          m.op === "move" &&
+          !next.boards.some(
+            ([id, b]) => id === m.board && (b.walls?.length || b.fog?.length),
+          )
+        ) {
           const { board, token, x, y } = m;
           for (const c of r.clients.values())
             if (canObserveMove(next, c.preview ?? c.u, m))

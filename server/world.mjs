@@ -1,3 +1,4 @@
+import { editInk, inSight } from "../src/layers.ts";
 import { migrateToken, sheetData } from "../src/entities.ts";
 import { embedded } from "../src/instances.ts";
 import { definition } from "../src/packages/registry.ts";
@@ -226,12 +227,28 @@ export function movementPreview(world, user, m) {
     return;
   return { board: board.id, token: token.id, x: m.x, y: m.y };
 }
+function visibleToken(w, u, b, t) {
+  if (u.role === "gm") return true;
+  if (t.hidden) return false;
+  if (!b.walls?.length && !b.fog?.length) return true;
+  return (
+    canMove(w, u, b.id, t) ||
+    inSight(
+      b,
+      b.tokens.filter((x) => canMove(w, u, b.id, x)),
+      t,
+    )
+  );
+}
 export function canObserveMove(world, user, m) {
   const board = world.boards.find(([id]) => id === m.board)?.[1];
   const token = board?.tokens.find((t) => t.id === m.token);
   return (
     !!token &&
-    (user.role === "gm" || !token.hidden) &&
+    visibleToken(world, user, board, token) &&
+    (user.role === "gm" ||
+      (!board.walls?.length && !board.fog?.length) ||
+      canMove(world, user, board.id, token)) &&
     seesBoard(world, user, board)
   );
 }
@@ -298,7 +315,7 @@ export function project(w, u, members) {
       {
         ...b,
         tokens: b.tokens
-          .filter((t) => gm || !t.hidden)
+          .filter((t) => visibleToken(w, u, b, t))
           .map((t) => {
             const { name, x, y, color, size, art } = t;
             return {
@@ -543,6 +560,22 @@ export function apply(w, u, m, users) {
       p.updatedAt = Date.now();
     }
   }
+  if (m.op === "ink") {
+    check(
+      board &&
+        seesBoard(w, u, board) &&
+        u.role === "player" &&
+        m.edit &&
+        typeof m.edit === "object" &&
+        ("add" in m.edit ||
+          typeof m.edit.remove === "string" ||
+          m.edit.clear === true) &&
+        editInk(board, m.edit, u.id),
+      "Drawing unavailable or scene full",
+    );
+    board.versionCounter = (board.versionCounter ?? 0) + 1;
+    return;
+  }
   if (m.op === "rollDamage") {
     const entry = w.feed?.find((e) => e.id === m.entry);
     // Use the same visibility rules as chat. Never accept formulas from clients.
@@ -621,6 +654,7 @@ export function apply(w, u, m, users) {
           who: t.name,
           sender: u.id,
           dice: u.dice,
+          finish: u.finish,
           caption: "Initiative",
           audience: t.hidden ? "gm" : "public",
           roll: {
@@ -801,6 +835,7 @@ export function apply(w, u, m, users) {
       sender: u.id,
       who: u.display || u.name,
       dice: u.dice,
+      finish: u.finish,
       audience,
       kind: m.op,
     };

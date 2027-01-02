@@ -1,3 +1,9 @@
+import { pictures, savePictures, type Pictures } from "./artworkUI";
+import { portrait } from "./sections";
+import { url } from "./view";
+import { category, selectable } from "./packages/choices";
+import { categories, paragraphs, ruleText } from "./choiceUI";
+import { columns } from "./packages/ruleTables";
 import { searchIndex } from "./searchTerms.ts";
 import { type Workspace } from "./storage";
 import { readSheet, writeSheet } from "./sections";
@@ -43,6 +49,9 @@ type Draft = {
   book: string[];
   prepared: string[];
   hp?: number;
+  rolls?: number[];
+  quantities?: Record<string, number>;
+  art?: Pictures;
   autoSlots: boolean;
   open: string[];
   revision?: number;
@@ -89,6 +98,7 @@ export function guided(
   show: (p: Page) => void,
   page?: Page,
   onboard?: { key: string; name: string },
+  initialName = "",
 ) {
   const prior = page && readSheet(w, page);
   const parts = prior ? (composition(prior)?.parts ?? []) : [];
@@ -97,7 +107,9 @@ export function guided(
     parts.find((c) => c.type === "five." + kind);
   const index = new Map(rows.map((r) => [prefix + r.id, r]));
   const kinds = ["class", "race", "background", "subclass"];
-  const items = rows.filter((r) => isType(recordType(r), "core.item"));
+  const items = rows
+    .filter((r) => selectable(r) && isType(recordType(r), "core.item"))
+    .sort((a, b) => a.name.localeCompare(b.name));
   const spells = rows
     .filter((r) => r.kind === "spell")
     .sort(
@@ -107,9 +119,10 @@ export function guided(
     );
   const storage =
     "gummer.build." +
-    (onboard?.key ?? [w.user, w.scope, page?.id ?? "new"].join("."));
+    (onboard?.key ??
+      [w.user, w.scope, page?.id ?? "new" + initialName].join("."));
   const initial: Draft = {
-    name: page?.title ?? onboard?.name ?? "",
+    name: page?.title ?? onboard?.name ?? initialName,
     roles: Object.fromEntries(
       kinds.map((k) => [k, existing(k)?.entry.source ?? ""]),
     ),
@@ -153,30 +166,69 @@ export function guided(
   const layout = el(dialog, "div", "", "guideBody"),
     steps = el(layout, "div", "", "guideSteps"),
     preview = el(layout, "aside");
+  const jumps = el(layout, "div", "", "stepLinks");
+  layout.prepend(jumps);
   const footer = el(dialog, "footer");
   const error = el(footer, "small");
   error.role = "alert";
   const search: Record<string, string> = {};
+  const filters: Record<string, string> = {};
+  const browsing = new Set<string>();
   let allSpells = false;
   const inspect = el(dialog, "dialog", "", "five guideRule");
   const info = (r: Record5) => {
     inspect.replaceChildren();
     button(inspect, "Back to choices", () => inspect.close());
     el(inspect, "h2", r.name);
-    el(
-      inspect,
-      "small",
-      Object.entries(r.fields)
-        .map(([k, v]) => k + " · " + v)
-        .join("   "),
-    );
-    el(inspect, "p", r.text);
+    ruleText(inspect, r, rows, info);
+    for (const [k, v] of Object.entries(r.fields))
+      if (!["identifier", "parent"].includes(k) && v)
+        el(inspect, "p", k.replace(/([A-Z])/g, " $1") + " · " + v);
+    const features = el(inspect, "div", "", "featureLevels");
     for (const [level, id] of r.grants) {
       const child = index.get(prefix + id);
       if (child)
-        button(inspect, "Level " + level + " · " + child.name, () =>
-          info(child),
+        button(
+          features,
+          (level ? "Level " + level + " · " : "") + child.name,
+          () => info(child),
         );
+    }
+    for (const [name, entries] of Object.entries(r.tables ?? {})) {
+      if (
+        !entries.length ||
+        ![
+          "Class rules",
+          "Training",
+          "Scaling",
+          "Ability improvements",
+          "Weapon options",
+          "Starting equipment",
+          "Progression",
+        ].includes(name)
+      )
+        continue;
+      if (name === "Progression" && features.childElementCount) continue;
+      const details = el(inspect, "details");
+      el(details, "summary", name);
+      const table = el(el(details, "div", "", "ruleGrid"), "table"),
+        head = el(table, "tr");
+      const keys = columns(entries).filter(
+        (k) => !["Group", "Row", "Type"].includes(k),
+      );
+      for (const key of keys) el(head, "th", key);
+      for (const entry of entries) {
+        if (name === "Starting equipment" && !entry.Item) continue;
+        const row = el(table, "tr");
+        for (const k of keys) {
+          const v = entry[k] ?? "",
+            child = index.get(prefix + v),
+            cell = el(row, "td");
+          if (child) button(cell, child.name, () => info(child));
+          else
+            cell.textContent = /^\w+\.\w{10,}$/.test(v) ? "See source rule" : v;
+        }
+      }
     }
     if (!inspect.open) inspect.showModal();
     inspect.scrollTop = 0;
@@ -314,10 +366,26 @@ export function guided(
   function group(name: string, summary: string) {
     const details = el(steps, "details");
     groups.set(name, details);
+    button(jumps, name, () => {
+      details.open = true;
+      toggle(draft.open, name, true);
+      save();
+      steps.scrollTop +=
+        details.getBoundingClientRect().top -
+        steps.getBoundingClientRect().top -
+        12;
+      details.querySelector("summary")?.focus({ preventScroll: true });
+    });
     const head = el(details, "summary");
     el(head, "strong", name);
     el(head, "span", summary);
     details.open = draft.open.includes(name);
+    head.onclick = (e) => {
+      e.preventDefault();
+      details.open = !details.open;
+      toggle(draft.open, name, details.open);
+      save();
+    };
     details.ontoggle = () => {
       if (!details.isConnected || draft.open.includes(name) === details.open)
         return;
@@ -353,6 +421,7 @@ export function guided(
     steps.replaceChildren();
     preview.replaceChildren();
     groups.clear();
+    jumps.replaceChildren();
     error.textContent = "";
     function choice(
       host: HTMLElement,
@@ -378,6 +447,7 @@ export function guided(
         draft.roles[k] = select.value;
         if (k === "class") {
           delete draft.hp;
+          delete draft.rolls;
           if (draft.extra === select.value) draft.extra = "";
         }
         redraw();
@@ -400,7 +470,10 @@ export function guided(
               ]
                 .filter(Boolean)
                 .join("   /   ")
-            : r.text.slice(0, 185) + (r.text.length > 185 ? "…" : ""),
+            : paragraphs(r)
+                .filter((s) => !s.endsWith(" Traits"))
+                .slice(0, 3)
+                .join(" · "),
         );
         button(host, "Read " + r.name, () => info(r));
       }
@@ -415,14 +488,25 @@ export function guided(
     number(levels, "Level", level, 20, (n) => {
       draft.levels[0] = n;
       delete draft.hp;
+      delete draft.rolls;
     });
     if (level < 20)
       button(levels, "Level up", () => {
         draft.levels[0]++;
         delete draft.hp;
-        draft.open.push("Hit points");
+        delete draft.rolls;
+        toggle(draft.open, "Hit points", true);
         redraw();
       });
+    if (canSub)
+      el(
+        career,
+        "strong",
+        validSub
+          ? "Subclass"
+          : "Choose a subclass · Unlocked at level " + threshold,
+        "subChoice",
+      );
     if (canSub)
       choice(
         career,
@@ -510,6 +594,7 @@ export function guided(
           (k, i) => (draft.scores[k] = [15, 14, 13, 12, 10, 8][i]),
         );
         delete draft.hp;
+        delete draft.rolls;
         redraw();
       });
     const grid = el(scores, "div", "", "scoreGrid");
@@ -517,12 +602,16 @@ export function guided(
       number(grid, k.toUpperCase(), draft.scores[k], 30, (v) => {
         draft.scores[k] = v;
         delete draft.hp;
+        delete draft.rolls;
       });
     const health = group(
       "Hit points",
       oldLevel ? oldMax + " → " + hp + " max" : hp + " max",
     );
-    number(health, "Maximum HP", hp, 99999, (v) => (draft.hp = v));
+    number(health, "Maximum HP", hp, 99999, (v) => {
+      draft.hp = v;
+      delete draft.rolls;
+    });
     el(
       health,
       "small",
@@ -531,17 +620,45 @@ export function guided(
         : "First level uses the full hit die and Constitution.",
     );
     const gained = Math.max(0, level - Math.max(oldLevel, 1));
+    if (draft.rolls) {
+      const calc = el(health, "div", "", "hpBreakdown");
+      el(calc, "strong", "Maximum HP · " + hp);
+      el(
+        calc,
+        "div",
+        oldLevel
+          ? "Previous maximum · " + oldMax
+          : "Level 1 · " + die + " + CON (" + con + ")",
+      );
+      draft.rolls.forEach((v, i) =>
+        el(
+          calc,
+          "div",
+          "Level " +
+            (Math.max(oldLevel, 1) + 1 + i) +
+            " · d" +
+            die +
+            " rolled " +
+            v +
+            " + CON (" +
+            con +
+            ") = " +
+            Math.max(1, v + con),
+        ),
+      );
+    }
     if (gained) {
       button(health, "Roll " + gained + "d" + die, () => {
         const values = roll(gained + "d" + die).values;
+        draft.rolls = values;
         draft.hp =
           (oldLevel ? oldMax : Math.max(1, die + con)) +
           values.reduce((s, n) => s + Math.max(1, n + con), 0);
         redraw();
-        notice.textContent = "HP rolls · " + values.join(", ");
       });
       button(health, "Use average", () => {
         delete draft.hp;
+        delete draft.rolls;
         redraw();
       });
     }
@@ -614,6 +731,17 @@ export function guided(
             "small",
             "Choose individual items. Review quantities, alternatives and missing packs in the rule.",
           );
+          function take(row: Record<string, string>) {
+            const id = prefix + row.Item;
+            if (!list.includes(id)) {
+              list.push(id);
+              (draft.quantities ??= {})[id] = Number(row.Count) || 1;
+            }
+          }
+          button(kit, "Add suggested items", () => {
+            gear.forEach(take);
+            redraw();
+          });
           for (const row of gear) {
             const id = prefix + row.Item,
               item = index.get(id)!;
@@ -623,14 +751,16 @@ export function guided(
                 (Number(row.Count) > 1 ? " × " + row.Count + " suggested" : ""),
               list.includes(id),
               (v) => {
-                toggle(list, id, v);
+                if (v) take(row);
+                else toggle(list, id, false);
                 redraw();
               },
             );
           }
         }
       }
-      const filter = el(host, "input");
+      const catalog = el(host, "div", "", "catalogSearch");
+      const filter = el(catalog, "input");
       filter.type = "search";
       filter.placeholder = "Search " + name.toLowerCase();
       filter.ariaLabel = filter.placeholder;
@@ -672,12 +802,41 @@ export function guided(
               ". Edit existing preparations on the sheet.",
           );
       }
+      if (list.length)
+        el(
+          host,
+          "h3",
+          pool === items ? "Your equipment" : "Selected " + name.toLowerCase(),
+        );
       const chosen = el(host, "div", "", "chosen");
       for (const id of list) {
         const r = index.get(id);
         if (!r) continue;
         const row = el(chosen, "div", "", "guideLine");
-        button(row, "× " + r.name, () => {
+        button(row, r.name, () => info(r));
+        if (pool === items) {
+          const from = [klass, record("background")].find((source) =>
+            source?.tables?.["Starting equipment"]?.some(
+              (x) => x.Item === r.id,
+            ),
+          );
+          if (from) el(row, "small", from.name);
+          const qty = el(row, "input");
+          qty.type = "number";
+          qty.min = "1";
+          qty.max = "999";
+          qty.ariaLabel = r.name + " quantity";
+          qty.value = String(draft.quantities?.[id] ?? 1);
+          qty.onchange = () => {
+            (draft.quantities ??= {})[id] = Math.min(
+              999,
+              Math.max(1, Math.trunc(+qty.value) || 1),
+            );
+            qty.value = String(draft.quantities[id]);
+            save();
+          };
+        }
+        button(row, "Remove", () => {
           toggle(list, id, false);
           toggle(draft.prepared, id, false);
           redraw();
@@ -688,12 +847,41 @@ export function guided(
             redraw();
           });
       }
+      const browse = button(host, "Browse " + name.toLowerCase(), () => {
+        browsing.add(name);
+        redraw();
+        steps
+          .querySelector<HTMLInputElement>(
+            'input[placeholder="' + filter.placeholder + '"]',
+          )
+          ?.focus();
+      });
+      host.append(catalog);
+      if (!browsing.has(name)) {
+        catalog.hidden = true;
+        return;
+      }
+      browse.textContent = "Close catalog";
+      browse.onclick = () => {
+        browsing.delete(name);
+        redraw();
+      };
+      const type = categories(
+        catalog,
+        pool.map(category),
+        filters[name] ?? "",
+        (v) => {
+          filters[name] = v;
+          refresh();
+        },
+      );
       const results = el(host, "div", "", "guideResults");
       function refresh() {
         results.replaceChildren();
         const max = caps.reduce((m, n, i) => (n ? i + 1 : m), 0);
         const matchName = searchIndex(filter.value, w);
         const matches = pool.filter((r) => {
+          if (type.value && type.value !== category(r)) return false;
           if (matchName(r.name) < 0 || list.includes(prefix + r.id))
             return false;
           if (pool !== items && parts.some((c) => c.record?.id === r.id))
@@ -744,7 +932,7 @@ export function guided(
     picker("Equipment", items, draft.items);
     picker(
       "Feats",
-      rows.filter((r) => r.kind === "feat"),
+      rows.filter((r) => r.kind === "feat" && selectable(r)),
       draft.feats,
     );
     if (
@@ -792,7 +980,31 @@ export function guided(
         title.textContent;
       save();
     };
-    el(preview, "small", "CHARACTER PREVIEW");
+    const art = button(preview, "Edit portrait & token", () =>
+      pictures(
+        w,
+        page,
+        (art) => {
+          draft.art = art;
+          redraw();
+        },
+        draft.art,
+      ),
+    );
+    art.className = "portraitButton";
+    const src = draft.art?.Portrait ?? (page ? portrait(w, page) : "");
+    if (src) {
+      const img = el(art, "img");
+      img.src = url(src);
+      img.alt = "Portrait";
+      art.prepend(img);
+    }
+    art.oncontextmenu = (e) => {
+      e.preventDefault();
+      art.click();
+    };
+    button(identity, "Edit portrait & token", () => art.click());
+
     const title = el(preview, "h2", draft.name || "Adventurer");
     el(
       preview,
@@ -844,12 +1056,15 @@ export function guided(
           );
       }
     }
-    if (rules.granted.length) el(preview, "h3", "Granted features");
-    for (const r of rules.granted) button(preview, r.name, () => info(r));
-    const review = group("Review", rules.granted.length + " grants");
-    const notes = [...rules.warnings];
+    if (rules.granted.length) {
+      const features = el(preview, "details", "", "previewFeatures");
+      el(features, "summary", "Features · " + rules.granted.length);
+      for (const r of rules.granted) button(features, r.name, () => info(r));
+    }
+    const review = group("Review", "");
+    const notes = [...new Set(rules.warnings)];
     if (!klass) notes.push("Choose your starting class.");
-    if (canSub && !validSub) notes.push("Subclass undecided.");
+    if (canSub && !validSub) notes.push("Choose your subclass.");
     if (draft.roles.subclass && !validSub)
       notes.push(
         "The previous subclass no longer applies. Saving removes its link.",
@@ -906,7 +1121,36 @@ export function guided(
         "Level decreased. Check maximum HP and existing spell preparations.",
       );
     if (!single) notes.push("Review multiclass requirements and spell slots.");
-    for (const line of notes) el(review, "p", line);
+    groups.get("Review")!.querySelector("summary span")!.textContent =
+      notes.length ? notes.length + " to review" : "Ready";
+    for (const line of notes) {
+      const target = /class/i.test(line)
+        ? "Class"
+        : /species|gnom/i.test(line)
+          ? "Species"
+          : /background/i.test(line)
+            ? "Background"
+            : /eligible/i.test(line)
+              ? "Training"
+              : /spell|cantrip/i.test(line)
+                ? "Spells"
+                : undefined;
+      const detail = target && groups.get(target);
+      if (detail)
+        button(review, line + " →", () => {
+          detail.open = true;
+          detail.scrollIntoView({ block: "nearest" });
+        });
+      else el(review, "p", line);
+    }
+    if (rules.granted.length) el(review, "h3", "What you gained");
+    for (const r of rules.granted)
+      button(
+        review,
+        r.name + " · " + [...(rules.origins.get(r.id) ?? [])].join(", "),
+        () => info(r),
+      );
+
     if (!notes.length) el(review, "p", "No outstanding guided choices.");
     el(
       review,
@@ -997,6 +1241,7 @@ export function guided(
       );
     if (draft.autoSlots && single && caps.some(Boolean)) applySlots(data, caps);
     writeSheet(w, dest, data);
+    if (draft.art) savePictures(w, dest, draft.art);
     writePicks(w.docs.get(dest.id)!, draft.picks);
     for (const k of kinds) {
       const old = existing(k)?.entry,
@@ -1019,7 +1264,9 @@ export function guided(
       .forEach((c, i) => (c.entry.values["local.level"] = draft.levels[i + 1]));
     if (draft.extra)
       addMember(w, db, draft.extra, { "local.level": draft.extraLevel });
-    for (const id of [...draft.items, ...draft.feats]) addMember(w, db, id);
+    for (const id of draft.items)
+      addMember(w, db, id, { "local.quantity": draft.quantities?.[id] ?? 1 });
+    for (const id of draft.feats) addMember(w, db, id);
     for (const id of draft.book)
       addMember(w, db, id, {
         "local.prepared":

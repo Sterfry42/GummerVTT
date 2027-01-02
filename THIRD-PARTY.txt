@@ -384,3 +384,9 @@ cannon-es
  * OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
  * WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
  */
+
+Kenney · CC0 1.0 · https://creativecommons.org/publicdomain/zero/1.0/
+kenney-dice-throw.ogg — Casino Audio https://kenney.nl/assets/casino-audio
+kenney-impact-metal.ogg — Impact Sounds https://kenney.nl/assets/impact-sounds
+kenney-drop-002.ogg — Interface Sounds https://kenney.nl/assets/interface-sounds
+Source files https://github.com/ricardo/overlay-motion/tree/a4f42bb19183699025e03fee39ff7fb40927a105/public/sfx/library

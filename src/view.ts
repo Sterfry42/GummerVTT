@@ -11,7 +11,7 @@ import wolf from "./assets/p3.webp";
 const assets: Record<string, string> = { bridge, ranger, smith, mage, wolf };
 export const url = (key: string) =>
   Object.hasOwn(assets, key) ? assets[key] : (storedAssets.get(key) ?? key);
-export type Tool = "select" | "hand" | "measure";
+export type Tool = "select" | "hand" | "measure" | "draw" | "wall" | "fog";
 
 import { boxSelection, focusFrame, translate } from "./interactions";
 import { prefs } from "./players";
@@ -129,6 +129,7 @@ export class Table extends Phaser.Scene {
     this.onChange();
   }
 
+  layers?: ReturnType<typeof import("./layerUI").layerTools>;
   tool: Tool = "select";
   center = { x: 0, y: 0 };
   zoom = 1;
@@ -204,6 +205,8 @@ export class Table extends Phaser.Scene {
         return;
       }
       const aim = !e.button && !this.space ? this.aim : undefined;
+      if (!aim && !e.button && !this.space && this.layers?.start(e, world))
+        return;
       const select = !aim && this.tool === "select" && !e.button && !this.space;
       const token = select ? this.hit(world) : undefined;
       this.drag = {
@@ -230,6 +233,8 @@ export class Table extends Phaser.Scene {
     canvas.onpointermove = (e) => {
       const p = pos(e),
         previous = this.touch.get(e.pointerId);
+      if (this.layers?.drag(e, this.toWorld(p))) return;
+      if (this.tool === "wall") this.invalidate();
       if (previous) {
         this.touch.set(e.pointerId, p);
         if (this.touch.size === 2) {
@@ -254,19 +259,20 @@ export class Table extends Phaser.Scene {
       const hit = this.hit(this.toWorld(p));
       this.pointer = this.toWorld(p);
       if (this.aim) this.invalidate();
-      canvas.style.cursor = this.aim
-        ? "crosshair"
-        : this.space
-          ? "grab"
-          : this.tool === "hand"
+      canvas.style.cursor =
+        this.aim || (["wall", "fog", "draw"].includes(this.tool) && !this.space)
+          ? "crosshair"
+          : this.space
             ? "grab"
-            : this.tool === "measure"
-              ? "crosshair"
-              : hit
-                ? this.canMove(hit)
-                  ? "move"
-                  : "pointer"
-                : "default";
+            : this.tool === "hand"
+              ? "grab"
+              : this.tool === "measure"
+                ? "crosshair"
+                : hit
+                  ? this.canMove(hit)
+                    ? "move"
+                    : "pointer"
+                  : "default";
       if (!d || d.id !== e.pointerId) return;
       const dx = p.x - d.start.x,
         dy = p.y - d.start.y;
@@ -290,6 +296,7 @@ export class Table extends Phaser.Scene {
           this.ghost,
           { x: d.origin.x + dx / this.zoom, y: d.origin.y + dy / this.zoom },
           e.altKey,
+          e.shiftKey,
         );
         if (!this.attack && this.selection.size === 1) this.sendGhost();
         else if (this.sent) {
@@ -307,6 +314,7 @@ export class Table extends Phaser.Scene {
     };
     canvas.onpointerup = (e) => {
       this.touch.delete(e.pointerId);
+      if (this.layers?.drag(e, this.toWorld(pos(e)), true)) return;
       const d = this.drag;
       if (!d || d.id !== e.pointerId) return;
       const ghost = this.ghost,
@@ -375,6 +383,7 @@ export class Table extends Phaser.Scene {
     }
   }
   cancel(pinch = false) {
+    this.layers?.cancel();
     cancelAnimationFrame(this.animation);
     this.attack = undefined;
     this.rectangle = undefined;
@@ -769,6 +778,7 @@ export class Table extends Phaser.Scene {
         b.y - 18 / z,
       );
     }
+    this.layers?.paint(c);
     c.restore();
     this.surface.refresh();
   }

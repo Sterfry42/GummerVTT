@@ -1,3 +1,4 @@
+import { categories } from "./choiceUI";
 import { searchIndex } from "./searchTerms.ts";
 import { searchField } from "./controls";
 import { entryDefaults, type SavedView } from "./catalog";
@@ -65,6 +66,19 @@ export function pickEntry(
     draw,
   );
   q.maxLength = 60;
+  const inventory =
+    base === "core.item" || base === "five.spell" || base === "five.feat";
+  const catalog = inventory
+    ? lookup(w, "", base, Infinity).filter((e) => e.selectable !== false)
+    : [];
+  const category = inventory
+    ? categories(
+        d,
+        ["Campaign", ...catalog.map((e) => e.category ?? e.group)],
+        "",
+        draw,
+      )
+    : undefined;
   if (!structural && !replace) {
     const toggle = button(d, "", () => {
       db.database!.defaultKind =
@@ -229,6 +243,7 @@ export function pickEntry(
     for (const p of w.list
       .filter(
         (p) =>
+          (!category?.value || category.value === "Campaign") &&
           !p.boardOnly &&
           (!structural || canMove(w, db, p)) &&
           p.id !== db.id &&
@@ -245,7 +260,15 @@ export function pickEntry(
       );
     }
     if (!structural)
-      for (const r of lookup(w, term, base)) option(r.id, r.title, r.group);
+      for (const r of inventory
+        ? catalog.filter(
+            (e) =>
+              (!category?.value ||
+                category.value === (e.category ?? e.group)) &&
+              find(e.title + " " + e.category) >= 0,
+          )
+        : lookup(w, term, base))
+        option(r.id, r.title, r.category ?? r.group);
     if (!list.childElementCount)
       list.textContent = "Type a name to find a page or library entry.";
   }

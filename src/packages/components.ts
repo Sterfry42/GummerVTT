@@ -559,7 +559,14 @@ export function progression(
         const child =
           definitions.get(row.Feature) ?? campaignRecord?.(row.Feature);
         if (!child) {
-          warnings.push(source + " · Unavailable grant " + row.Feature);
+          if (!/\.\w*unarmedstrike$/i.test(row.Feature))
+            warnings.push(
+              source +
+                " · " +
+                (row.Feature === "origins24.phbsptGnomishLin"
+                  ? "Choose a Gnomish Lineage with your GM. This library has no choices for it."
+                  : "A linked feature is missing. Check the source rule with your GM."),
+            );
           continue;
         }
         if (active.has(child.id)) {

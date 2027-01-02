@@ -28,6 +28,7 @@ export type Entry = {
   actor?: string;
   sender?: string;
   dice?: string;
+  finish?: string;
   token?: string;
   board?: string;
   recipient?: string;
@@ -65,6 +66,7 @@ function append(entry: Partial<Entry>, animate = true) {
       )?.text ?? "GM",
     actor: speaker,
     dice: dieColor(prefs),
+    finish: prefs.finish,
     kind: "roll",
     audience: visibility,
     ...entry,
@@ -235,6 +237,25 @@ export function setupChat(w: Workspace) {
   const panel = document.createElement("aside");
   panel.id = "chatPanel";
   panel.ariaLabel = "Campaign chat";
+  const settings = make(panel, "div");
+  settings.className = "chatPrefs";
+  for (const [name, label] of [
+    ["compactChat", "Compact"],
+    ["muteChat", "Mute messages"],
+  ]) {
+    const key = "gummer." + name,
+      button = make(settings, "button", label);
+    function apply(on: boolean) {
+      button.setAttribute("aria-pressed", String(on));
+      panel.classList.toggle(name, on);
+    }
+    apply(localStorage.getItem(key) === "true");
+    button.onclick = () => {
+      const on = button.getAttribute("aria-pressed") !== "true";
+      apply(on);
+      localStorage.setItem(key, String(on));
+    };
+  }
   const log = make(panel, "div");
   log.setAttribute("role", "log");
   log.className = "chatLog";
@@ -356,7 +377,7 @@ export function setupChat(w: Workspace) {
       content: panel,
       defaults: {
         dock: layout.position?.toLowerCase() ?? "right",
-        open: layout.manual ? layout.open : innerWidth>840,
+        open: layout.manual ? layout.open : innerWidth > 840,
       },
       onOpen: () => {
         latestMessage();
@@ -472,6 +493,7 @@ export function setupChat(w: Workspace) {
         : { ...prefs, id: "local", name: "GM" };
       const grouped =
         prev &&
+        prev.kind === item.kind &&
         !prev.card &&
         !item.card &&
         prev.sender === item.sender &&
@@ -550,6 +572,23 @@ export function setupChat(w: Workspace) {
                 ? "Blind · GM only"
                 : "GM + sender",
         );
+      function die(
+        parent: HTMLElement,
+        v: number,
+        label: string,
+        dropped = false,
+      ) {
+        const sides = Number(/d(\d+)/i.exec(label)?.[1] ?? 0);
+        const chip = make(parent, "span", String(v));
+        chip.className = "faceDie d" + sides + (dropped ? " discarded" : "");
+        chip.style.setProperty("--die", item.dice || "#287468");
+        chip.dataset.finish = item.finish || "Polished";
+        chip.title = "d" + sides + " · " + v + (dropped ? " (discarded)" : "");
+        if (sides === 20 && !dropped && (v === 1 || v === 20)) {
+          chip.classList.add(v === 20 ? "natural" : "fumble");
+          chip.title = "Natural " + v;
+        }
+      }
       if (item.card) {
         const card = item.card,
           box = make(block, "article");
@@ -610,9 +649,12 @@ export function setupChat(w: Workspace) {
               : undefined;
           r.values.forEach((v, i) => {
             if (i) calc.append(keep !== undefined ? ", " : " + ");
-            if (keep !== undefined && i !== r.values.indexOf(keep))
-              make(calc, "s", String(v));
-            else calc.append(String(v));
+            die(
+              calc,
+              v,
+              r.label,
+              keep !== undefined && i !== r.values.indexOf(keep),
+            );
           });
           calc.append(
             (bonus > 0 ? " + " + bonus : bonus < 0 ? " − " + -bonus : "") +
@@ -681,15 +723,20 @@ export function setupChat(w: Workspace) {
             ? Math.min(...r.values)
             : undefined;
         r.values.forEach((v, i) => {
-          const chip = make(pool, "span", String(v));
-          if (keep !== undefined && i !== r.values.indexOf(keep))
-            chip.className = "discarded";
+          die(
+            pool,
+            v,
+            r.label,
+            keep !== undefined && i !== r.values.indexOf(keep),
+          );
         });
         card.style.borderLeft =
           "3px solid " + (item.dice || player?.color || "var(--mint)");
-        make(card, "strong", String(r.total));
+        if (r.values.length !== 1 || r.values[0] !== r.total)
+          make(card, "strong", String(r.total));
       } else {
         const body = make(block, item.emote ? "em" : "span");
+        if (item.actor || item.token) body.className = "speech";
         const text = item.text ?? "";
         let at = 0;
         for (const m of text.matchAll(

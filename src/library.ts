@@ -8,6 +8,8 @@ export type LibraryDatabase = {
   entries: Map<string, Entry>;
 };
 export type Entry = {
+  category?: string;
+  selectable?: boolean;
   source?: string;
   id: string;
   title: string;
