@@ -1,3 +1,4 @@
+import { v4 as uuid } from "uuid";
 import type { Table } from "./view";
 import type { Point } from "./model";
 import type { Workspace } from "./storage";
@@ -237,7 +238,7 @@ export function layerTools(
           );
         if (hit) send({ remove: hit.id });
       } else
-        send({ add: { id: crypto.randomUUID(), owner, color, width, points } });
+        send({ add: { id: uuid(), owner, color, width, points } });
     } else if (tool === "fog") {
       if ((b.fog?.length ?? 0) >= 512)
         warn("Reset fog before adding more areas");

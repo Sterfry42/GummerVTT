@@ -1,3 +1,4 @@
+import { v4 as uuid } from "uuid";
 import { validLayers, type Layers } from "./layers.ts";
 import { embedded, snapshot } from "./instances.ts";
 export const colors = [
@@ -44,7 +45,7 @@ export interface BoardData extends Layers {
   };
   tokens: Token[];
 }
-const id = () => crypto.randomUUID();
+const id = () => uuid();
 export function newBoard(demo = false): BoardData {
   const board: BoardData = {
     id: id(),

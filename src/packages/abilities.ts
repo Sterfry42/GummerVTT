@@ -1,3 +1,4 @@
+import { v4 as uuid } from "uuid";
 import type { Activity } from "./fiveActions.ts";
 import type { Page, InstanceDefinition } from "./registry.ts";
 import type { Instance } from "../instances.ts";
@@ -135,7 +136,7 @@ export function abilityCollection(): Database {
     localFields: [],
     views: [
       {
-        id: crypto.randomUUID(),
+        id: uuid(),
         name: "Abilities",
         layout: "table",
         scope: "children",
@@ -159,7 +160,7 @@ export function grant(kind: string, activity?: Activity): Membership {
   const semanticKey = "five.ability." + kind;
   const def = abilityDefinitions.get(semanticKey);
   if (!def) throw Error("Unknown ability " + kind);
-  const id = crypto.randomUUID();
+  const id = uuid();
   const instance: Instance = {
     id,
     semanticKey,
@@ -184,7 +185,7 @@ export function grant(kind: string, activity?: Activity): Membership {
     ),
     doc: abilityDocument(def.description),
   };
-  return { id: crypto.randomUUID(), source: id, values: {}, instance };
+  return { id: uuid(), source: id, values: {}, instance };
 }
 export function installAbilities(p: Page, moves: Activity[]) {
   if (p.database && !grantCollection(p))

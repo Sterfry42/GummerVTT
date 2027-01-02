@@ -1,3 +1,4 @@
+import { v4 as uuid } from "uuid";
 import { registerChat } from "./panels";
 import { contextMenu, resolve, copyText } from "./commands";
 import { roll, rollMode, parseDice } from "./dice";
@@ -58,7 +59,7 @@ export function syncChat(next: Session) {
 }
 function append(entry: Partial<Entry>, animate = true) {
   local.push({
-    id: crypto.randomUUID(),
+    id: uuid(),
     at: Date.now(),
     who:
       document.querySelector<HTMLOptionElement>(

@@ -1,3 +1,4 @@
+import { v4 as uuid } from "uuid";
 ﻿import type { Page, Doc } from "./packages/registry.ts";
 import type { Membership } from "./membership.ts";
 import type { Token, BoardData } from "./model.ts";
@@ -13,7 +14,7 @@ export function snapshot(
   p: Page,
   doc: Doc,
   origin = p.id,
-  id: string = crypto.randomUUID(),
+  id: string = uuid(),
 ): Instance {
   const copy: Instance = structuredClone({
     ...p,
@@ -37,7 +38,7 @@ export function snapshot(
   return copy;
 }
 export function refreshRow(row: Membership) {
-  row.id = crypto.randomUUID();
+  row.id = uuid();
   if (row.instance) {
     row.instance = snapshot(row.instance, row.instance.doc);
     row.source = row.instance.id;

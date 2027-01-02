@@ -1,3 +1,4 @@
+import { v4 as uuid } from "uuid";
 import { standardActions } from "../standardActions.ts";
 import { parents } from "./policy.ts";
 import { character, item, type Sheet } from "./sheets.ts";
@@ -205,7 +206,7 @@ register({
   blocks: ["board"],
   tokenProperties: ["status"],
 });
-export const uid = () => crypto.randomUUID();
+export const uid = () => uuid();
 export const definition = (page: Page) =>
   types.get(page.typeId) ?? types.get("core.page")!;
 export function block(

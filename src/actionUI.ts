@@ -1,3 +1,4 @@
+import { v4 as uuid } from "uuid";
 import { searchIndex } from "./searchTerms.ts";
 import { affected, footprint } from "./areas";
 import { searchField } from "./controls";
@@ -485,7 +486,7 @@ function request(
     targets: targets.map((t) => t.id),
     config,
     point,
-    ...(a.area ? { castId: crypto.randomUUID(), turn: turnKey(c) } : {}),
+    ...(a.area ? { castId: uuid(), turn: turnKey(c) } : {}),
   };
 }
 function rangeWarning(c: Context, a: PlayAction, targets: Token[]) {

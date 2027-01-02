@@ -1,3 +1,4 @@
+import { v4 as uuid } from "uuid";
 import type { Token } from "./model.ts";
 import { roll } from "./dice.ts";
 
@@ -96,7 +97,7 @@ export function transition(
         ids.every((id) => tokens.some((t) => t.id === id)),
     );
     return {
-      id: crypto.randomUUID(),
+      id: uuid(),
       kind: "combat",
       board,
       phase: "setup",
